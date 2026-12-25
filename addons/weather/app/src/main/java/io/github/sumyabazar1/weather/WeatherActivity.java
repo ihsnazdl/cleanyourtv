@@ -70,10 +70,7 @@ public final class WeatherActivity extends Activity {
         changeCity.setOnClickListener(v -> pickCity());
         findViewById(R.id.weatherSettings).setOnClickListener(v -> settings());
         changeCity.requestFocus();
-        if (!place.contains("name")) {
-            message.setText(R.string.pick_first);
-            pickCity();
-        }
+        WeatherProvider.ensureDefaultPlace(place);
     }
 
     @Override
@@ -118,6 +115,7 @@ public final class WeatherActivity extends Activity {
                 if (result != null) {
                     lastReport = result;
                     updatedAt = new Date();
+                    WeatherProvider.saveCache(WeatherActivity.this, place.getString("name", WeatherProvider.DEFAULT_CITY), result);
                     show(result);
                 }
                 else if (!shown) message.setText(R.string.offline);

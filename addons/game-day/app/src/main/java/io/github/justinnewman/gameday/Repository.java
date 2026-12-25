@@ -33,9 +33,9 @@ final class Repository {
     static final int TURN_DEFAULT = 30;
     static final int TURN_MIN = 10;
     static final int TURN_MAX = 120;
-    static final String NOTHING = "nothing in the next 7 days";
+    static final String NOTHING = "nothing in the next 15 days";
 
-    private static final Duration READ_AHEAD = Duration.ofDays(8);
+    private static final Duration READ_AHEAD = Duration.ofDays(16);
     private static final DateTimeFormatter NEXT = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US);
 
     private final File dir;

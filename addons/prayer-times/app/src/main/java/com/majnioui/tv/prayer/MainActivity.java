@@ -74,7 +74,23 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        font = getResources().getFont(R.font.outfit);
+        if (getIntent() != null && getIntent().getBooleanExtra("preview_popup", false)) {
+            String pName = getIntent().getStringExtra(PrayerScheduler.EXTRA_PRAYER_NAME);
+            String pTime = getIntent().getStringExtra(PrayerScheduler.EXTRA_PRAYER_TIME);
+            String pPlace = getIntent().getStringExtra(PrayerScheduler.EXTRA_PLACE);
+            PrayerOverlayService.show(this,
+                    pName != null ? pName : "Asr",
+                    pTime != null ? pTime : "15:48",
+                    pPlace != null ? pPlace : getString(R.string.place),
+                    true);
+            finish();
+            return;
+        }
+        try {
+            font = getResources().getFont(R.font.google_sans_flex);
+        } catch (Throwable ignored) {
+            font = getResources().getFont(R.font.outfit);
+        }
         accent = getColor(R.color.accent);
 
         FrameLayout root = new FrameLayout(this);
@@ -88,7 +104,7 @@ public class MainActivity extends Activity {
 
         TextView place = text(18, 400, 0xB3FFFFFF);
         place.setLetterSpacing(0.25f);
-        place.setText(getString(R.string.place).toUpperCase(Locale.ROOT));
+        place.setText(PrayerScheduler.place(this).toUpperCase(Locale.ROOT));
         col.addView(place);
 
         next = text(52, 300, 0xFFFFFFFF);
@@ -134,7 +150,7 @@ public class MainActivity extends Activity {
         final String day = today();
         String url = "https://api.aladhan.com/v1/timings/"
                 + new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT).format(new Date())
-                + "?latitude=" + getString(R.string.latitude) + "&longitude=" + getString(R.string.longitude)
+                + "?latitude=" + PrayerScheduler.latitude(this) + "&longitude=" + PrayerScheduler.longitude(this)
                 + "&method=" + getString(R.string.method) + "&school=" + getString(R.string.school);
         new Thread(() -> {
             JSONObject json = null;
@@ -154,7 +170,7 @@ public class MainActivity extends Activity {
                     parse(result.getJSONObject("data"));
                     loadedFor = day;
                     if (getResources().getBoolean(R.bool.reminders)) {
-                        PrayerScheduler.saveTimingsAndSchedule(MainActivity.this, day, NAMES, times, minutes, getString(R.string.place));
+                        PrayerScheduler.saveTimingsAndSchedule(MainActivity.this, day, NAMES, times, minutes, PrayerScheduler.place(MainActivity.this));
                     } else {
                         PrayerScheduler.cancel(MainActivity.this);
                     }
@@ -185,6 +201,10 @@ public class MainActivity extends Activity {
         methodName = method != null ? method.optString("name", "") : "";
         JSONObject date = data.getJSONObject("date");
         JSONObject hijri = date.getJSONObject("hijri");
+        int hMonthNum = hijri.getJSONObject("month").optInt("number", 0);
+        String hijriId = PrayerScheduler.formatHijriId(hijri.getString("day"), hMonthNum,
+                hijri.getJSONObject("month").getString("en"), hijri.getString("year"));
+        PrayerScheduler.saveHijri(this, hijriId);
         dates.setText(new SimpleDateFormat("EEEE d MMMM", Locale.ENGLISH).format(new Date()) + "  ·  "
                 + hijri.getString("day") + " " + hijri.getJSONObject("month").getString("en") + " "
                 + hijri.getString("year") + " AH");

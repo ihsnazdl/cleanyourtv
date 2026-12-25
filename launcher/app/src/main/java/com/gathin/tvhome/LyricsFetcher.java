@@ -1,0 +1,721 @@
+package com.gathin.tvhome;
+
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.util.LruCache;
+import android.util.Xml;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.xmlpull.v1.XmlPullParser;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.StringReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Fetches word-by-word & time-synced lyrics with lrc.red (TTML Word/Line) as primary source
+ * and LRCLIB (lyricsfile word-sync + LRC + plain) as automatic fallback.
+ */
+final class LyricsFetcher {
+    private static final String UA = "CleanYourTV/2.5 (https://github.com/Gathin23/cleanyourtv)";
+    private static final Pattern LRC_TIME = Pattern.compile("\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?]");
+    private static final Pattern NOISE = Pattern.compile(
+            "\\s*[\\(\\[](?:official\\s*(?:music\\s*)?video|official\\s*audio|lyric\\s*video|lyrics?|mv|hd|4k|remastered[^\\)\\]]*|feat\\.?[^\\)\\]]*|ft\\.?[^\\)\\]]*|live[^\\)\\]]*|audio)[\\)\\]]",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern FEAT_TAIL = Pattern.compile(
+            "\\s+(?:feat\\.?|ft\\.?|featuring)\\s+.*$", Pattern.CASE_INSENSITIVE);
+
+    static final class WordSpan {
+        final int startChar;
+        final int endChar;
+        final long startMs;
+        final long endMs;
+
+        WordSpan(int startChar, int endChar, long startMs, long endMs) {
+            this.startChar = startChar;
+            this.endChar = endChar;
+            this.startMs = startMs;
+            this.endMs = endMs;
+        }
+    }
+
+    static final class Line implements Comparable<Line> {
+        final long timeMs;
+        long endMs;
+        final String text;
+        final List<WordSpan> words;
+        final boolean trueWordTiming;
+
+        Line(long timeMs, long endMs, String text, List<WordSpan> words, boolean trueWordTiming) {
+            this.timeMs = timeMs;
+            this.endMs = endMs;
+            this.text = text;
+            this.words = words == null ? Collections.emptyList() : words;
+            this.trueWordTiming = trueWordTiming;
+        }
+
+        @Override
+        public int compareTo(Line o) {
+            return Long.compare(this.timeMs, o.timeMs);
+        }
+    }
+
+    static final class Result {
+        final String key;
+        final String source;       // "LRC.RED" or "LRCLIB"
+        final boolean synced;
+        final boolean wordSynced;  // true if genuine word/syllable timestamps exist
+        final boolean instrumental;
+        final List<Line> lines;
+
+        Result(String key, String source, boolean synced, boolean wordSynced, boolean instrumental, List<Line> lines) {
+            this.key = key;
+            this.source = source;
+            this.synced = synced;
+            this.wordSynced = wordSynced;
+            this.instrumental = instrumental;
+            this.lines = lines;
+        }
+
+        boolean isEmpty() {
+            return !instrumental && (lines == null || lines.isEmpty());
+        }
+
+        int activeIndexAt(long positionMs) {
+            if (!synced || lines == null || lines.isEmpty()) return -1;
+            long target = positionMs + 140L;
+            int lo = 0, hi = lines.size() - 1, ans = -1;
+            while (lo <= hi) {
+                int mid = (lo + hi) >>> 1;
+                if (lines.get(mid).timeMs <= target) {
+                    ans = mid;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            return ans;
+        }
+
+        Line activeLineAt(long positionMs) {
+            if (lines == null || lines.isEmpty()) return null;
+            if (!synced) return lines.get(0);
+            int idx = activeIndexAt(positionMs);
+            if (idx < 0) return lines.get(0);
+            return lines.get(idx);
+        }
+    }
+
+    private static final LruCache<String, Result> CACHE = new LruCache<>(24);
+
+    static String trackKey(String title, String artist) {
+        String t = title == null ? "" : title.trim().toLowerCase(Locale.ROOT);
+        String a = artist == null ? "" : artist.trim().toLowerCase(Locale.ROOT);
+        return t + "|" + a;
+    }
+
+    static Result getCached(String title, String artist) {
+        String k = trackKey(title, artist);
+        return k.equals("|") ? null : CACHE.get(k);
+    }
+
+    /**
+     * Builds a word-by-word karaoke SpannableString for the currently active line.
+     * Words/syllables already reached light up in litColor; upcoming words stay in unlitColor.
+     */
+    static CharSequence buildKaraokeSpan(Line line, long posMs, int litColor, int unlitColor) {
+        if (line == null || line.text == null || line.text.isEmpty()) return "";
+        if (line.words.isEmpty()) return line.text;
+        SpannableString ss = new SpannableString(line.text);
+        int len = line.text.length();
+        // Default whole line to unlitColor
+        ss.setSpan(new ForegroundColorSpan(unlitColor), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        long now = posMs + 120L;
+        int litUpTo = 0;
+        for (WordSpan ws : line.words) {
+            if (now >= ws.startMs) {
+                litUpTo = Math.max(litUpTo, Math.min(len, ws.endChar));
+            } else {
+                break;
+            }
+        }
+        if (litUpTo > 0) {
+            ss.setSpan(new ForegroundColorSpan(litColor), 0, litUpTo, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return ss;
+    }
+
+    static Result fetchBlocking(String rawTitle, String rawArtist, long durationMs) {
+        String key = trackKey(rawTitle, rawArtist);
+        if (key.equals("|")) return null;
+        Result cached = CACHE.get(key);
+        if (cached != null) return cached;
+
+        String title = rawTitle == null ? "" : rawTitle.trim();
+        String artist = rawArtist == null ? "" : rawArtist.trim();
+        int durSec = durationMs > 5_000L ? (int) Math.round(durationMs / 1000.0) : 0;
+
+        String splitArtist = artist;
+        String splitTitle = title;
+        int dash = title.indexOf(" - ");
+        if (dash > 1 && dash + 3 < title.length()) {
+            splitArtist = title.substring(0, dash).trim();
+            splitTitle = title.substring(dash + 3).trim();
+        }
+
+        String cleanTitle = cleanQuery(title);
+        String cleanArtist = cleanArtist(artist);
+        String cleanSplitTitle = cleanQuery(splitTitle);
+        String cleanSplitArtist = cleanArtist(splitArtist);
+
+        // 1. Primary source: lrc.red (supports Apple Music syllable/word TTML!)
+        Result lrcRed = fetchFromLrcRed(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+        if (lrcRed != null && !lrcRed.isEmpty() && lrcRed.wordSynced) {
+            CACHE.put(key, lrcRed);
+            return lrcRed;
+        }
+
+        // 2. Check LRCLIB (may have word-sync lyricsfile or serve as fallback if lrc.red missed)
+        Result lrclib = fetchFromLrclib(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+
+        // Pick best: prefer genuine word-synced first, then lrc.red synced, then lrclib synced, then plain
+        Result best;
+        if (lrclib != null && !lrclib.isEmpty() && lrclib.wordSynced) {
+            best = lrclib;
+        } else if (lrcRed != null && !lrcRed.isEmpty()) {
+            best = lrcRed;
+        } else if (lrclib != null && !lrclib.isEmpty()) {
+            best = lrclib;
+        } else {
+            best = new Result(key, "LRC.RED", false, false, false, Collections.emptyList());
+        }
+        CACHE.put(key, best);
+        return best;
+    }
+
+    // ---- lrc.red (search.json + /s/{isrc}.ttml) ----
+
+    private static Result fetchFromLrcRed(String key, String title, String artist,
+                                          String splitTitle, String splitArtist, int durSec) {
+        String[] queries = new String[]{
+                (title + " " + artist).trim(),
+                title.trim(),
+                (splitTitle + " " + splitArtist).trim(),
+                splitTitle.trim()
+        };
+        List<String> tried = new ArrayList<>();
+        for (String q : queries) {
+            if (q.isEmpty() || tried.contains(q)) continue;
+            tried.add(q);
+            try {
+                String body = httpGet("https://lrc.red/search.json?q=" + enc(q));
+                if (body == null || body.isEmpty()) continue;
+                JSONObject obj = new JSONObject(body);
+                JSONArray hits = obj.optJSONArray("hits");
+                if (hits == null || hits.length() == 0) continue;
+
+                JSONObject pick = pickBestLrcRedHit(hits, title, artist, durSec);
+                if (pick == null) continue;
+                String isrc = pick.optString("isrc", "").trim();
+                if (isrc.isEmpty()) continue;
+
+                String ttml = httpGet("https://lrc.red/s/" + enc(isrc) + ".ttml");
+                if (ttml == null || ttml.isEmpty()) continue;
+                Result parsed = parseTtml(key, ttml);
+                if (parsed != null && !parsed.isEmpty()) return parsed;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static JSONObject pickBestLrcRedHit(JSONArray hits, String title, String artist, int durSec) {
+        String tLow = title.toLowerCase(Locale.ROOT);
+        String aLow = artist.toLowerCase(Locale.ROOT);
+        JSONObject best = null;
+        double bestScore = -1e9;
+        for (int i = 0; i < Math.min(hits.length(), 10); i++) {
+            JSONObject h = hits.optJSONObject(i);
+            if (h == null) continue;
+            String ht = h.optString("title", "").toLowerCase(Locale.ROOT);
+            String ha = h.optString("artist", "").toLowerCase(Locale.ROOT);
+            double hd = h.optDouble("duration", 0);
+            double score = 0;
+            if (ht.equals(tLow)) score += 60;
+            else if (ht.contains(tLow) || tLow.contains(ht)) score += 30;
+            if (!aLow.isEmpty() && (ha.contains(aLow) || aLow.contains(ha))) score += 40;
+            if (ht.contains("acoustic") || ht.contains("remix") || ht.contains("karaoke")) score -= 25;
+            if (durSec > 0 && hd > 0) {
+                double diff = Math.abs(hd - durSec);
+                if (diff <= 3.0) score += 50;
+                else if (diff <= 8.0) score += 20;
+                else score -= Math.min(60, diff);
+            }
+            score -= i * 0.5;
+            if (score > bestScore) {
+                bestScore = score;
+                best = h;
+            }
+        }
+        return best;
+    }
+
+    static Result parseTtml(String key, String ttml) {
+        try {
+            XmlPullParser p = Xml.newPullParser();
+            p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+            p.setInput(new StringReader(ttml));
+
+            List<Line> lines = new ArrayList<>();
+            boolean hasAnyTrueWord = false;
+            boolean inP = false;
+            boolean inSpan = false;
+            long pBegin = 0, pEnd = 0;
+            long spanBegin = 0, spanEnd = 0;
+            StringBuilder lineBuf = new StringBuilder();
+            List<WordSpan> spanList = new ArrayList<>();
+            int spanStartChar = 0;
+
+            int ev = p.getEventType();
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG) {
+                    String tag = stripNs(p.getName());
+                    if ("p".equals(tag)) {
+                        inP = true;
+                        inSpan = false;
+                        pBegin = parseTtmlTime(p.getAttributeValue(null, "begin"));
+                        pEnd = parseTtmlTime(p.getAttributeValue(null, "end"));
+                        lineBuf.setLength(0);
+                        spanList = new ArrayList<>();
+                    } else if (inP && "span".equals(tag)) {
+                        String role = p.getAttributeValue(null, "ttm:role");
+                        if ("x-translation".equals(role) || "x-roman".equals(role)) {
+                            skipSubtree(p);
+                        } else {
+                            String bAttr = p.getAttributeValue(null, "begin");
+                            if (bAttr != null) {
+                                inSpan = true;
+                                spanBegin = parseTtmlTime(bAttr);
+                                spanEnd = parseTtmlTime(p.getAttributeValue(null, "end"));
+                                spanStartChar = lineBuf.length();
+                            }
+                        }
+                    }
+                } else if (ev == XmlPullParser.TEXT && inP) {
+                    String txt = p.getText();
+                    if (txt != null) lineBuf.append(txt);
+                } else if (ev == XmlPullParser.END_TAG) {
+                    String tag = stripNs(p.getName());
+                    if ("span".equals(tag) && inP && inSpan) {
+                        int endChar = lineBuf.length();
+                        if (endChar > spanStartChar) {
+                            long eMs = spanEnd > spanBegin ? spanEnd : spanBegin + 200L;
+                            spanList.add(new WordSpan(spanStartChar, endChar, spanBegin, eMs));
+                        }
+                        inSpan = false;
+                    } else if ("p".equals(tag) && inP) {
+                        String raw = lineBuf.toString();
+                        String trimmed = raw.trim();
+                        if (!trimmed.isEmpty()) {
+                            int leadTrim = raw.indexOf(trimmed);
+                            List<WordSpan> finalWords;
+                            boolean trueWord = !spanList.isEmpty();
+                            if (trueWord) {
+                                hasAnyTrueWord = true;
+                                finalWords = new ArrayList<>(spanList.size());
+                                for (WordSpan ws : spanList) {
+                                    int s = Math.max(0, ws.startChar - leadTrim);
+                                    int e = Math.min(trimmed.length(), ws.endChar - leadTrim);
+                                    if (e > s) finalWords.add(new WordSpan(s, e, ws.startMs, ws.endMs));
+                                }
+                            } else {
+                                long eMs = pEnd > pBegin ? pEnd : pBegin + 3200L;
+                                finalWords = synthesizeWordSpans(trimmed, pBegin, eMs);
+                            }
+                            lines.add(new Line(pBegin, pEnd > pBegin ? pEnd : pBegin + 3200L,
+                                    trimmed, finalWords, trueWord));
+                        }
+                        inP = false;
+                    }
+                }
+                ev = p.next();
+            }
+            if (lines.isEmpty()) return null;
+            Collections.sort(lines);
+            fillMissingEndTimes(lines);
+            return new Result(key, "LRC.RED", true, hasAnyTrueWord, false, lines);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void skipSubtree(XmlPullParser p) throws Exception {
+        int depth = 1;
+        while (depth > 0) {
+            int ev = p.next();
+            if (ev == XmlPullParser.START_TAG) depth++;
+            else if (ev == XmlPullParser.END_TAG) depth--;
+            else if (ev == XmlPullParser.END_DOCUMENT) break;
+        }
+    }
+
+    private static String stripNs(String name) {
+        if (name == null) return "";
+        int c = name.indexOf(':');
+        return c >= 0 ? name.substring(c + 1) : name;
+    }
+
+    /** Parses TTML time expressions: "16.530", "1:06.100", "0:01:06.100", "16.53s". */
+    private static long parseTtmlTime(String s) {
+        if (s == null || s.trim().isEmpty()) return 0L;
+        String t = s.trim();
+        if (t.endsWith("ms")) {
+            return (long) parseDoubleSafe(t.substring(0, t.length() - 2));
+        }
+        if (t.endsWith("s")) t = t.substring(0, t.length() - 1);
+        String[] parts = t.split(":");
+        try {
+            if (parts.length == 1) {
+                return Math.round(Double.parseDouble(parts[0]) * 1000.0);
+            } else if (parts.length == 2) {
+                return Math.round((Integer.parseInt(parts[0]) * 60.0 + Double.parseDouble(parts[1])) * 1000.0);
+            } else if (parts.length == 3) {
+                return Math.round((Integer.parseInt(parts[0]) * 3600.0
+                        + Integer.parseInt(parts[1]) * 60.0
+                        + Double.parseDouble(parts[2])) * 1000.0);
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0L;
+    }
+
+    // ---- LRCLIB fallback (with lyricsfile YAML word-sync + LRC + plain) ----
+
+    private static Result fetchFromLrclib(String key, String title, String artist,
+                                          String splitTitle, String splitArtist, int durSec) {
+        Result res = null;
+        if (!artist.isEmpty() && !title.isEmpty()) {
+            res = fetchLrclibGet(key, artist, title, durSec);
+            if (res == null && durSec > 0) res = fetchLrclibGet(key, artist, title, 0);
+        }
+        if (res == null && !splitTitle.equals(title)) {
+            res = fetchLrclibGet(key, splitArtist, splitTitle, durSec);
+            if (res == null && durSec > 0) res = fetchLrclibGet(key, splitArtist, splitTitle, 0);
+        }
+        if (res == null) {
+            String q = (artist.isEmpty() ? "" : artist + " ") + title;
+            res = fetchLrclibSearch(key, q.trim(), durSec);
+        }
+        if (res == null && !artist.isEmpty() && !splitTitle.isEmpty()) {
+            res = fetchLrclibSearch(key, splitTitle, durSec);
+        }
+        return res;
+    }
+
+    private static Result fetchLrclibGet(String key, String artist, String track, int durSec) {
+        try {
+            StringBuilder u = new StringBuilder("https://lrclib.net/api/get?artist_name=")
+                    .append(enc(artist)).append("&track_name=").append(enc(track));
+            if (durSec > 0) u.append("&duration=").append(durSec);
+            String body = httpGet(u.toString());
+            if (body == null || body.isEmpty()) return null;
+            return parseLrclibObject(key, new JSONObject(body));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Result fetchLrclibSearch(String key, String query, int durSec) {
+        if (query == null || query.isEmpty()) return null;
+        try {
+            String body = httpGet("https://lrclib.net/api/search?q=" + enc(query));
+            if (body == null || body.isEmpty()) return null;
+            JSONArray arr = new JSONArray(body);
+            if (arr.length() == 0) return null;
+
+            JSONObject bestWord = null, bestSynced = null, bestPlain = null;
+            double bestDiff = Double.MAX_VALUE;
+            for (int i = 0; i < Math.min(arr.length(), 10); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                double d = o.optDouble("duration", 0);
+                double diff = (durSec > 0 && d > 0) ? Math.abs(d - durSec) : i * 0.1;
+                if (o.optBoolean("hasWordSync", false) && !o.optString("lyricsfile", "").isEmpty()) {
+                    if (bestWord == null || diff < bestDiff) {
+                        bestWord = o;
+                        bestDiff = diff;
+                    }
+                }
+                String synced = o.optString("syncedLyrics", "");
+                if (!synced.isEmpty() && !"null".equals(synced)) {
+                    if (bestSynced == null || diff < bestDiff) {
+                        bestSynced = o;
+                        bestDiff = diff;
+                    }
+                } else if (bestPlain == null) {
+                    String plain = o.optString("plainLyrics", "");
+                    if (!plain.isEmpty() && !"null".equals(plain)) bestPlain = o;
+                }
+            }
+            JSONObject pick = bestWord != null ? bestWord : (bestSynced != null ? bestSynced : bestPlain);
+            if (pick == null) pick = arr.optJSONObject(0);
+            return pick == null ? null : parseLrclibObject(key, pick);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Result parseLrclibObject(String key, JSONObject o) {
+        if (o == null) return null;
+        if (o.optBoolean("instrumental", false)) {
+            return new Result(key, "LRCLIB", false, false, true, Collections.emptyList());
+        }
+        String lf = o.optString("lyricsfile", "");
+        if (o.optBoolean("hasWordSync", false) && !lf.isEmpty() && !"null".equals(lf)) {
+            List<Line> wordLines = parseLyricsfileYaml(lf);
+            if (!wordLines.isEmpty()) {
+                return new Result(key, "LRCLIB", true, true, false, wordLines);
+            }
+        }
+        String synced = o.optString("syncedLyrics", "");
+        if (!synced.isEmpty() && !"null".equals(synced)) {
+            List<Line> lines = parseLrc(synced);
+            if (!lines.isEmpty()) return new Result(key, "LRCLIB", true, false, false, lines);
+        }
+        String plain = o.optString("plainLyrics", "");
+        if (!plain.isEmpty() && !"null".equals(plain)) {
+            List<Line> lines = parsePlain(plain);
+            if (!lines.isEmpty()) return new Result(key, "LRCLIB", false, false, false, lines);
+        }
+        return null;
+    }
+
+    /** Parses LRCLIB's YAML `lyricsfile` word-sync format. */
+    private static List<Line> parseLyricsfileYaml(String yaml) {
+        List<Line> out = new ArrayList<>();
+        if (yaml == null) return out;
+        String curText = null;
+        long curStart = 0, curEnd = 0;
+        StringBuilder wordBuf = new StringBuilder();
+        List<WordSpan> curWords = new ArrayList<>();
+        String pendingWordText = null;
+        boolean inWords = false;
+
+        for (String raw : yaml.split("\r?\n")) {
+            String t = raw.trim();
+            if (raw.startsWith("- text:")) {
+                flushYamlLine(out, curText, curStart, curEnd, wordBuf, curWords);
+                curText = unquoteYaml(raw.substring(7).trim());
+                curStart = 0;
+                curEnd = 0;
+                wordBuf.setLength(0);
+                curWords = new ArrayList<>();
+                pendingWordText = null;
+                inWords = false;
+            } else if (curText != null && !inWords && t.startsWith("start_ms:")) {
+                curStart = parseLongSafe(t.substring(9).trim());
+            } else if (curText != null && !inWords && t.startsWith("end_ms:")) {
+                curEnd = parseLongSafe(t.substring(7).trim());
+            } else if (curText != null && t.equals("words:")) {
+                inWords = true;
+            } else if (inWords && t.startsWith("- text:")) {
+                pendingWordText = unquoteYaml(t.substring(7).trim());
+            } else if (inWords && pendingWordText != null && t.startsWith("start_ms:")) {
+                long ws = parseLongSafe(t.substring(9).trim());
+                int sc = wordBuf.length();
+                wordBuf.append(pendingWordText);
+                int ec = wordBuf.length();
+                curWords.add(new WordSpan(sc, ec, ws, ws + 250L));
+                pendingWordText = null;
+            }
+        }
+        flushYamlLine(out, curText, curStart, curEnd, wordBuf, curWords);
+        Collections.sort(out);
+        fillMissingEndTimes(out);
+        return out;
+    }
+
+    private static void flushYamlLine(List<Line> out, String text, long start, long end,
+                                      StringBuilder wordBuf, List<WordSpan> words) {
+        if (text == null || text.trim().isEmpty()) return;
+        String finalText = wordBuf.length() > 0 ? wordBuf.toString().trim() : text.trim();
+        long e = end > start ? end : start + 3000L;
+        if (!words.isEmpty()) {
+            // Refine each word's endMs to next word's startMs
+            List<WordSpan> refined = new ArrayList<>(words.size());
+            for (int i = 0; i < words.size(); i++) {
+                WordSpan w = words.get(i);
+                long we = (i + 1 < words.size()) ? words.get(i + 1).startMs : e;
+                refined.add(new WordSpan(w.startChar, Math.min(finalText.length(), w.endChar), w.startMs, Math.max(w.startMs, we)));
+            }
+            out.add(new Line(start, e, finalText, refined, true));
+        } else {
+            out.add(new Line(start, e, finalText, synthesizeWordSpans(finalText, start, e), false));
+        }
+    }
+
+    private static String unquoteYaml(String s) {
+        if (s == null) return "";
+        if ((s.startsWith("'") && s.endsWith("'") && s.length() >= 2)
+                || (s.startsWith("\"") && s.endsWith("\"") && s.length() >= 2)) {
+            return s.substring(1, s.length() - 1).replace("''", "'");
+        }
+        return s;
+    }
+
+    static List<Line> parseLrc(String lrc) {
+        List<Line> out = new ArrayList<>();
+        if (lrc == null) return out;
+        for (String rawLine : lrc.split("\r?\n")) {
+            Matcher m = LRC_TIME.matcher(rawLine);
+            List<Long> times = new ArrayList<>();
+            int lastEnd = 0;
+            while (m.find()) {
+                long min = parseLongSafe(m.group(1));
+                long sec = parseLongSafe(m.group(2));
+                String frac = m.group(3);
+                long ms = 0;
+                if (frac != null) {
+                    if (frac.length() == 1) ms = parseLongSafe(frac) * 100L;
+                    else if (frac.length() == 2) ms = parseLongSafe(frac) * 10L;
+                    else ms = parseLongSafe(frac.substring(0, 3));
+                }
+                times.add((min * 60L + sec) * 1000L + ms);
+                lastEnd = m.end();
+            }
+            if (times.isEmpty()) continue;
+            String text = rawLine.substring(lastEnd).trim();
+            if (text.isEmpty()) continue;
+            for (long t : times) out.add(new Line(t, 0L, text, null, false));
+        }
+        Collections.sort(out);
+        fillMissingEndTimes(out);
+        // Synthesize smooth per-word timing across each line's exact [start, end] span
+        List<Line> enriched = new ArrayList<>(out.size());
+        for (Line ln : out) {
+            enriched.add(new Line(ln.timeMs, ln.endMs, ln.text,
+                    synthesizeWordSpans(ln.text, ln.timeMs, ln.endMs), false));
+        }
+        return enriched;
+    }
+
+    private static void fillMissingEndTimes(List<Line> lines) {
+        for (int i = 0; i < lines.size(); i++) {
+            Line cur = lines.get(i);
+            if (cur.endMs <= cur.timeMs) {
+                long nextT = (i + 1 < lines.size()) ? lines.get(i + 1).timeMs : cur.timeMs + 4000L;
+                cur.endMs = Math.min(cur.timeMs + 6500L, Math.max(cur.timeMs + 1200L, nextT - 120L));
+            }
+        }
+    }
+
+    /** Distributes word timestamps smoothly across [startMs, endMs] proportional to each word's length. */
+    private static List<WordSpan> synthesizeWordSpans(String text, long startMs, long endMs) {
+        List<WordSpan> spans = new ArrayList<>();
+        if (text == null || text.isEmpty()) return spans;
+        long totalDur = Math.max(600L, Math.min(6500L, endMs - startMs));
+        List<int[]> wordRanges = new ArrayList<>();
+        int totalChars = 0;
+        int i = 0, n = text.length();
+        while (i < n) {
+            while (i < n && Character.isWhitespace(text.charAt(i))) i++;
+            int s = i;
+            while (i < n && !Character.isWhitespace(text.charAt(i))) i++;
+            if (i > s) {
+                wordRanges.add(new int[]{s, i});
+                totalChars += (i - s);
+            }
+        }
+        if (wordRanges.isEmpty() || totalChars == 0) return spans;
+        long cursor = startMs;
+        for (int idx = 0; idx < wordRanges.size(); idx++) {
+            int[] r = wordRanges.get(idx);
+            long wDur = Math.round(totalDur * ((r[1] - r[0]) / (double) totalChars));
+            long wEnd = (idx == wordRanges.size() - 1) ? startMs + totalDur : cursor + Math.max(80L, wDur);
+            spans.add(new WordSpan(r[0], r[1], cursor, wEnd));
+            cursor = wEnd;
+        }
+        return spans;
+    }
+
+    private static List<Line> parsePlain(String plain) {
+        List<Line> out = new ArrayList<>();
+        for (String s : plain.split("\r?\n")) {
+            String t = s.trim();
+            if (!t.isEmpty()) out.add(new Line(0L, 0L, t, null, false));
+        }
+        return out;
+    }
+
+    private static long parseLongSafe(String s) {
+        try {
+            return Long.parseLong(s);
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    private static double parseDoubleSafe(String s) {
+        try {
+            return Double.parseDouble(s);
+        } catch (Throwable ignored) {
+            return 0.0;
+        }
+    }
+
+    private static String cleanQuery(String s) {
+        if (s == null) return "";
+        String c = NOISE.matcher(s).replaceAll("");
+        c = FEAT_TAIL.matcher(c).replaceAll("");
+        int sep = c.indexOf(" - Remaster");
+        if (sep > 0) c = c.substring(0, sep);
+        return c.replaceAll("\\s+", " ").trim();
+    }
+
+    private static String cleanArtist(String s) {
+        if (s == null) return "";
+        String c = s.trim();
+        int comma = c.indexOf(',');
+        if (comma > 1) c = c.substring(0, comma).trim();
+        if (c.endsWith(" - Topic")) c = c.substring(0, c.length() - 8).trim();
+        if (c.endsWith("VEVO")) c = c.substring(0, c.length() - 4).trim();
+        return cleanQuery(c);
+    }
+
+    private static String enc(String s) throws Exception {
+        return URLEncoder.encode(s, "UTF-8");
+    }
+
+    private static String httpGet(String urlStr) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(6000);
+        conn.setReadTimeout(7000);
+        conn.setRequestProperty("User-Agent", UA);
+        conn.setRequestProperty("Accept", "*/*");
+        try {
+            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buf = new char[4096];
+                int n;
+                while ((n = br.read(buf)) >= 0) sb.append(buf, 0, n);
+            }
+            return sb.toString();
+        } finally {
+            conn.disconnect();
+        }
+    }
+}

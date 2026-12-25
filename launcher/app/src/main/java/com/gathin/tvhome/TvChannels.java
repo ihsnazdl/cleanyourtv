@@ -1,0 +1,888 @@
+package com.gathin.tvhome;
+
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Outline;
+import android.net.Uri;
+import android.os.Handler;
+import android.util.LruCache;
+import android.view.KeyEvent;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.widget.ImageView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Reads Android TV preview channels (YouTube, Netflix, Vidio, Sparkle TV, OTT Navigator, etc.)
+ * from TvProvider using READ_TV_LISTINGS without a selection clause (docs/watch-next.md),
+ * and renders lightweight horizontal rows with downsampled RGB_565 poster caching.
+ */
+final class TvChannels {
+    private static final Uri CHANNELS_URI = Uri.parse("content://android.media.tv/channel");
+    private static final Uri PROGRAMS_URI = Uri.parse("content://android.media.tv/preview_program");
+    private static final Uri EPG_PROGRAMS_URI = Uri.parse("content://android.media.tv/program");
+    private static final Uri WATCH_NEXT_URI = Uri.parse("content://android.media.tv/watch_next_program");
+    private static final int MAX_PROGRAMS_PER_CHANNEL = 12;
+    private static final int MAX_CHANNELS = 16;
+
+    private static final Set<String> BLOCKED_PKGS = new HashSet<>(Arrays.asList(
+            "com.tcl.browser",
+            "com.internet.tvbrowser",
+            "com.yablio.sendfilestotv",
+            "se.hedekonsult.pvrlive"
+    ));
+
+    private static final List<String> PREFERRED_ORDER = Arrays.asList(
+            "com.google.android.youtube.tv",
+            "com.netflix.ninja",
+            "com.vidio.android.tv",
+            "id.visionplus.android.atv",
+            "se.hedekonsult.sparkle",
+            "studio.scillarium.ottnavigator",
+            "com.vuclip.viu.tv",
+            "com.spotify.tv.android"
+    );
+
+    static final class Program {
+        final long id;
+        final int weight;
+        final String pkg;
+        final String title;
+        final String subtitle;
+        final String posterUri;
+        final String thumbnailUri;
+        final String intentUri;
+        final String previewVideoUri;
+
+        Program(long id, int weight, String pkg, String title, String subtitle, String posterUri,
+                String thumbnailUri, String intentUri, String previewVideoUri) {
+            this.id = id;
+            this.weight = weight;
+            this.pkg = pkg;
+            this.title = title;
+            this.subtitle = subtitle == null ? "" : subtitle;
+            this.posterUri = posterUri == null ? "" : posterUri;
+            this.thumbnailUri = thumbnailUri == null ? "" : thumbnailUri;
+            this.intentUri = intentUri;
+            this.previewVideoUri = previewVideoUri == null ? "" : previewVideoUri;
+        }
+    }
+
+    static final class ChannelRow {
+        final long id;
+        final String pkg;
+        final String header;
+        final List<Program> programs;
+
+        ChannelRow(long id, String pkg, String header, List<Program> programs) {
+            this.id = id;
+            this.pkg = pkg;
+            this.header = header;
+            this.programs = programs;
+        }
+    }
+
+    interface RowNavListener {
+        void onProgramFocused(int channelIndex, View card);
+        boolean onChannelVerticalKey(int channelIndex, int keyCode);
+        default void onProgramLongClick(int channelIndex, Program program) {}
+    }
+
+    private final Context appContext;
+    private final Handler mainHandler;
+    private final LiveEpg liveEpg;
+    private final TvChannelLogos channelLogos;
+    private final ExecutorService queryExec = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tvhome-channels");
+        t.setDaemon(true);
+        return t;
+    });
+    private final ExecutorService imgExec = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "tvhome-posters");
+        t.setDaemon(true);
+        return t;
+    });
+    private final LruCache<String, Bitmap> posterCache = new LruCache<String, Bitmap>(6 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return value.getByteCount();
+        }
+    };
+
+    private static final String SPARKLE_PKG = "se.hedekonsult.sparkle";
+
+    private static final int[] BADGE_TOP = {
+            0xFF182A3A, 0xFF231D38, 0xFF172F2B, 0xFF33202A, 0xFF1C263B, 0xFF2B241A
+    };
+    private static final int[] BADGE_BOT = {
+            0xFF0E1620, 0xFF141122, 0xFF0D1B19, 0xFF1D1218, 0xFF101624, 0xFF18140E
+    };
+
+    private volatile ChannelRow pinnedRow;
+    private volatile ChannelRow watchNextRow;
+    private volatile List<ChannelRow> rows = Collections.emptyList();
+    private android.database.ContentObserver observer;
+    private boolean observing;
+    private Runnable onAutoRefresh;
+
+    TvChannels(Context ctx, Handler handler) {
+        this.appContext = ctx.getApplicationContext();
+        this.mainHandler = handler;
+        this.channelLogos = new TvChannelLogos(ctx, handler);
+        this.liveEpg = new LiveEpg(ctx, handler, () -> {
+            if (onAutoRefresh != null) load(onAutoRefresh);
+        });
+    }
+
+    void refreshEpg() {
+        liveEpg.refreshIfNeeded();
+        if (onAutoRefresh != null) load(onAutoRefresh);
+    }
+
+    LiveEpg liveEpg() {
+        return liveEpg;
+    }
+
+    ChannelRow pinnedRow() {
+        return pinnedRow;
+    }
+
+    ChannelRow watchNextRow() {
+        return watchNextRow;
+    }
+
+    List<ChannelRow> rows() {
+        return rows;
+    }
+
+    /** Returns the best matching preview channel row for a focused dock app (e.g. YouTube, Netflix, Vidio). */
+    ChannelRow channelForPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty() || SPARKLE_PKG.equals(pkg)) return null;
+        ChannelRow best = null;
+        for (ChannelRow r : rows) {
+            if (pkg.equals(r.pkg) && r.programs != null && !r.programs.isEmpty()) {
+                if (best == null || r.programs.size() > best.programs.size()) {
+                    best = r;
+                }
+            }
+        }
+        return best;
+    }
+
+    void startObserving(Runnable onUpdate) {
+        this.onAutoRefresh = onUpdate;
+        if (!observing) {
+            observer = new android.database.ContentObserver(mainHandler) {
+                @Override
+                public void onChange(boolean selfChange) {
+                    if (onAutoRefresh != null) load(onAutoRefresh);
+                }
+            };
+            try {
+                appContext.getContentResolver().registerContentObserver(PROGRAMS_URI, true, observer);
+                appContext.getContentResolver().registerContentObserver(WATCH_NEXT_URI, true, observer);
+                observing = true;
+            } catch (Throwable ignored) {
+            }
+        }
+        load(onUpdate);
+    }
+
+    void stopObserving() {
+        if (observing && observer != null) {
+            try {
+                appContext.getContentResolver().unregisterContentObserver(observer);
+            } catch (Throwable ignored) {
+            }
+            observing = false;
+        }
+    }
+
+    void load(Runnable onLoaded) {
+        liveEpg.refreshIfNeeded();
+        if (queryExec.isShutdown()) return;
+        queryExec.execute(() -> {
+            List<ChannelRow> all = queryChannels();
+            ChannelRow pinned = null;
+            ChannelRow continueFromPreview = null;
+            List<ChannelRow> rest = new ArrayList<>();
+            for (ChannelRow r : all) {
+                if (pinned == null && SPARKLE_PKG.equals(r.pkg)) {
+                    pinned = r;
+                } else if (continueFromPreview == null && isContinueHeader(r.header)) {
+                    continueFromPreview = new ChannelRow(-200L, r.pkg, "Lanjutkan Menonton", r.programs);
+                } else {
+                    rest.add(r);
+                }
+            }
+            ChannelRow wn = queryWatchNext();
+            if (wn == null) wn = continueFromPreview;
+            if (wn == null && !rest.isEmpty()) {
+                // Build a smart "Lanjutkan Menonton" mix from top video/streaming apps when Watch Next is empty.
+                List<Program> mixed = new ArrayList<>();
+                for (ChannelRow r : rest) {
+                    if (r.pkg.contains("spotify")) continue;
+                    int take = Math.min(3, r.programs.size());
+                    for (int i = 0; i < take && mixed.size() < MAX_PROGRAMS_PER_CHANNEL; i++) {
+                        mixed.add(r.programs.get(i));
+                    }
+                }
+                if (!mixed.isEmpty()) {
+                    wn = new ChannelRow(-201L, "watch_next", "Lanjutkan Menonton", mixed);
+                }
+            }
+            pinnedRow = pinned;
+            watchNextRow = wn;
+            rows = rest;
+            mainHandler.post(onLoaded);
+        });
+    }
+
+    private static boolean isContinueHeader(String h) {
+        if (h == null) return false;
+        String l = h.toLowerCase(java.util.Locale.ROOT);
+        return l.contains("lanjutkan") || l.contains("continue watching") || l.contains("play next") || l.contains("watch next");
+    }
+
+    private ChannelRow queryWatchNext() {
+        ContentResolver cr = appContext.getContentResolver();
+        List<long[]> order = new ArrayList<>();
+        List<Program> items = new ArrayList<>();
+        try (Cursor c = cr.query(WATCH_NEXT_URI,
+                new String[]{"_id", "package_name", "title", "episode_title", "poster_art_uri",
+                        "thumbnail_uri", "intent_uri", "preview_video_uri", "last_engagement_time_utc_millis"},
+                null, null, null)) {
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String pkg = safe(c, "package_name");
+                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg)) continue;
+                    String title = safe(c, "title");
+                    String ep = safe(c, "episode_title");
+                    if (!ep.isEmpty() && !ep.equalsIgnoreCase(title)) {
+                        title = title.isEmpty() ? ep : title + " · " + ep;
+                    }
+                    String poster = safe(c, "poster_art_uri");
+                    String thumb = safe(c, "thumbnail_uri");
+                    String intentUri = safe(c, "intent_uri");
+                    String previewUri = safe(c, "preview_video_uri");
+                    if (title.isEmpty() && poster.isEmpty()) continue;
+                    long ts = safeLong(c, "last_engagement_time_utc_millis");
+                    order.add(new long[]{items.size(), ts});
+                    items.add(new Program(safeLong(c, "_id"), 0, pkg, title, "", poster, thumb, intentUri, previewUri));
+                }
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+        android.util.Log.i("TvHomePreview", "WatchNext rows found: " + items.size());
+        if (items.isEmpty()) return null;
+        Collections.sort(order, (a, b) -> Long.compare(b[1], a[1]));
+        List<Program> sorted = new ArrayList<>();
+        for (int i = 0; i < order.size() && sorted.size() < MAX_PROGRAMS_PER_CHANNEL; i++) {
+            sorted.add(items.get((int) order.get(i)[0]));
+        }
+        return new ChannelRow(-100L, "watch_next", "Lanjutkan Menonton", sorted);
+    }
+
+    void clearMemory() {
+        posterCache.evictAll();
+        channelLogos.clearMemory();
+    }
+
+    void shutdown() {
+        stopObserving();
+        liveEpg.shutdown();
+        channelLogos.shutdown();
+        queryExec.shutdownNow();
+        imgExec.shutdownNow();
+        posterCache.evictAll();
+    }
+
+    private List<ChannelRow> queryChannels() {
+        ContentResolver cr = appContext.getContentResolver();
+        PackageManager pm = appContext.getPackageManager();
+        Map<Long, String[]> channelMeta = new LinkedHashMap<>();
+        try (Cursor c = cr.query(CHANNELS_URI,
+                new String[]{"_id", "package_name", "display_name", "type", "browsable"},
+                null, null, null)) {
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String type = safe(c, "type");
+                    if (!"TYPE_PREVIEW".equals(type)) continue;
+                    String pkg = safe(c, "package_name");
+                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg)) continue;
+                    int browsable = safeInt(c, "browsable");
+                    if (browsable == 0 && !PREFERRED_ORDER.contains(pkg)) continue;
+                    long id = safeLong(c, "_id");
+                    String name = safe(c, "display_name");
+                    channelMeta.put(id, new String[]{pkg, name});
+                }
+            }
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+        if (channelMeta.isEmpty()) return Collections.emptyList();
+
+        Map<Long, String> liveEpgByChannel = queryCurrentEpg(cr);
+        Map<Long, List<Program>> byChannel = new LinkedHashMap<>();
+        int loggedSparkle = 0;
+        Cursor c = null;
+        try {
+            try {
+                c = cr.query(PROGRAMS_URI,
+                        new String[]{"_id", "package_name", "channel_id", "title", "short_description",
+                                "episode_title", "poster_art_uri", "thumbnail_uri", "intent_uri", "preview_video_uri", "weight"},
+                        null, null, null);
+            } catch (Throwable fallbackQuery) {
+                c = cr.query(PROGRAMS_URI,
+                        new String[]{"_id", "package_name", "channel_id", "title", "poster_art_uri",
+                                "intent_uri", "preview_video_uri", "weight"},
+                        null, null, null);
+            }
+            if (c != null) {
+                while (c.moveToNext()) {
+                    long chId = safeLong(c, "channel_id");
+                    if (!channelMeta.containsKey(chId)) continue;
+                    List<Program> list = byChannel.get(chId);
+                    if (list == null) {
+                        list = new ArrayList<>();
+                        byChannel.put(chId, list);
+                    }
+                    String pkg = safe(c, "package_name");
+                    String title = safe(c, "title");
+                    String shortDesc = safe(c, "short_description");
+                    String epTitle = safe(c, "episode_title");
+                    String poster = safe(c, "poster_art_uri");
+                    String thumb = safe(c, "thumbnail_uri");
+                    String intentUri = safe(c, "intent_uri");
+                    String previewUri = safe(c, "preview_video_uri");
+                    long progId = safeLong(c, "_id");
+                    String epg = "";
+                    if (SPARKLE_PKG.equals(pkg)) {
+                        epg = !epTitle.isEmpty() ? epTitle : shortDesc;
+                        if (epg.isEmpty()) {
+                            long sparkleChId = parseSparkleChannelId(previewUri, intentUri);
+                            if (sparkleChId > 0 && liveEpgByChannel.containsKey(sparkleChId)) {
+                                epg = liveEpgByChannel.get(sparkleChId);
+                            }
+                        }
+                        if (epg.isEmpty()) {
+                            epg = liveEpg.currentShow(title);
+                        }
+                        if (loggedSparkle < 3) {
+                            loggedSparkle++;
+                            android.util.Log.i("TvHomePreview", "Sparkle EPG sample title=" + title
+                                    + " shortDesc=" + shortDesc + " ep=" + epTitle + " resolvedEpg=" + epg);
+                        }
+                    }
+                    if (title.isEmpty() && poster.isEmpty()) continue;
+                    list.add(new Program(progId, safeInt(c, "weight"),
+                            pkg, title, epg, poster, thumb, intentUri, previewUri));
+                }
+            }
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        } finally {
+            if (c != null) {
+                try { c.close(); } catch (Throwable ignored) {}
+            }
+        }
+
+        List<ChannelRow> out = new ArrayList<>();
+        for (Map.Entry<Long, String[]> entry : channelMeta.entrySet()) {
+            List<Program> progs = byChannel.get(entry.getKey());
+            if (progs == null || progs.isEmpty()) continue;
+            // Sort by weight DESC (most recently watched / highest priority first!), then _id DESC.
+            Collections.sort(progs, (a, b) -> {
+                int cmp = Integer.compare(b.weight, a.weight);
+                return cmp != 0 ? cmp : Long.compare(b.id, a.id);
+            });
+            if (progs.size() > MAX_PROGRAMS_PER_CHANNEL) {
+                progs = new ArrayList<>(progs.subList(0, MAX_PROGRAMS_PER_CHANNEL));
+            }
+            String pkg = entry.getValue()[0];
+            String chName = entry.getValue()[1];
+            String appName = appLabel(pm, pkg);
+            String header;
+            if (chName.isEmpty()) {
+                header = appName;
+            } else if (appName.isEmpty() || chName.toLowerCase().contains(appName.toLowerCase())) {
+                header = chName;
+            } else {
+                header = appName + "  ·  " + chName;
+            }
+            out.add(new ChannelRow(entry.getKey(), pkg, header, progs));
+        }
+
+        Collections.sort(out, Comparator.comparingInt(r -> {
+            int idx = PREFERRED_ORDER.indexOf(r.pkg);
+            return idx >= 0 ? idx : PREFERRED_ORDER.size();
+        }));
+        if (out.size() > MAX_CHANNELS) {
+            out = new ArrayList<>(out.subList(0, MAX_CHANNELS));
+        }
+        StringBuilder summary = new StringBuilder();
+        for (ChannelRow r : out) {
+            if (summary.length() > 0) summary.append(", ");
+            summary.append(r.pkg).append("(").append(r.programs.size()).append(")");
+        }
+        android.util.Log.i("TvHomePreview", "Channels loaded: " + summary);
+        return out;
+    }
+
+    private static Map<Long, String> queryCurrentEpg(ContentResolver cr) {
+        Map<Long, String> map = new LinkedHashMap<>();
+        long now = System.currentTimeMillis();
+        try (Cursor c = cr.query(EPG_PROGRAMS_URI,
+                new String[]{"channel_id", "title", "start_time_utc_millis", "end_time_utc_millis"},
+                null, null, null)) {
+            if (c != null) {
+                while (c.moveToNext()) {
+                    long start = safeLong(c, "start_time_utc_millis");
+                    long end = safeLong(c, "end_time_utc_millis");
+                    if (start <= now && end > now) {
+                        long chId = safeLong(c, "channel_id");
+                        String title = safe(c, "title");
+                        if (chId > 0 && !title.isEmpty()) map.put(chId, title);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return map;
+    }
+
+    private static long parseSparkleChannelId(String previewUri, String intentUri) {
+        for (String s : new String[]{previewUri, intentUri}) {
+            if (s == null || s.isEmpty()) continue;
+            int idx = s.indexOf("preview_program/");
+            if (idx >= 0) {
+                long v = parseLeadingLong(s.substring(idx + "preview_program/".length()));
+                if (v > 0) return v;
+            }
+            idx = s.indexOf("/channel/");
+            if (idx >= 0) {
+                long v = parseLeadingLong(s.substring(idx + "/channel/".length()));
+                if (v > 0) return v;
+            }
+        }
+        return -1L;
+    }
+
+    private static long parseLeadingLong(String s) {
+        int end = 0;
+        while (end < s.length() && Character.isDigit(s.charAt(end))) end++;
+        if (end == 0) return -1L;
+        try {
+            return Long.parseLong(s.substring(0, end));
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    void bindPoster(ImageView view, View fallback, TextView fallbackBadge,
+                    ImageView channelLogo, TextView fallbackTitle, TextView fallbackEpg, Program p) {
+        String uri = !p.posterUri.isEmpty() ? p.posterUri : p.thumbnailUri;
+        view.setTag(uri);
+        boolean sparkle = SPARKLE_PKG.equals(p.pkg);
+        if (sparkle || uri.isEmpty()) {
+            view.setImageBitmap(null);
+            showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, p);
+            return;
+        }
+        Bitmap hit = posterCache.get(uri);
+        if (hit != null) {
+            fallback.setVisibility(View.GONE);
+            view.setImageBitmap(hit);
+            return;
+        }
+        view.setImageBitmap(null);
+        showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, p);
+        if (imgExec.isShutdown()) return;
+        imgExec.execute(() -> {
+            Bitmap bmp = fetchBitmap(uri);
+            if (bmp == null && !p.thumbnailUri.isEmpty() && !p.thumbnailUri.equals(uri)) {
+                bmp = fetchBitmap(p.thumbnailUri);
+            }
+            if (bmp != null) {
+                posterCache.put(uri, bmp);
+                final Bitmap ready = bmp;
+                mainHandler.post(() -> {
+                    if (uri.equals(view.getTag())) {
+                        fallback.setVisibility(View.GONE);
+                        view.setImageBitmap(ready);
+                    }
+                });
+            }
+        });
+    }
+
+    private void showFallback(View fallback, TextView fallbackBadge, ImageView channelLogo,
+                              TextView fallbackTitle, TextView fallbackEpg, Program p) {
+        int h = Math.abs((p.title == null ? "" : p.title).hashCode()) % BADGE_TOP.length;
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{BADGE_TOP[h], BADGE_BOT[h]});
+        bg.setCornerRadius(14f * fallback.getResources().getDisplayMetrics().density);
+        fallback.setBackground(bg);
+
+        if (fallbackBadge != null) {
+            applyFallbackBadge(fallbackBadge, p.pkg);
+        }
+
+        fallbackTitle.setText(p.title.isEmpty() ? p.pkg : p.title);
+        if (SPARKLE_PKG.equals(p.pkg) && channelLogo != null) {
+            channelLogos.bind(channelLogo, fallbackTitle, p.title, p.posterUri, liveEpg.iconUrl(p.title));
+        } else {
+            if (channelLogo != null) {
+                channelLogo.setTag(null);
+                channelLogo.setImageBitmap(null);
+                channelLogo.setVisibility(View.GONE);
+            }
+            fallbackTitle.setVisibility(View.VISIBLE);
+        }
+
+        if (fallbackEpg != null) {
+            String epg = p.subtitle == null ? "" : p.subtitle.trim();
+            if (!epg.isEmpty() && !epg.equalsIgnoreCase(p.title)) {
+                fallbackEpg.setText(epg);
+                fallbackEpg.setVisibility(View.VISIBLE);
+            } else {
+                fallbackEpg.setVisibility(View.GONE);
+            }
+        }
+        fallback.setVisibility(View.VISIBLE);
+    }
+
+    private void applyFallbackBadge(TextView badge, String pkg) {
+        if (pkg == null) pkg = "";
+        if (SPARKLE_PKG.equals(pkg) || "studio.scillarium.ottnavigator".equals(pkg)) {
+            badge.setText("LIVE TV");
+            badge.setTextColor(0xFF5CE1E6);
+            badge.setVisibility(View.VISIBLE);
+            return;
+        }
+        if ("com.google.android.youtube.tv".equals(pkg) || pkg.contains("youtube")) {
+            badge.setText("YOUTUBE");
+            badge.setTextColor(0xFFFF6B6B);
+            badge.setVisibility(View.VISIBLE);
+            return;
+        }
+        if ("com.netflix.ninja".equals(pkg)) {
+            badge.setText("NETFLIX");
+            badge.setTextColor(0xFFF87171);
+            badge.setVisibility(View.VISIBLE);
+            return;
+        }
+        if ("com.vidio.android.tv".equals(pkg)) {
+            badge.setText("VIDIO");
+            badge.setTextColor(0xFFFB7185);
+            badge.setVisibility(View.VISIBLE);
+            return;
+        }
+        if ("id.visionplus.android.atv".equals(pkg)) {
+            badge.setText("VISION+");
+            badge.setTextColor(0xFF38BDF8);
+            badge.setVisibility(View.VISIBLE);
+            return;
+        }
+        if ("com.spotify.tv.android".equals(pkg)) {
+            badge.setText("SPOTIFY");
+            badge.setTextColor(0xFF4ADE80);
+            badge.setVisibility(View.VISIBLE);
+            return;
+        }
+        String lbl = appLabel(appContext.getPackageManager(), pkg);
+        if (lbl != null && !lbl.trim().isEmpty()) {
+            badge.setText(lbl.trim().toUpperCase(java.util.Locale.ROOT));
+            badge.setTextColor(0xFFCBD5E1);
+            badge.setVisibility(View.VISIBLE);
+        } else {
+            badge.setVisibility(View.GONE);
+        }
+    }
+
+    private Bitmap fetchBitmap(String uriStr) {
+        try {
+            byte[] bytes;
+            if (uriStr.startsWith("http://") || uriStr.startsWith("https://")) {
+                HttpURLConnection conn = (HttpURLConnection) new URL(uriStr).openConnection();
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; Android TV)");
+                try (InputStream in = conn.getInputStream()) {
+                    bytes = readAll(in, 2 * 1024 * 1024);
+                } finally {
+                    conn.disconnect();
+                }
+            } else {
+                try (InputStream in = appContext.getContentResolver().openInputStream(Uri.parse(uriStr))) {
+                    if (in == null) return null;
+                    bytes = readAll(in, 2 * 1024 * 1024);
+                }
+            }
+            if (bytes == null || bytes.length == 0) return null;
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= 320 && bounds.outHeight / (sample * 2) >= 180) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static byte[] readAll(InputStream in, int maxBytes) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            total += n;
+            if (total > maxBytes) return null;
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    static void openProgram(Context ctx, Program p) {
+        try {
+            if (p.intentUri != null && !p.intentUri.isEmpty()) {
+                Intent intent;
+                if (p.intentUri.startsWith("intent:")) {
+                    intent = Intent.parseUri(p.intentUri, Intent.URI_INTENT_SCHEME);
+                } else {
+                    intent = new Intent(Intent.ACTION_VIEW, Uri.parse(p.intentUri));
+                    if (!p.pkg.isEmpty()) intent.setPackage(p.pkg);
+                }
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent fallback = ctx.getPackageManager().getLeanbackLaunchIntentForPackage(p.pkg);
+            if (fallback == null) fallback = ctx.getPackageManager().getLaunchIntentForPackage(p.pkg);
+            if (fallback != null) {
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(fallback);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        Toast.makeText(ctx, p.title.isEmpty() ? p.pkg : p.title, Toast.LENGTH_SHORT).show();
+    }
+
+    static final class RowHolder extends RecyclerView.ViewHolder {
+        private static final RecyclerView.RecycledViewPool SHARED_POOL = new RecyclerView.RecycledViewPool();
+        static {
+            SHARED_POOL.setMaxRecycledViews(0, 36);
+        }
+
+        final TextView title;
+        final RecyclerView list;
+        final ProgramAdapter adapter;
+
+        RowHolder(View root, TvChannels channels, RowNavListener nav) {
+            super(root);
+            title = root.findViewById(R.id.channelTitle);
+            list = root.findViewById(R.id.channelList);
+            LinearLayoutManager lm = new LinearLayoutManager(root.getContext(), LinearLayoutManager.HORIZONTAL, false);
+            lm.setInitialPrefetchItemCount(5);
+            list.setLayoutManager(lm);
+            list.setHasFixedSize(true);
+            list.setRecycledViewPool(SHARED_POOL);
+            list.setItemViewCacheSize(4);
+            list.setItemAnimator(null);
+            adapter = new ProgramAdapter(channels, nav);
+            list.setAdapter(adapter);
+        }
+
+        void bind(ChannelRow row, int channelIndex) {
+            title.setText(row.header);
+            adapter.setData(row.programs, channelIndex);
+        }
+    }
+
+    static final class ProgramAdapter extends RecyclerView.Adapter<ProgramAdapter.ProgHolder> {
+        private final TvChannels channels;
+        private final RowNavListener nav;
+        private final int layoutRes;
+        private List<Program> items = Collections.emptyList();
+        private int channelIndex;
+
+        ProgramAdapter(TvChannels channels, RowNavListener nav) {
+            this(channels, nav, R.layout.item_channel_program);
+        }
+
+        ProgramAdapter(TvChannels channels, RowNavListener nav, int layoutRes) {
+            this.channels = channels;
+            this.nav = nav;
+            this.layoutRes = layoutRes;
+        }
+
+        void setData(List<Program> items, int channelIndex) {
+            if (this.channelIndex == channelIndex && samePrograms(this.items, items)) return;
+            this.items = items;
+            this.channelIndex = channelIndex;
+            notifyDataSetChanged();
+        }
+
+        private static boolean samePrograms(List<Program> a, List<Program> b) {
+            if (a == b) return true;
+            if (a == null || b == null || a.size() != b.size()) return false;
+            for (int i = 0; i < a.size(); i++) {
+                Program x = a.get(i), y = b.get(i);
+                if (x.id != y.id || !x.title.equals(y.title) || !x.subtitle.equals(y.subtitle)
+                        || !x.previewVideoUri.equals(y.previewVideoUri)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        @NonNull
+        @Override
+        public ProgHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext()).inflate(layoutRes, parent, false);
+            return new ProgHolder(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull ProgHolder h, int position) {
+            Program p = items.get(position);
+            h.card.setTag(R.id.programCard, p);
+            h.title.setText(p.title);
+            channels.bindPoster(h.poster, h.fallback, h.fallbackBadge, h.channelLogo, h.fallbackTitle, h.fallbackEpg, p);
+            if (!h.card.isFocused()) {
+                h.card.animate().cancel();
+                h.card.setScaleX(1f);
+                h.card.setScaleY(1f);
+                h.card.setTranslationZ(0f);
+                h.title.setTextColor(0xB3FFFFFF);
+            }
+            h.card.setOnClickListener(v -> openProgram(v.getContext(), p));
+            h.card.setOnLongClickListener(v -> {
+                if (channelIndex == -1 && nav != null) {
+                    nav.onProgramLongClick(channelIndex, p);
+                    return true;
+                }
+                return false;
+            });
+            h.card.setOnFocusChangeListener((v, focused) -> {
+                float scale = focused ? 1.07f : 1.0f;
+                v.animate().scaleX(scale).scaleY(scale).setDuration(140).start();
+                v.setTranslationZ(focused ? 8f : 0f);
+                h.title.setTextColor(focused ? 0xFFFFFFFF : 0xB3FFFFFF);
+                if (focused) nav.onProgramFocused(channelIndex, v);
+            });
+            h.card.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                int pos = h.getBindingAdapterPosition();
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && pos == 0) return true;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && pos == items.size() - 1) return true;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    return nav.onChannelVerticalKey(channelIndex, keyCode);
+                }
+                return false;
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        static final class ProgHolder extends RecyclerView.ViewHolder {
+            final View card;
+            final ImageView poster;
+            final View fallback;
+            final TextView fallbackBadge;
+            final ImageView channelLogo;
+            final TextView fallbackTitle;
+            final TextView fallbackEpg;
+            final TextView title;
+
+            ProgHolder(View v) {
+                super(v);
+                card = v.findViewById(R.id.programCard);
+                poster = v.findViewById(R.id.programPoster);
+                fallback = v.findViewById(R.id.programFallback);
+                fallbackBadge = v.findViewById(R.id.programBadge);
+                channelLogo = v.findViewById(R.id.programChannelLogo);
+                fallbackTitle = v.findViewById(R.id.programFallbackTitle);
+                fallbackEpg = v.findViewById(R.id.programFallbackEpg);
+                title = v.findViewById(R.id.programTitle);
+                float r = 14f * v.getResources().getDisplayMetrics().density;
+                poster.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+                    }
+                });
+                poster.setClipToOutline(true);
+            }
+        }
+    }
+
+    private static String appLabel(PackageManager pm, String pkg) {
+        try {
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static String safe(Cursor c, String col) {
+        int i = c.getColumnIndex(col);
+        if (i < 0 || c.isNull(i)) return "";
+        String v = c.getString(i);
+        return v == null ? "" : v.trim();
+    }
+
+    private static int safeInt(Cursor c, String col) {
+        int i = c.getColumnIndex(col);
+        return (i < 0 || c.isNull(i)) ? 0 : c.getInt(i);
+    }
+
+    private static long safeLong(Cursor c, String col) {
+        int i = c.getColumnIndex(col);
+        return (i < 0 || c.isNull(i)) ? 0L : c.getLong(i);
+    }
+}

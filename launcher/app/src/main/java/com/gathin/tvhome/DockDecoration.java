@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.SystemClock;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -20,8 +21,15 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
 
-    /** Extra band below the tiles for their names (always_show_names), in px. */
-    private final float namesRoom;
+    /** Extra band below the tiles for their names (always_show_names or focused dock tile), in px. */
+    private final float maxNamesRoom;
+    private final boolean alwaysNames;
+    private float currentNamesRoom;
+    private float animFromRoom;
+    private float animTargetRoom;
+    private long animStartMs;
+    private boolean animInitialized;
+    private static final long ROOM_ANIM_MS = 190L;
     /** Light glass like the top bar's pills (config.xml dock_glass): a white tint that fades downwards. */
     private final boolean lightGlass;
     /** Padding all round the tiles equal to the gap between them (config.xml dock_even_padding). */
@@ -51,7 +59,10 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         this.singleRow = singleRow;
         this.bandAll = singleRow && bandAll;
         this.density = density;
-        this.namesRoom = names ? 22 * density : 0;
+        this.alwaysNames = names;
+        this.maxNamesRoom = 22 * density;
+        this.currentNamesRoom = names ? this.maxNamesRoom : 0f;
+        this.animTargetRoom = this.currentNamesRoom;
         this.lightGlass = lightGlass;
         this.evenPadding = evenPadding;
         this.bandVisible = bandVisible;
@@ -89,6 +100,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     public void onDraw(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
         if (!bandVisible) return;
         boolean any = false;
+        boolean dockFocused = false;
         int cardWidth = 0;
         for (int i = 0; i < parent.getChildCount(); i++) {
             View child = parent.getChildAt(i);
@@ -97,6 +109,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             RecyclerView.ViewHolder vh = parent.getChildViewHolder(child);
             View card = vh instanceof AppAdapter.Holder ? ((AppAdapter.Holder) vh).card : child.findViewById(R.id.card);
             if (card == null) continue;
+            if (card.isFocused()) dockFocused = true;
             float l = child.getLeft() + card.getLeft();
             float t = child.getTop() + card.getTop() + child.getTranslationY();
             float r = l + card.getWidth();
@@ -138,7 +151,29 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             rect.left = Math.max(rect.left, density);
             rect.right = Math.min(rect.right, parent.getWidth() - density);
         }
-        rect.bottom += namesRoom;
+        float wantRoom = (alwaysNames || dockFocused) ? maxNamesRoom : 0f;
+        long now = SystemClock.uptimeMillis();
+        if (!animInitialized) {
+            animInitialized = true;
+            currentNamesRoom = wantRoom;
+            animFromRoom = wantRoom;
+            animTargetRoom = wantRoom;
+        } else if (wantRoom != animTargetRoom) {
+            animFromRoom = currentNamesRoom;
+            animTargetRoom = wantRoom;
+            animStartMs = now;
+        }
+        if (currentNamesRoom != animTargetRoom) {
+            float t = Math.min(1f, (now - animStartMs) / (float) ROOM_ANIM_MS);
+            float ease = 1f - (1f - t) * (1f - t) * (1f - t);
+            currentNamesRoom = animFromRoom + (animTargetRoom - animFromRoom) * ease;
+            if (t < 1f) {
+                parent.postInvalidateOnAnimation();
+            } else {
+                currentNamesRoom = animTargetRoom;
+            }
+        }
+        rect.bottom += currentNamesRoom;
         if (lightGlass && (rect.top != shaderTop || rect.bottom != shaderBottom)) {
             // The pills' glass (pill_bg: white, 18% fading to 8%), a little fainter over this much larger area.
             band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom, 0x24FFFFFF, 0x0DFFFFFF,

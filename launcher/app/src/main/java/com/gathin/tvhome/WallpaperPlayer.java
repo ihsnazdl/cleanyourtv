@@ -32,7 +32,11 @@ import java.util.concurrent.Executors;
 /** Displays and rotates a theme's local wallpaper images while Home is visible. */
 final class WallpaperPlayer {
     private final FrameLayout root;
+    private final Context appContext;
     private final ImageView image;
+    private final ImageView customImage;
+    private Bitmap customCurrent;
+    private boolean customActive;
     private final int backgroundColor;
     private final List<File> files;
     private final long interval;
@@ -66,6 +70,7 @@ final class WallpaperPlayer {
 
     WallpaperPlayer(Context context, FrameLayout root, Config config) {
         this.root = root;
+        this.appContext = context.getApplicationContext();
         backgroundColor = config.backgroundColor;
         files = new ArrayList<>(config.wallpapers);
         interval = config.wallpaperRotationMinutes * 60_000L;
@@ -90,6 +95,9 @@ final class WallpaperPlayer {
         image = new ImageView(context);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        customImage = new ImageView(context);
+        customImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        customImage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         names = config.wallpaperCaptions && config.wallpaperEnabled && !files.isEmpty()
                 ? WallpaperCaptions.read(files.get(0).getParentFile()) : Collections.emptyMap();
         caption = names.isEmpty() ? null : makeCaption(context, root);
@@ -97,6 +105,83 @@ final class WallpaperPlayer {
             root.addView(image, 0, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             showFirst();
+        }
+        reloadCustomWallpaper();
+    }
+
+    static File customFile(Context ctx) {
+        return new File(ctx.getApplicationContext().getFilesDir(), "custom_wallpaper.jpg");
+    }
+
+    boolean hasCustomWallpaper() {
+        return customActive;
+    }
+
+    void setCustomWallpaperHidden(boolean hidden) {
+        if (!customActive) return;
+        customImage.setVisibility(hidden ? View.GONE : View.VISIBLE);
+    }
+
+    void reloadCustomWallpaper() {
+        File f = customFile(appContext);
+        if (!f.exists() || f.length() < 200) {
+            if (customImage.getParent() != null) {
+                root.removeView(customImage);
+            }
+            Bitmap old = customCurrent;
+            customCurrent = null;
+            customActive = false;
+            customImage.setImageDrawable(null);
+            if (old != null) customImage.postDelayed(old::recycle, 400);
+            if (current == null) root.setBackgroundColor(backgroundColor);
+            return;
+        }
+        decoder.execute(() -> {
+            Bitmap bmp = decodeCustom(f);
+            root.post(() -> {
+                if (closed) {
+                    if (bmp != null) bmp.recycle();
+                    return;
+                }
+                if (bmp == null) return;
+                if (customImage.getParent() == null) {
+                    View scrim = root.findViewById(R.id.heroScrim);
+                    int idx = scrim != null ? Math.max(0, root.indexOfChild(scrim)) : 0;
+                    root.addView(customImage, idx, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+                Bitmap old = customCurrent;
+                customCurrent = bmp;
+                customActive = true;
+                customImage.setVisibility(View.VISIBLE);
+                customImage.setImageBitmap(bmp);
+                if (old != null && old != bmp) customImage.postDelayed(old::recycle, 400);
+            });
+        });
+    }
+
+    private Bitmap decodeCustom(File file) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getPath(), o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= Math.max(1280, width)
+                    && o.outHeight / (sample * 2) >= Math.max(720, height)) {
+                sample *= 2;
+            }
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            o.inMutable = true;
+            Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), o);
+            if (decoded == null) return null;
+            // Subtle 28% dark readability veil so clock, widgets, and app tiles stay razor sharp
+            new Canvas(decoded).drawColor(0x47000000);
+            return decoded;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -118,9 +203,9 @@ final class WallpaperPlayer {
                 root.setBackground(null);
                 displayed = first.getName();
                 showCaption(false);
-                long now = System.currentTimeMillis();
-                if (!displayed.equals(previous) && WallpaperRotation.clockSet(now)) {
-                    preferences.edit().putString("image", displayed).putLong("changed", now).apply();
+                if (!displayed.equals(previous)) {
+                    preferences.edit().putString("image", displayed)
+                            .putLong("changed", System.currentTimeMillis()).apply();
                 }
                 return;
             }
@@ -169,9 +254,6 @@ final class WallpaperPlayer {
 
     void update() {
         if (!active || closed || loading || files.isEmpty()) return;
-        // Before network time arrives a TV without a clock battery reads 1970: changing now would flip the picture
-        // at boot and again once the clock is set. The picture from showFirst stays until the time is real.
-        if (!WallpaperRotation.clockSet(System.currentTimeMillis()) && !displayed.isEmpty()) return;
         String previous = preferences.getString("image", "");
         // A picture outside the time of day's group (the group changed) is replaced at once, not after the interval.
         List<File> playable = playable();
@@ -200,9 +282,9 @@ final class WallpaperPlayer {
                 show(bitmap);
                 displayed = next.getName();
                 showCaption(true);
-                long now = System.currentTimeMillis();
-                if ((!displayed.equals(previous) || changed == 0) && WallpaperRotation.clockSet(now)) {
-                    preferences.edit().putString("image", displayed).putLong("changed", now).apply();
+                if (!displayed.equals(previous) || changed == 0) {
+                    preferences.edit().putString("image", displayed)
+                            .putLong("changed", System.currentTimeMillis()).apply();
                 }
             });
         });
@@ -301,11 +383,7 @@ final class WallpaperPlayer {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(file.getPath(), options);
-            int degrees = WallpaperOrientation.degrees(file);
-            // A sideways-tagged photo is measured as it will stand once turned upright.
-            boolean sideways = WallpaperOrientation.sideways(degrees);
-            int width = sideways ? options.outHeight : options.outWidth;
-            int height = sideways ? options.outWidth : options.outHeight;
+            int width = options.outWidth, height = options.outHeight;
             if (width <= 0 || height <= 0) return null;
             int sample = WallpaperSize.sampleSize(width, height, this.width, this.height);
             if (!WallpaperSize.accepted(width / sample, height / sample)) return null;
@@ -325,14 +403,6 @@ final class WallpaperPlayer {
             options.inMutable = dimColor != 0;
             Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
             if (decoded == null) return null;
-            if (degrees != 0) {
-                decoded = WallpaperOrientation.apply(decoded, degrees);
-                if (dimColor != 0 && !decoded.isMutable()) {
-                    Bitmap mutable = decoded.copy(decoded.getConfig(), true);
-                    decoded.recycle();
-                    decoded = mutable;
-                }
-            }
             if (dimColor != 0) new Canvas(decoded).drawColor(dimColor);
             // One copy in GPU memory instead of a software bitmap plus its texture; the decode stays off the UI
             // thread for rotations, and Home's return no longer uploads 4-8 MB to the GPU.

@@ -14,12 +14,9 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.KeyEvent;
@@ -67,6 +64,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         /** Hold OK on a tile: the activity shows the tile menu (move, remove from Home, app info). */
         void onTileLongPress(int position, View card);
         void onLibraryUp();
+        void onLibraryDown();
         /** A tile whose launch_actions entry is "input:<id>": switch to that TV input instead of opening an app. */
         void onOpenInput(String inputId);
     }
@@ -209,6 +207,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final boolean animations;
     private final boolean advancedEffects;
     private final boolean showLibrary;
+    private TvChannels tvChannels;
+    private TvChannels.RowNavListener channelNav;
+    private TvChannels.ChannelRow pinnedChannel;
+    private List<TvChannels.ChannelRow> channelRows = Collections.emptyList();
     /** Packages with a leanback entry at the last reload(): their tiles launch with the leanback category. */
     private Set<String> leanbackPackages = new HashSet<>();
     private final boolean showHomeSettings;
@@ -308,7 +310,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             // uniform_tiles draws the icon, so an app's banner is never loaded. A module card keeps its banner.
             if (!(uniformTiles && card == null)) {
                 banner = bundledBanner(appBanners.get(pkg));
-                if (banner == null) banner = iconTiles.contains(pkg) ? iconBanner(ri.loadIcon(pm)) : fitted(loadBanner(pm, ri));
+                if (banner == null) banner = iconTiles.contains(pkg) ? iconBanner(ri.loadIcon(pm)) : loadBanner(pm, ri);
             }
             // The icon is only drawn (and sampled for the glow) when there is no banner, so a tile with a
             // banner skips loading and decoding it.
@@ -318,10 +320,6 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             } else {
                 fresh.add(new Entry(label, component, banner, icon));
             }
-        }
-        if (hugeArt) {
-            hugeArt = false;
-            freeHugeArt();
         }
         Collections.sort(fresh, (a, b) -> {
             // The owner's own order first; tiles it does not know (new installs) follow by the rule below.
@@ -355,68 +353,6 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         items.clear();
         items.addAll(fresh);
         notifyDataSetChanged();
-    }
-
-    /** A picture of several MB was replaced by a small one (fitted), and its own pixels are garbage now. */
-    private boolean hugeArt;
-
-    /**
-     * Those pixels are native memory, which the few small objects Home makes never lead the collector to: at boot
-     * 33 MB of them stayed, and went to swap. One collection, in the background and once Home is up, gives them back.
-     */
-    private static void freeHugeArt() {
-        Thread free = new Thread(() -> {
-            SystemClock.sleep(3000);
-            Runtime.getRuntime().gc();
-        }, "FreeArtwork");
-        free.setPriority(Thread.MIN_PRIORITY);
-        free.start();
-    }
-
-    /** The largest a banner is ever drawn, against its tile: the focus zoom times the banner's own (see Holder). */
-    private static final float BANNER_ZOOM = 1.12f * 1.035f;
-
-    /**
-     * The size to keep a banner at, or null to keep it as it is: an app may ship one several times its tile's size
-     * (1280x720 is 3.6 MB, held once for the app and once more by the GPU, which then reads all of it every frame).
-     * Never smaller than the largest it is drawn, cropped to fill the tile.
-     */
-    static int[] bannerFit(int width, int height, float density) {
-        if (width <= 0 || height <= 0) return null;   // a colour or a shape
-        float needW = DESIGN_W_DP * density * BANNER_ZOOM, needH = DESIGN_H_DP * density * BANNER_ZOOM;
-        float scale = Math.max(needW / width, needH / height);
-        if (scale > 0.8f) return null;
-        return new int[]{(int) Math.ceil(width * scale), (int) Math.ceil(height * scale)};
-    }
-
-    private Drawable fitted(Drawable banner) {
-        float density = ctx.getResources().getDisplayMetrics().density;
-        Bitmap bitmap;
-        int[] size;
-        if (banner instanceof BitmapDrawable) {
-            bitmap = ((BitmapDrawable) banner).getBitmap();
-            if (bitmap == null || bitmap.getConfig() == Bitmap.Config.HARDWARE) return banner;
-            size = bannerFit(bitmap.getWidth(), bitmap.getHeight(), density);
-            if (size == null) return banner;
-        } else if (banner instanceof LayerDrawable) {
-            // Pictures in layers: one app's is 3750x2186, 33 MB, and as much again for the GPU.
-            int width = banner.getIntrinsicWidth(), height = banner.getIntrinsicHeight();
-            size = bannerFit(width, height, density);
-            if (size == null) return banner;
-            int times = 1;
-            while (times < 4 && size[0] * times * 2 < width) times *= 2;   // drawn larger, then halved below
-            bitmap = Bitmap.createBitmap(size[0] * times, size[1] * times, Bitmap.Config.ARGB_8888);
-            banner.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
-            banner.draw(new Canvas(bitmap));
-            hugeArt = true;
-        } else {
-            return banner;
-        }
-        // Halved first while it is more than twice too big: one bilinear step skips pixels and leaves thin lettering rough.
-        while (bitmap.getWidth() >= size[0] * 2 && bitmap.getHeight() >= size[1] * 2) {
-            bitmap = Bitmap.createScaledBitmap(bitmap, bitmap.getWidth() / 2, bitmap.getHeight() / 2, true);
-        }
-        return new BitmapDrawable(ctx.getResources(), Bitmap.createScaledBitmap(bitmap, size[0], size[1], true));
     }
 
     /** icon_tiles: the app's icon centred on a dark banner-shaped tile, for apps whose own banner crops badly. */
@@ -463,6 +399,76 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return width <= 0 || height <= 0 || width >= height * 1.4f;
     }
 
+    void setChannels(TvChannels channels, TvChannels.RowNavListener nav,
+                     TvChannels.ChannelRow pinned, List<TvChannels.ChannelRow> rows) {
+        this.tvChannels = channels;
+        this.channelNav = nav;
+        // Spotlight row directly below the Dock (focused app's channel, or "Lanjutkan Menonton" fallback).
+        this.pinnedChannel = pinned;
+        this.channelRows = rows != null ? rows : Collections.emptyList();
+        notifyDataSetChanged();
+    }
+
+    /** Swaps only the spotlight row directly below the Dock in-place without disturbing Dock focus. */
+    void setPinnedChannel(TvChannels.ChannelRow pinned) {
+        if (sameChannelRow(this.pinnedChannel, pinned)) return;
+        boolean hadBefore = hasPinnedChannel();
+        this.pinnedChannel = pinned;
+        boolean hasAfter = hasPinnedChannel();
+        if (hadBefore && hasAfter) {
+            notifyItemChanged(pinnedChannelPosition());
+        } else {
+            notifyDataSetChanged();
+        }
+    }
+
+    private static boolean sameChannelRow(TvChannels.ChannelRow a, TvChannels.ChannelRow b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return a.id == b.id && a.pkg.equals(b.pkg) && a.header.equals(b.header)
+                && a.programs.size() == b.programs.size();
+    }
+
+    boolean hasPinnedChannel() {
+        return !singleRow && !reordering && pinnedChannel != null && items.size() >= dockSize;
+    }
+
+    int pinnedChannelPosition() { return dockSize; }
+
+    boolean isPinnedChannelAt(int adapterPos) {
+        return hasPinnedChannel() && adapterPos == dockSize;
+    }
+
+    int appIndexAt(int adapterPos) {
+        if (adapterPos < 0) return -1;
+        if (!hasPinnedChannel()) return adapterPos < items.size() ? adapterPos : -1;
+        if (adapterPos < dockSize) return adapterPos;
+        if (adapterPos == dockSize) return -1;
+        int idx = adapterPos - 1;
+        return idx < items.size() ? idx : -1;
+    }
+
+    int adapterPosOfApp(int appIndex) {
+        if (!hasPinnedChannel() || appIndex < dockSize) return appIndex;
+        return appIndex + 1;
+    }
+
+    int channelCount() { return reordering ? 0 : channelRows.size(); }
+
+    int libraryPosition() { return items.size() + (hasPinnedChannel() ? 1 : 0); }
+
+    int firstChannelPosition() { return libraryPosition() + (showLibrary ? 1 : 0); }
+
+    boolean isChannelAt(int position) {
+        if (reordering) return false;
+        int first = firstChannelPosition();
+        return position >= first && position < first + channelRows.size();
+    }
+
+    boolean isFullWidthAt(int position) {
+        return isPinnedChannelAt(position) || isLibraryAt(position) || isChannelAt(position);
+    }
+
     /** Lets go of every tile and its artwork (Home is in the background and memory is short). */
     void clear() {
         items.clear();
@@ -472,6 +478,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @NonNull
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        if (viewType == 2) {
+            View row = LayoutInflater.from(ctx).inflate(R.layout.row_tv_channel, parent, false);
+            return new TvChannels.RowHolder(row, tvChannels, channelNav);
+        }
         if (viewType == 1) {
             View row = LayoutInflater.from(ctx).inflate(R.layout.row_app_library, parent, false);
             View button = row.findViewById(R.id.btnLibrary);
@@ -480,6 +490,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             button.setOnKeyListener((v, key, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (key == KeyEvent.KEYCODE_DPAD_UP) listener.onLibraryUp();
+                if (key == KeyEvent.KEYCODE_DPAD_DOWN) listener.onLibraryDown();
                 return key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
                         || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
             });
@@ -533,8 +544,19 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @SuppressWarnings("deprecation")
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         if (isLibraryAt(position)) return;
+        if (isPinnedChannelAt(position)) {
+            ((TvChannels.RowHolder) holder).bind(pinnedChannel, -2);
+            return;
+        }
+        if (isChannelAt(position)) {
+            int idx = position - firstChannelPosition();
+            ((TvChannels.RowHolder) holder).bind(channelRows.get(idx), idx);
+            return;
+        }
+        int appIdx = appIndexAt(position);
+        if (appIdx < 0) return;
         Holder h = (Holder) holder;
-        Entry e = items.get(position);
+        Entry e = items.get(appIdx);
         if (e.kind == Entry.EMPTY) {
             // A free dock slot keeps its place in the row and the band, but shows nothing and takes no focus.
             h.card.setVisibility(View.INVISIBLE);
@@ -551,8 +573,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         h.name.setText(e.name);
         // The dock has no labels, unless always_show_names asks for them (DockDecoration then makes room in the band).
         // In a single row every tile is the dock's kind: the big title above names it.
-        boolean dockKind = DockSlots.inDockRow(dockRow, singleRow, position, dockSize);
-        h.name.setVisibility(dockKind && restNameAlpha == 0f ? View.INVISIBLE : View.VISIBLE);
+        boolean dockKind = DockSlots.inDockRow(dockRow, singleRow, appIdx, dockSize);
+        h.name.setVisibility(View.VISIBLE);
         h.inDock = dockKind;
         boolean focused = h.card.isFocused();   // a rebind after reload() can hit the focused tile
         h.name.setAlpha(focused ? 1f : restNameAlpha);
@@ -566,7 +588,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         // nothing on every frame; keep it under banners with transparent parts and under icon tiles.
         h.card.setBackground(e.banner != null && e.banner.getOpacity() == PixelFormat.OPAQUE ? null : h.cardBackground);
         if (uniformTiles && e.banner == null) {
-            if (e.backdrop == null) e.backdrop = backdrop(e.icon, ambientColorAt(position));
+            if (e.backdrop == null) e.backdrop = backdrop(e.icon, ambientColorAt(appIdx));
             h.card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop));
         }
         if (e.banner != null) {
@@ -586,8 +608,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         h.card.setOnClickListener(v -> launch(e));
         h.card.setOnLongClickListener(v -> {
             if (tileMenu) {
-                int pos = h.getBindingAdapterPosition();
-                if (pos != RecyclerView.NO_POSITION) listener.onTileLongPress(pos, v);
+                int pos = appIndexAt(h.getBindingAdapterPosition());
+                if (pos >= 0) listener.onTileLongPress(pos, v);
                 return true;
             }
             Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + e.pkg));
@@ -640,14 +662,18 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public int getItemCount() {
-        return items.size() + (showLibrary ? 1 : 0);
+        return items.size() + (hasPinnedChannel() ? 1 : 0) + (showLibrary ? 1 : 0) + channelCount();
     }
 
     int appCount() { return items.size(); }
 
-    boolean isLibraryAt(int position) { return showLibrary && position == items.size(); }
+    boolean isLibraryAt(int position) { return showLibrary && position == libraryPosition(); }
 
-    @Override public int getItemViewType(int position) { return isLibraryAt(position) ? 1 : 0; }
+    @Override public int getItemViewType(int position) {
+        if (isLibraryAt(position)) return 1;
+        if (isPinnedChannelAt(position) || isChannelAt(position)) return 2;
+        return 0;
+    }
 
     boolean containsPackage(String pkg) {
         for (Entry entry : items) if (entry.pkg.equals(pkg)) return true;
@@ -656,7 +682,11 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public long getItemId(int position) {
-        return isLibraryAt(position) ? Long.MIN_VALUE : items.get(position).component.flattenToShortString().hashCode();
+        if (isLibraryAt(position)) return Long.MIN_VALUE;
+        if (isPinnedChannelAt(position)) return Long.MIN_VALUE + 2;
+        if (isChannelAt(position)) return Long.MIN_VALUE + 10 + channelRows.get(position - firstChannelPosition()).id;
+        int appIdx = appIndexAt(position);
+        return appIdx >= 0 ? items.get(appIdx).component.flattenToShortString().hashCode() : position;
     }
 
     /** Uses this saved order and dock size from the next reload() (Order.ranks, Order.docked). */
@@ -981,7 +1011,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return 16f * density * Math.min(1f, tileWidthPx / (DESIGN_W_DP * density));
     }
 
-    static final class Holder extends RecyclerView.ViewHolder {
+    final class Holder extends RecyclerView.ViewHolder {
         final View card;
         /** item_app.xml's tile_bg: the dark card behind an icon tile, or behind a banner that has transparent parts. */
         final Drawable cardBackground;
@@ -1027,8 +1057,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN
                         && keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-                int pos = getBindingAdapterPosition();
-                return listener != null && pos != RecyclerView.NO_POSITION && listener.onTileVerticalKey(pos, keyCode);
+                int pos = appIndexAt(getBindingAdapterPosition());
+                return listener != null && pos >= 0 && listener.onTileVerticalKey(pos, keyCode);
             });
 
             card.setOnFocusChangeListener((view, focused) -> {
@@ -1076,8 +1106,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                             .translationY(focused ? density * 4f : -density * 6f)
                             .setDuration(220).start();
                 }
-                int pos = getBindingAdapterPosition();
-                if (focused && listener != null && pos != RecyclerView.NO_POSITION) {
+                int pos = appIndexAt(getBindingAdapterPosition());
+                if (focused && listener != null && pos >= 0) {
                     listener.onTileFocused(pos, view);
                 }
             });

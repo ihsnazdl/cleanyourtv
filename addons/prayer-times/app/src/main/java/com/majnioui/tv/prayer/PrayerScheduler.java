@@ -31,6 +31,39 @@ public class PrayerScheduler {
     private static final String PREFS_NAME = "prayer_prefs";
     private static final String KEY_DATE = "cached_date";
     private static final String KEY_PLACE = "place";
+    private static final String KEY_LOC_LAT = "override_lat";
+    private static final String KEY_LOC_LON = "override_lon";
+    private static final String KEY_LOC_PLACE = "override_place";
+
+    public static void setLocation(Context ctx, double lat, double lon, String place) {
+        SharedPreferences prefs = ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit()
+                .putString(KEY_LOC_LAT, String.format(Locale.US, "%.5f", lat))
+                .putString(KEY_LOC_LON, String.format(Locale.US, "%.5f", lon))
+                .putString(KEY_LOC_PLACE, place.trim())
+                .putString(KEY_PLACE, place.trim())
+                .remove(KEY_DATE)
+                .apply();
+        ctx.getApplicationContext().getContentResolver().notifyChange(PrayerProvider.CONTENT_URI, null);
+    }
+
+    public static String latitude(Context ctx) {
+        SharedPreferences prefs = ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String v = prefs.getString(KEY_LOC_LAT, "");
+        return v.isEmpty() ? ctx.getString(R.string.latitude) : v;
+    }
+
+    public static String longitude(Context ctx) {
+        SharedPreferences prefs = ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String v = prefs.getString(KEY_LOC_LON, "");
+        return v.isEmpty() ? ctx.getString(R.string.longitude) : v;
+    }
+
+    public static String place(Context ctx) {
+        SharedPreferences prefs = ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String v = prefs.getString(KEY_LOC_PLACE, "");
+        return v.isEmpty() ? ctx.getString(R.string.place) : v;
+    }
 
     public static final String[] NAMES = {"Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"};
     public static final int[] NAME_RES = {
@@ -51,6 +84,23 @@ public class PrayerScheduler {
             R.drawable.ic_isha
     };
 
+    private static final String[] HIJRI_MONTHS_ID = {
+            "", "Muharram", "Safar", "Rabiul Awal", "Rabiul Akhir",
+            "Jumadil Awal", "Jumadil Akhir", "Rajab", "Sya'ban",
+            "Ramadhan", "Syawal", "Zulkaidah", "Zulhijjah"
+    };
+
+    public static String formatHijriId(String day, int monthNum, String fallbackMonth, String year) {
+        String month = (monthNum >= 1 && monthNum <= 12) ? HIJRI_MONTHS_ID[monthNum] : fallbackMonth;
+        return day + " " + month + " " + year + " H";
+    }
+
+    public static void saveHijri(Context ctx, String hijriStr) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putString("hijri_str", hijriStr).apply();
+        ctx.getContentResolver().notifyChange(PrayerProvider.CONTENT_URI, null);
+    }
+
     public static int getPrayerIndex(String name) {
         if (name == null) return -1;
         for (int i = 0; i < NAMES.length; i++) {
@@ -69,6 +119,7 @@ public class PrayerScheduler {
             editor.putInt("min_" + names[i], minutes[i]);
         }
         editor.apply();
+        ctx.getContentResolver().notifyChange(PrayerProvider.CONTENT_URI, null);
 
         if (ctx.getResources().getBoolean(R.bool.reminders)) {
             scheduleNext(ctx);
@@ -136,34 +187,45 @@ public class PrayerScheduler {
         Calendar now = Calendar.getInstance();
         int nowMinute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
         int nextIdx = -1;
+        boolean nextIsImsak = false;
+        int imsakMin = minutes[0] >= 10 ? minutes[0] - 10 : -1;
 
-        // Skip index 1 (Sunrise), only check prayer times
-        for (int i = 0; i < NAMES.length; i++) {
-            if (i == 1) continue;
-            if (minutes[i] > nowMinute) {
-                nextIdx = i;
-                break;
+        if (imsakMin > nowMinute) {
+            nextIsImsak = true;
+        } else {
+            // Skip index 1 (Sunrise), only check prayer times
+            for (int i = 0; i < NAMES.length; i++) {
+                if (i == 1) continue;
+                if (minutes[i] > nowMinute) {
+                    nextIdx = i;
+                    break;
+                }
             }
         }
 
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
 
-        if (nextIdx >= 0) {
-            // Next prayer is today
+        if (nextIsImsak || nextIdx >= 0) {
+            int targetMin = nextIsImsak ? imsakMin : minutes[nextIdx];
+            String targetName = nextIsImsak ? "Imsak" : NAMES[nextIdx];
+            String targetTime = nextIsImsak
+                    ? String.format(Locale.ROOT, "%02d:%02d", imsakMin / 60, imsakMin % 60)
+                    : times[nextIdx];
+
             Calendar target = (Calendar) now.clone();
-            target.set(Calendar.HOUR_OF_DAY, minutes[nextIdx] / 60);
-            target.set(Calendar.MINUTE, minutes[nextIdx] % 60);
+            target.set(Calendar.HOUR_OF_DAY, targetMin / 60);
+            target.set(Calendar.MINUTE, targetMin % 60);
             target.set(Calendar.SECOND, 0);
             target.set(Calendar.MILLISECOND, 0);
 
             long triggerAtMillis = target.getTimeInMillis();
-            Log.i(TAG, "Scheduling alarm for " + NAMES[nextIdx] + " (" + times[nextIdx] + ") at " + target.getTime());
+            Log.i(TAG, "Scheduling alarm for " + targetName + " (" + targetTime + ") at " + target.getTime());
 
             Intent intent = new Intent(ctx, PrayerReceiver.class);
             intent.setAction(ACTION_PRAYER_ALARM);
-            intent.putExtra(EXTRA_PRAYER_NAME, NAMES[nextIdx]);
-            intent.putExtra(EXTRA_PRAYER_TIME, times[nextIdx]);
+            intent.putExtra(EXTRA_PRAYER_NAME, targetName);
+            intent.putExtra(EXTRA_PRAYER_TIME, targetTime);
             intent.putExtra(EXTRA_PLACE, place);
 
             PendingIntent pi = PendingIntent.getBroadcast(
@@ -244,8 +306,8 @@ public class PrayerScheduler {
                 String day = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
                 String dayParam = new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT).format(new Date());
                 String url = "https://api.aladhan.com/v1/timings/" + dayParam
-                        + "?latitude=" + appContext.getString(R.string.latitude)
-                        + "&longitude=" + appContext.getString(R.string.longitude)
+                        + "?latitude=" + latitude(appContext)
+                        + "&longitude=" + longitude(appContext)
                         + "&method=" + appContext.getString(R.string.method)
                         + "&school=" + appContext.getString(R.string.school);
 
@@ -274,7 +336,14 @@ public class PrayerScheduler {
                     minutes[i] = Integer.parseInt(v.substring(0, 2)) * 60 + Integer.parseInt(v.substring(3, 5));
                 }
 
-                saveTimingsAndSchedule(appContext, day, NAMES, times, minutes, appContext.getString(R.string.place));
+                saveTimingsAndSchedule(appContext, day, NAMES, times, minutes, place(appContext));
+                try {
+                    JSONObject hijri = data.getJSONObject("date").getJSONObject("hijri");
+                    int hm = hijri.getJSONObject("month").optInt("number", 0);
+                    saveHijri(appContext, formatHijriId(hijri.getString("day"), hm,
+                            hijri.getJSONObject("month").getString("en"), hijri.getString("year")));
+                } catch (Exception ignored) {
+                }
                 Log.i(TAG, "Background fetch and schedule successful for " + day);
             } catch (Exception e) {
                 Log.w(TAG, "Background fetch error: " + e);

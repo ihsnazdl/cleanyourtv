@@ -1,0 +1,329 @@
+package com.gathin.tvhome;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Full-screen Indonesian Daily TV EPG Guide (WIB) powered by LiveEpg cache.
+ * Left pane: Indonesian national & sports channels; Right pane: live & upcoming shows today.
+ * 1-click on a LIVE show opens Sparkle TV; 1-click on an upcoming show schedules a Show Reminder.
+ */
+public class TvGuideActivity extends Activity {
+
+    private LinearLayout channelList;
+    private LinearLayout showList;
+    private TextView chHdrLabel;
+    private TextView selectedChannelHeader;
+    private TextView selectedChannelSub;
+    private final List<LiveEpg.ChannelGuide> guides = new ArrayList<>();
+    private final List<View> channelRows = new ArrayList<>();
+    private int selectedIdx = -1;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        buildUi();
+        loadChannels();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        TvWebRemoteServer.setActiveActivity(this);
+    }
+
+    @Override
+    protected void onPause() {
+        TvWebRemoteServer.clearActiveActivity(this);
+        super.onPause();
+    }
+
+    private void buildUi() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF0A1424, 0xFF06080E, 0xFF0E1B2A}
+        ));
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dp(44), dp(26), dp(44), dp(26));
+
+        // Top Header
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ey = label("PANDUAN ACARA TV · INDONESIA, ASIA & SPORTS (WIB)", 10.5f, 600, 0xFF7DD3FC);
+        ey.setLetterSpacing(0.14f);
+        titleCol.addView(ey);
+        titleCol.addView(label("Jadwal TV Hari Ini", 24f, 600, Color.WHITE));
+        top.addView(titleCol);
+        top.addView(label("OK di Acara LIVE: Buka Sparkle TV  ·  OK di Acara Berikutnya: Pasang Pengingat", 11f, 400, 0xA8FFFFFF));
+        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        topLp.bottomMargin = dp(16);
+        outer.addView(top, topLp);
+
+        // 2-Pane Light Liquid Glass Content
+        LinearLayout panes = new LinearLayout(this);
+        panes.setOrientation(LinearLayout.HORIZONTAL);
+
+        // Left Pane: Channels
+        LiquidGlassWidgetLayout leftCard = new LiquidGlassWidgetLayout(this);
+        leftCard.setLiquidAccent(0x1C38BDF8, 0x0A818CF8, 0.22f);
+        leftCard.setOrientation(LinearLayout.VERTICAL);
+        leftCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        chHdrLabel = label("DAFTAR CHANNEL", 10f, 600, 0xB8FFFFFF);
+        chHdrLabel.setLetterSpacing(0.12f);
+        chHdrLabel.setPadding(dp(8), 0, 0, dp(8));
+        leftCard.addView(chHdrLabel);
+
+        ScrollView chScroll = new ScrollView(this);
+        chScroll.setVerticalScrollBarEnabled(false);
+        channelList = new LinearLayout(this);
+        channelList.setOrientation(LinearLayout.VERTICAL);
+        chScroll.addView(channelList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        leftCard.addView(chScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.MATCH_PARENT);
+        leftLp.rightMargin = dp(18);
+        panes.addView(leftCard, leftLp);
+
+        // Right Pane: Schedule
+        LiquidGlassWidgetLayout rightCard = new LiquidGlassWidgetLayout(this);
+        rightCard.setLiquidAccent(0x184ADE80, 0x0A38BDF8, 0.80f);
+        rightCard.setOrientation(LinearLayout.VERTICAL);
+        rightCard.setPadding(dp(22), dp(16), dp(22), dp(16));
+
+        selectedChannelHeader = label("Pilih Channel", 19f, 600, Color.WHITE);
+        rightCard.addView(selectedChannelHeader);
+        selectedChannelSub = label("Memuat jadwal WIB...", 11.5f, 400, 0xB3FFFFFF);
+        selectedChannelSub.setPadding(0, dp(2), 0, dp(12));
+        rightCard.addView(selectedChannelSub);
+
+        ScrollView showScroll = new ScrollView(this);
+        showScroll.setVerticalScrollBarEnabled(false);
+        showList = new LinearLayout(this);
+        showList.setOrientation(LinearLayout.VERTICAL);
+        showScroll.addView(showList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rightCard.addView(showScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        panes.addView(rightCard, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        outer.addView(panes, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(outer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+    }
+
+    private void loadChannels() {
+        guides.clear();
+        guides.addAll(LiveEpg.guideSnapshot());
+        if (chHdrLabel != null) {
+            chHdrLabel.setText("DAFTAR CHANNEL · " + guides.size() + " SIARAN");
+        }
+        channelList.removeAllViews();
+        channelRows.clear();
+
+        if (guides.isEmpty()) {
+            selectedChannelHeader.setText("Jadwal TV sedang dimuat");
+            selectedChannelSub.setText("Tunggu sebentar di Beranda hingga EPG selesai diunduh, lalu buka lagi.");
+            return;
+        }
+
+        for (int i = 0; i < guides.size(); i++) {
+            final int idx = i;
+            LiveEpg.ChannelGuide cg = guides.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(9), dp(12), dp(9));
+            row.setFocusable(true);
+            row.setClickable(true);
+            styleRow(row, false, false);
+
+            TextView name = label(cg.displayName, 13.5f, 600, Color.WHITE);
+            name.setSingleLine(true);
+            name.setTag("title");
+            row.addView(name);
+
+            String liveTitle = (!cg.shows.isEmpty() && cg.shows.get(0).isLive)
+                    ? "● " + cg.shows.get(0).title : (cg.shows.isEmpty() ? "" : cg.shows.get(0).timeLabel + " · " + cg.shows.get(0).title);
+            TextView sub = label(liveTitle, 10.5f, 400, 0xB3FFFFFF);
+            sub.setSingleLine(true);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            sub.setTag("sub");
+            row.addView(sub);
+
+            row.setOnFocusChangeListener((v, f) -> {
+                if (f) selectChannel(idx);
+                updateChannelRowStyles();
+            });
+            row.setOnClickListener(v -> selectChannel(idx));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(5);
+            channelList.addView(row, lp);
+            channelRows.add(row);
+        }
+
+        selectChannel(0);
+        if (!channelRows.isEmpty()) channelRows.get(0).requestFocus();
+    }
+
+    private void updateChannelRowStyles() {
+        for (int i = 0; i < channelRows.size(); i++) {
+            View r = channelRows.get(i);
+            styleRow(r, r.isFocused(), i == selectedIdx);
+        }
+    }
+
+    private void selectChannel(int idx) {
+        if (idx < 0 || idx >= guides.size()) return;
+        selectedIdx = idx;
+        updateChannelRowStyles();
+        LiveEpg.ChannelGuide cg = guides.get(idx);
+        selectedChannelHeader.setText(cg.displayName);
+        selectedChannelSub.setText(cg.shows.size() + " tayangan hari ini · Tekan Kanan untuk pilih acara");
+
+        showList.removeAllViews();
+        for (LiveEpg.ShowSlot s : cg.shows) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(14), dp(11), dp(14), dp(11));
+            card.setFocusable(true);
+            card.setClickable(true);
+            styleShowCard(card, false, s.isLive);
+
+            TextView time = label(s.timeLabel, 14f, 600, s.isLive ? 0xFF4ADE80 : 0xFF7DD3FC);
+            time.setTag("time");
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT);
+            card.addView(time, tlp);
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView title = label(s.title, 14.5f, 500, Color.WHITE);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            title.setTag("title");
+            info.addView(title);
+            TextView hint = label(s.isLive ? "SEDANG TAYANG · OK untuk tonton di Sparkle TV"
+                    : "Akan tayang · OK untuk pasang pengingat", 10.5f, 400, s.isLive ? 0xFF86EFAC : 0x99FFFFFF);
+            hint.setTag("sub");
+            info.addView(hint);
+            card.addView(info);
+
+            TextView badge = label(s.isLive ? "LIVE" : "+ INGATKAN", 10f, 700,
+                    s.isLive ? 0xFF052E16 : Color.WHITE);
+            badge.setPadding(dp(9), dp(4), dp(9), dp(4));
+            GradientDrawable bbg = new GradientDrawable();
+            bbg.setCornerRadius(dp(99));
+            bbg.setColor(s.isLive ? 0xFF4ADE80 : 0x33FFFFFF);
+            badge.setBackground(bbg);
+            card.addView(badge);
+
+            card.setOnFocusChangeListener((v, f) -> styleShowCard(card, f, s.isLive));
+            card.setOnClickListener(v -> {
+                if (s.isLive) {
+                    openSparkleTv();
+                } else {
+                    ShowReminders.addExact(this, s.title, cg.displayName, s.startMs);
+                    Toast.makeText(this, "Pengingat disetel: " + s.timeLabel + " · " + s.title + " (" + cg.displayName + ")",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = dp(7);
+            showList.addView(card, clp);
+        }
+    }
+
+    private void openSparkleTv() {
+        Intent i = getPackageManager().getLeanbackLaunchIntentForPackage("se.hedekonsult.sparkle");
+        if (i == null) i = getPackageManager().getLaunchIntentForPackage("se.hedekonsult.sparkle");
+        if (i != null) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(i); finish(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void styleRow(View row, boolean focused, boolean selected) {
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(12));
+        if (focused) {
+            d.setColor(0xFFFFFFFF);
+        } else if (selected) {
+            d.setColor(0x36FFFFFF);
+            d.setStroke(dp(1), 0x66FFFFFF);
+        } else {
+            d.setColor(0x14FFFFFF);
+        }
+        row.setBackground(d);
+        TextView t = row.findViewWithTag("title");
+        TextView s = row.findViewWithTag("sub");
+        if (t != null) t.setTextColor(focused ? 0xFF0A0D14 : Color.WHITE);
+        if (s != null) s.setTextColor(focused ? 0xCC0A0D14 : 0xB3FFFFFF);
+    }
+
+    private void styleShowCard(View card, boolean focused, boolean isLive) {
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(13));
+        if (focused) {
+            d.setColor(0xFFFFFFFF);
+        } else {
+            d.setColor(isLive ? 0x264ADE80 : 0x16FFFFFF);
+            d.setStroke(dp(1), isLive ? 0x664ADE80 : 0x26FFFFFF);
+        }
+        card.setBackground(d);
+        TextView tm = card.findViewWithTag("time");
+        TextView t = card.findViewWithTag("title");
+        TextView s = card.findViewWithTag("sub");
+        if (tm != null) tm.setTextColor(focused ? 0xFF0F172A : (isLive ? 0xFF4ADE80 : 0xFF7DD3FC));
+        if (t != null) t.setTextColor(focused ? 0xFF0A0D14 : Color.WHITE);
+        if (s != null) s.setTextColor(focused ? 0xB30A0D14 : (isLive ? 0xFF86EFAC : 0x99FFFFFF));
+    }
+
+    private TextView label(String text, float sp, int weight, int color) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        tv.setTextColor(color);
+        try {
+            Typeface base = getResources().getFont(R.font.google_sans_flex);
+            tv.setTypeface(Build.VERSION.SDK_INT >= 28 ? Typeface.create(base, weight, false) : base);
+        } catch (Throwable ignored) {}
+        return tv;
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

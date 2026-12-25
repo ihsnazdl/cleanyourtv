@@ -17,7 +17,7 @@ import java.util.Set;
  * week. A game in two calendars (following both teams) is one turn, in the colour of the calendar listed first.
  */
 final class Schedule {
-    static final Duration WINDOW = Duration.ofDays(7);
+    static final Duration WINDOW = Duration.ofDays(15);
 
     static final class Turn {
         final String topLine;

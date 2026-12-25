@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <application
         android:label="Prayer Times"
@@ -40,7 +41,16 @@
             android:excludeFromRecents="true"
             android:noHistory="true" />
 
-        <receiver android:name=".PrayerReceiver" android:exported="false" />
+        <service
+            android:name=".PrayerOverlayService"
+            android:exported="false" />
+
+        <receiver android:name=".PrayerReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="com.majnioui.tv.prayer.ACTION_PREVIEW_ALARM" />
+                <action android:name="com.majnioui.tv.prayer.ACTION_SET_LOCATION" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".BootReceiver"
@@ -53,6 +63,11 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <provider
+            android:name=".PrayerProvider"
+            android:authorities="com.majnioui.tv.prayer.provider"
+            android:exported="true" />
 
     </application>
 </manifest>

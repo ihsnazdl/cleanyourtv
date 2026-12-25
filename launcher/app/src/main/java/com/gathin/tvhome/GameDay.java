@@ -146,7 +146,8 @@ final class GameDay {
             if (start < 0 || end <= start) continue;
             String word = r[1] instanceof String ? (String) r[1] : "";
             int colour = r[4] instanceof Number ? ((Number) r[4]).intValue() : 0xFFFFFFFF;
-            out.add(new Turn((String) r[0], word, start, end, colour));
+            String cal = r.length > 5 && r[5] instanceof String ? (String) r[5] : "";
+            out.add(new Turn((String) r[0], word, start, end, colour, cal));
         }
         return out;
     }
@@ -168,18 +169,24 @@ final class GameDay {
         final long endMs;
         /** ARGB, for the short bar. */
         final int colour;
+        final String calendar;
         final boolean f1;
 
         Turn(String topLine, String word, long startMs, long endMs, int colour) {
-            this(topLine, word, startMs, endMs, colour, false);
+            this(topLine, word, startMs, endMs, colour, "", false);
         }
 
-        private Turn(String topLine, String word, long startMs, long endMs, int colour, boolean f1) {
+        Turn(String topLine, String word, long startMs, long endMs, int colour, String calendar) {
+            this(topLine, word, startMs, endMs, colour, calendar, false);
+        }
+
+        private Turn(String topLine, String word, long startMs, long endMs, int colour, String calendar, boolean f1) {
             this.topLine = topLine;
             this.word = word;
             this.startMs = startMs;
             this.endMs = endMs;
             this.colour = colour;
+            this.calendar = calendar == null ? "" : calendar;
             this.f1 = f1;
         }
     }
@@ -195,7 +202,7 @@ final class GameDay {
         }
         if (f1 != null) {
             long key = f1.live == null && f1.next != null ? f1.next.start.toEpochMilli() : nowMs;
-            out.add(new Turn("", "", key, Long.MAX_VALUE, 0, true));
+            out.add(new Turn("", "", key, Long.MAX_VALUE, 0, "Formula 1", true));
         }
         Collections.sort(out, Comparator.comparingLong(t -> t.startMs));
         return out;

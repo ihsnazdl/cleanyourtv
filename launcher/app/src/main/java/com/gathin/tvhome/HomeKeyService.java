@@ -357,6 +357,9 @@ public class HomeKeyService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (cacheStage > 0) {
+            stepCacheClean();
+        }
         if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         // app_keys "front:" entries: only activities count, so a toast or the volume bar doesn't change the app in front.
         if ((!frontAppKeys.isEmpty() || !frontAppScancodes.isEmpty())
@@ -396,8 +399,7 @@ public class HomeKeyService extends AccessibilityService {
                 // cancels it.
                 handler.postDelayed(stockHomeBack, STOCK_HOME_DELAY_MS);
             }
-        } else if (opensStockHome(window, cls.toString(), stockHomePackage)
-                && (ASSISTANT_PACKAGE.equals(window) || isActivity(pkg, cls))) {
+        } else if (opensStockHome(window, stockHomePackage) && (ASSISTANT_PACKAGE.equals(window) || isActivity(pkg, cls))) {
             stockDeepLinkUntil = now + DEEP_LINK_WINDOW_MS;
             handler.removeCallbacks(stockHomeBack);
             otherWindowSinceRedirect = true;
@@ -420,28 +422,9 @@ public class HomeKeyService extends AccessibilityService {
     /** After the first stock home window opened on purpose, how long its repeats still count as the same opening. */
     static final long DEEP_LINK_BURST_MS = 1_500L;
 
-    /** Google TV's stock launcher, the one whose boot-mode DispatchActivity starts on wake. */
-    static final String LAUNCHERX_PACKAGE = "com.google.android.apps.tv.launcherx";
-
-    /**
-     * A window from the Assistant, or from the stock launcher on its way to a deep link (voice search results).
-     * Only launcherx is narrowed to its gateway classes; other stock homes keep the package check, since their
-     * deep-link classes are named differently (Fire OS 8: ...deeplink.activity.SearchResultsDeepLinkActivityDI).
-     */
-    static boolean opensStockHome(String pkg, String cls, String stockHomePackage) {
-        if (ASSISTANT_PACKAGE.equals(pkg)) return true;
-        if (!stockHomePackage.equals(pkg)) return false;
-        return !LAUNCHERX_PACKAGE.equals(pkg) || isStockDeepLink(cls);
-    }
-
-    /**
-     * launcherx's deep-link gateway activities: its activity aliases (LauncherDeepLink and siblings) and their
-     * target com.google.apps.tiktok.nav.gateway.GatewayActivity. Its boot-mode DispatchActivity is not one: it
-     * starts on SCREEN_OFF and on power wake, and counting it as an on-purpose deep link kept the home screen it
-     * opens on wake from being sent back here.
-     */
-    static boolean isStockDeepLink(String cls) {
-        return cls != null && (cls.endsWith("DeepLink") || cls.startsWith("com.google.apps.tiktok.nav.gateway."));
+    /** A window from the Assistant, or from the stock launcher itself (its deep link trampoline). */
+    static boolean opensStockHome(String pkg, String stockHomePackage) {
+        return ASSISTANT_PACKAGE.equals(pkg) || stockHomePackage.equals(pkg);
     }
 
     static boolean deepLinked(long now, long deepLinkUntil) {
@@ -563,6 +546,296 @@ public class HomeKeyService extends AccessibilityService {
         } else {
             service.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
         }
+    }
+
+    static boolean performBack() {
+        HomeKeyService service = running;
+        return service != null && service.performGlobalAction(GLOBAL_ACTION_BACK);
+    }
+
+    static boolean performHome() {
+        HomeKeyService service = running;
+        return service != null && service.performGlobalAction(GLOBAL_ACTION_HOME);
+    }
+
+    // ---- Automated official Android TV Settings "Data dalam cache -> OK" cleaner ----
+    private volatile int cacheStage; // 0=idle, 1=open internal storage, 2=click cached data, 3=click OK
+    private long cacheDeadline;
+    private long cacheBeforeFreeMb;
+    private long cacheBoostRamMb;
+    private int cacheBoostKilled;
+    private int savedEventTypes;
+    private int savedFlags;
+    private final Runnable cachePoll = new Runnable() {
+        @Override
+        public void run() {
+            if (cacheStage <= 0) return;
+            if (SystemClock.uptimeMillis() > cacheDeadline) {
+                finishCacheClean(false);
+                return;
+            }
+            stepCacheClean();
+            if (cacheStage > 0) handler.postDelayed(this, 450L);
+        }
+    };
+
+    static boolean startAllAppsCacheClean(long freedRamMb, int killedApps) {
+        HomeKeyService s = running;
+        if (s == null) return false;
+        s.beginCacheClean(freedRamMb, killedApps);
+        return true;
+    }
+
+    private void beginCacheClean(long freedRamMb, int killedApps) {
+        handler.post(() -> {
+            cacheBeforeFreeMb = freeDataMb();
+            cacheBoostRamMb = freedRamMb;
+            cacheBoostKilled = killedApps;
+            cacheStage = 1;
+            cacheDeadline = SystemClock.uptimeMillis() + 11_000L;
+            try {
+                AccessibilityServiceInfo info = getServiceInfo();
+                if (info != null) {
+                    savedEventTypes = info.eventTypes;
+                    savedFlags = info.flags;
+                    info.eventTypes = savedEventTypes
+                            | AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                            | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+                    info.flags = savedFlags
+                            | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                            | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+                    setServiceInfo(info);
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                Intent i = new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                startActivity(i);
+            } catch (Throwable t) {
+                finishCacheClean(false);
+                return;
+            }
+            handler.removeCallbacks(cachePoll);
+            handler.postDelayed(cachePoll, 600L);
+        });
+    }
+
+    private void stepCacheClean() {
+        if (cacheStage <= 0) return;
+        java.util.List<android.view.accessibility.AccessibilityNodeInfo> roots = new java.util.ArrayList<>();
+        android.view.accessibility.AccessibilityNodeInfo active = getRootInActiveWindow();
+        if (active != null) roots.add(active);
+        try {
+            java.util.List<android.view.accessibility.AccessibilityWindowInfo> wins = getWindows();
+            if (wins != null) {
+                for (android.view.accessibility.AccessibilityWindowInfo w : wins) {
+                    android.view.accessibility.AccessibilityNodeInfo r = w.getRoot();
+                    if (r != null) roots.add(r);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (roots.isEmpty()) return;
+        try {
+            for (android.view.accessibility.AccessibilityNodeInfo root : roots) {
+                if (cacheStage == 1) {
+                    if (clickNodeByText(root, false,
+                            "penyimpanan bersama internal", "internal shared storage", "shared storage")) {
+                        android.util.Log.i("TvCacheClean", "Stage1 clicked internal storage");
+                        cacheStage = 2;
+                        return;
+                    }
+                    if (clickNodeByText(root, false, "data dalam cache", "cached data")) {
+                        android.util.Log.i("TvCacheClean", "Stage1 clicked cached data directly");
+                        cacheStage = 3;
+                        return;
+                    }
+                } else if (cacheStage == 2) {
+                    if (clickNodeByText(root, false, "data dalam cache", "cached data")) {
+                        android.util.Log.i("TvCacheClean", "Stage2 clicked cached data");
+                        cacheStage = 3;
+                        return;
+                    }
+                } else if (cacheStage == 3) {
+                    if (hasAnyText(root, "cache", "hapus", "clear", "batal", "cancel")) {
+                        android.graphics.Rect rect = findNodeBoundsByText(root, true,
+                                "oke", "ok", "hapus", "clear", "ya", "yes");
+                        if (rect != null && !rect.isEmpty()) {
+                            android.util.Log.i("TvCacheClean", "Stage3 tapping confirm at "
+                                    + rect.centerX() + "," + rect.centerY());
+                            boolean tapped = dispatchTapAt(rect.centerX(), rect.centerY());
+                            if (!tapped) {
+                                tapped = clickNodeByText(root, true, "oke", "ok", "hapus", "clear", "ya", "yes");
+                            }
+                            if (tapped) {
+                                cacheStage = 0;
+                                handler.removeCallbacks(cachePoll);
+                                handler.postDelayed(() -> finishCacheClean(true), 1800L);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            if (cacheStage == 2) {
+                for (android.view.accessibility.AccessibilityNodeInfo root : roots) {
+                    if (scrollAnyListDown(root)) break;
+                }
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("TvCacheClean", "stepCacheClean err", t);
+        } finally {
+            for (android.view.accessibility.AccessibilityNodeInfo r : roots) {
+                try { r.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private void finishCacheClean(boolean cleared) {
+        cacheStage = 0;
+        handler.removeCallbacks(cachePoll);
+        try {
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info != null) {
+                info.eventTypes = savedEventTypes;
+                info.flags = savedFlags;
+                setServiceInfo(info);
+            }
+        } catch (Throwable ignored) {
+        }
+        performGlobalAction(GLOBAL_ACTION_HOME);
+        long afterMb = freeDataMb();
+        long gainedMb = Math.max(0L, afterMb - cacheBeforeFreeMb);
+        StringBuilder sb = new StringBuilder();
+        if (cleared) {
+            sb.append("Cache semua app dibersihkan");
+            if (gainedMb > 0) sb.append(" (+").append(gainedMb).append(" MB lega)");
+        } else {
+            sb.append("RAM dibersihkan");
+        }
+        if (cacheBoostRamMb > 0) sb.append(" · RAM +").append(cacheBoostRamMb).append(" MB");
+        else if (cacheBoostKilled > 0) sb.append(" · ").append(cacheBoostKilled).append(" app latar ditutup");
+        LiveScoreService.showCustomBanner(this, "Boost RAM & Cache", sb.toString(), 10);
+    }
+
+    private static long freeDataMb() {
+        try {
+            android.os.StatFs sf = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+            return sf.getAvailableBytes() / (1024L * 1024L);
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    private static boolean hasAnyText(android.view.accessibility.AccessibilityNodeInfo node, String... needles) {
+        if (node == null) return false;
+        CharSequence t = node.getText();
+        if (t != null) {
+            String low = t.toString().toLowerCase(java.util.Locale.ROOT);
+            for (String n : needles) if (low.contains(n)) return true;
+        }
+        CharSequence cd = node.getContentDescription();
+        if (cd != null) {
+            String low = cd.toString().toLowerCase(java.util.Locale.ROOT);
+            for (String n : needles) if (low.contains(n)) return true;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            android.view.accessibility.AccessibilityNodeInfo c = node.getChild(i);
+            if (c != null) {
+                boolean hit = hasAnyText(c, needles);
+                c.recycle();
+                if (hit) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean dispatchTapAt(int x, int y) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false;
+        try {
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(x, y);
+            android.accessibilityservice.GestureDescription.StrokeDescription stroke =
+                    new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 50);
+            android.accessibilityservice.GestureDescription gd =
+                    new android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build();
+            return dispatchGesture(gd, null, null);
+        } catch (Throwable t) {
+            android.util.Log.w("TvCacheClean", "dispatchTapAt failed", t);
+            return false;
+        }
+    }
+
+    private static android.graphics.Rect findNodeBoundsByText(
+            android.view.accessibility.AccessibilityNodeInfo node, boolean exact, String... targets) {
+        if (node == null) return null;
+        CharSequence t = node.getText();
+        if (t != null) {
+            String low = t.toString().trim().toLowerCase(java.util.Locale.ROOT);
+            for (String target : targets) {
+                if (exact ? low.equals(target) : low.contains(target)) {
+                    android.graphics.Rect r = new android.graphics.Rect();
+                    node.getBoundsInScreen(r);
+                    if (!r.isEmpty()) return r;
+                }
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            android.view.accessibility.AccessibilityNodeInfo c = node.getChild(i);
+            if (c != null) {
+                android.graphics.Rect found = findNodeBoundsByText(c, exact, targets);
+                c.recycle();
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static boolean clickNodeByText(android.view.accessibility.AccessibilityNodeInfo node,
+                                           boolean exact, String... targets) {
+        if (node == null) return false;
+        CharSequence t = node.getText();
+        if (t != null) {
+            String low = t.toString().trim().toLowerCase(java.util.Locale.ROOT);
+            for (String target : targets) {
+                boolean match = exact ? low.equals(target) : low.contains(target);
+                if (match) {
+                    android.view.accessibility.AccessibilityNodeInfo cur = node;
+                    for (int depth = 0; cur != null && depth < 5; depth++) {
+                        if (cur.isClickable()) {
+                            return cur.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                        }
+                        cur = cur.getParent();
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            android.view.accessibility.AccessibilityNodeInfo c = node.getChild(i);
+            if (c != null) {
+                boolean ok = clickNodeByText(c, exact, targets);
+                c.recycle();
+                if (ok) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean scrollAnyListDown(android.view.accessibility.AccessibilityNodeInfo node) {
+        if (node == null) return false;
+        if (node.isScrollable()) {
+            return node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            android.view.accessibility.AccessibilityNodeInfo c = node.getChild(i);
+            if (c != null) {
+                boolean ok = scrollAnyListDown(c);
+                c.recycle();
+                if (ok) return true;
+            }
+        }
+        return false;
     }
 
     static boolean powerOnRedirect(String liveTv, CharSequence pkg, long now, long armedUntil) {

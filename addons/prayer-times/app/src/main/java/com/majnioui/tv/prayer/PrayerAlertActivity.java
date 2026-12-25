@@ -22,10 +22,10 @@ import android.widget.TextView;
 
 public class PrayerAlertActivity extends Activity {
     // Ultra-compact card dimensions: sleek, narrow, and unobtrusive for TV watching
-    private static final int CARD_WIDTH_DP = 285;
-    private static final int MARGIN_RIGHT_DP = 24;
-    private static final int MARGIN_TOP_DP = 20;
-    private static final int TIMEOUT_SECONDS = 10;
+    private static final int CARD_WIDTH_DP = 326;
+    private static final int MARGIN_RIGHT_DP = 34;
+    private static final int MARGIN_BOTTOM_DP = 28;
+    private static final int TIMEOUT_SECONDS = PrayerOverlayService.DURATION_SECONDS;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int secondsRemaining = TIMEOUT_SECONDS;
@@ -70,7 +70,12 @@ public class PrayerAlertActivity extends Activity {
         int iconRes = idx >= 0 ? PrayerScheduler.ICONS[idx] : R.drawable.icon;
         String arabicText = idx >= 0 ? PrayerScheduler.ARABIC[idx] : "";
 
-        Typeface font = getResources().getFont(R.font.outfit);
+        Typeface font;
+        try {
+            font = getResources().getFont(R.font.google_sans_flex);
+        } catch (Throwable ignored) {
+            font = getResources().getFont(R.font.outfit);
+        }
         int accent = getColor(R.color.accent);
 
         // Compact Slim Notification Card
@@ -79,10 +84,13 @@ public class PrayerAlertActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(13), dp(10), dp(14), dp(10));
 
-        // Dark acrylic translucent background (frameless / borderless)
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF212161A); // 95% opacity dark slate
-        bg.setCornerRadius(dp(14));
+        // Dark frosted / liquid glass background with luminous glass rim
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xD60C1018, 0xEB05070C}
+        );
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x4DFFFFFF);
         card.setBackground(bg);
 
         // 1. Mini Prayer Icon container (frameless)
@@ -179,12 +187,12 @@ public class PrayerAlertActivity extends Activity {
     private void applyWindowPosition() {
         Window window = getWindow();
         if (window != null) {
-            window.setGravity(Gravity.TOP | Gravity.END);
+            window.setGravity(Gravity.BOTTOM | Gravity.END);
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.width = dp(CARD_WIDTH_DP);
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
             lp.x = dp(MARGIN_RIGHT_DP);
-            lp.y = dp(MARGIN_TOP_DP);
+            lp.y = dp(MARGIN_BOTTOM_DP);
             window.setAttributes(lp);
         }
     }
