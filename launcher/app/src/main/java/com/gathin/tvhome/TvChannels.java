@@ -70,44 +70,75 @@ final class TvChannels {
         }
     }
 
+    private static final Set<String> HIDDEN_DUPLICATE_PKGS = new HashSet<>(Arrays.asList(
+            "com.gathin.tvhome",
+            "se.hedekonsult.pvrlive"
+    ));
+
     static boolean isPkgEnabled(Context ctx, String pkg) {
-        if (pkg == null || pkg.isEmpty()) return false;
-        Set<String> disabled = ctx.getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE)
-                .getStringSet(KEY_DISABLED_PKGS, Collections.emptySet());
-        return disabled == null || !disabled.contains(pkg);
+        if (pkg == null || pkg.isEmpty() || HIDDEN_DUPLICATE_PKGS.contains(pkg)) return false;
+        android.content.SharedPreferences sp = ctx.getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE);
+        Set<String> disabled = sp.getStringSet(KEY_DISABLED_PKGS, null);
+        if (disabled == null) {
+            // Default clean initial state: keep known noisy browser/transfer rows OFF until user enables them
+            return !BLOCKED_PKGS.contains(pkg);
+        }
+        return !disabled.contains(pkg);
     }
 
     static void setPkgEnabled(Context ctx, String pkg, boolean enabled) {
-        if (pkg == null || pkg.isEmpty()) return;
+        if (pkg == null || pkg.isEmpty() || HIDDEN_DUPLICATE_PKGS.contains(pkg)) return;
         android.content.SharedPreferences sp = ctx.getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE);
         Set<String> next = new HashSet<>();
         Set<String> cur = sp.getStringSet(KEY_DISABLED_PKGS, null);
-        if (cur != null) next.addAll(cur);
+        if (cur != null) {
+            next.addAll(cur);
+        } else {
+            next.addAll(BLOCKED_PKGS);
+        }
         if (enabled) next.remove(pkg);
         else next.add(pkg);
         sp.edit().putStringSet(KEY_DISABLED_PKGS, next).apply();
     }
 
-    /** Discovers every installed app that publishes Home preview channels, with current ON/OFF state. */
+    /** Discovers ALL installed apps that support or publish Home preview channels / Watch Next rows. */
     static List<ChannelAppOption> discoverChannelApps(Context ctx) {
         Map<String, String> found = new LinkedHashMap<>();
         PackageManager pm = ctx.getPackageManager();
-        try (Cursor c = ctx.getContentResolver().query(CHANNELS_URI,
+        ContentResolver cr = ctx.getContentResolver();
+        // 1. All TYPE_PREVIEW channel providers (including browsable=0)
+        try (Cursor c = cr.query(CHANNELS_URI,
                 new String[]{"package_name", "type"}, null, null, null)) {
             if (c != null) {
                 while (c.moveToNext()) {
                     String type = safe(c, "type");
                     if (!"TYPE_PREVIEW".equals(type)) continue;
-                    String pkg = safe(c, "package_name");
-                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg) || found.containsKey(pkg)) continue;
-                    String lbl = pkg;
-                    try {
-                        lbl = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
-                    } catch (Throwable ignored) {}
-                    found.put(pkg, lbl);
+                    addChannelCandidate(pm, found, safe(c, "package_name"));
                 }
             }
         } catch (Throwable ignored) {}
+        // 2. All Watch Next publishers
+        try (Cursor c = cr.query(WATCH_NEXT_URI,
+                new String[]{"package_name"}, null, null, null)) {
+            if (c != null) {
+                while (c.moveToNext()) {
+                    addChannelCandidate(pm, found, safe(c, "package_name"));
+                }
+            }
+        } catch (Throwable ignored) {}
+        // 3. All installed apps declaring Android TV channel initializer receiver
+        try {
+            Intent q = new Intent("android.media.tv.action.INITIALIZE_PROGRAMS");
+            List<android.content.pm.ResolveInfo> ris = pm.queryBroadcastReceivers(q, 0);
+            if (ris != null) {
+                for (android.content.pm.ResolveInfo ri : ris) {
+                    if (ri != null && ri.activityInfo != null) {
+                        addChannelCandidate(pm, found, ri.activityInfo.packageName);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+
         List<ChannelAppOption> out = new ArrayList<>();
         for (Map.Entry<String, String> e : found.entrySet()) {
             out.add(new ChannelAppOption(e.getKey(), e.getValue(), isPkgEnabled(ctx, e.getKey())));
@@ -121,6 +152,17 @@ final class TvChannels {
             return a.label.compareToIgnoreCase(b.label);
         });
         return out;
+    }
+
+    private static void addChannelCandidate(PackageManager pm, Map<String, String> found, String pkg) {
+        if (pkg == null || pkg.isEmpty() || HIDDEN_DUPLICATE_PKGS.contains(pkg) || found.containsKey(pkg)) return;
+        String lbl = pkg;
+        try {
+            lbl = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Throwable ignored) {
+            return; // skip uninstalled ghosts
+        }
+        found.put(pkg, lbl);
     }
 
     static String enabledSummary(Context ctx) {
@@ -192,6 +234,7 @@ final class TvChannels {
         void onProgramFocused(int channelIndex, View card);
         boolean onChannelVerticalKey(int channelIndex, int keyCode);
         default void onProgramLongClick(int channelIndex, Program program) {}
+        default void onProgramRowScrolled(RecyclerView list, int dx, int dy) {}
     }
 
     private final Context appContext;
@@ -365,7 +408,7 @@ final class TvChannels {
             if (c != null) {
                 while (c.moveToNext()) {
                     String pkg = safe(c, "package_name");
-                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg) || !isPkgEnabled(appContext, pkg)) continue;
+                    if (pkg.isEmpty() || HIDDEN_DUPLICATE_PKGS.contains(pkg) || !isPkgEnabled(appContext, pkg)) continue;
                     String title = safe(c, "title");
                     String ep = safe(c, "episode_title");
                     if (!ep.isEmpty() && !ep.equalsIgnoreCase(title)) {
@@ -420,7 +463,7 @@ final class TvChannels {
                     String type = safe(c, "type");
                     if (!"TYPE_PREVIEW".equals(type)) continue;
                     String pkg = safe(c, "package_name");
-                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg) || !isPkgEnabled(appContext, pkg)) continue;
+                    if (pkg.isEmpty() || HIDDEN_DUPLICATE_PKGS.contains(pkg) || !isPkgEnabled(appContext, pkg)) continue;
                     int browsable = safeInt(c, "browsable");
                     if (browsable == 0 && !PREFERRED_ORDER.contains(pkg)) continue;
                     long id = safeLong(c, "_id");
@@ -930,6 +973,12 @@ final class TvChannels {
             list.addItemDecoration(new EdgeSpaceDecoration(Math.round(66 * d)));
             adapter = new ProgramAdapter(channels, nav);
             list.setAdapter(adapter);
+            list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+                @Override
+                public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                    if (nav != null && (dx != 0 || dy != 0)) nav.onProgramRowScrolled(rv, dx, dy);
+                }
+            });
         }
 
         void bind(ChannelRow row, int channelIndex) {

@@ -183,6 +183,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private String heroArtKey;
     /** The focus glow's colour while the cinematic shelf tints it, 0 for plain white glass. */
     private int glassAccent;
+    private View activeChannelCard;
+    private int activeChannelIndex = Integer.MIN_VALUE;
+    private String lastSportsSlideKey = "";
+    private String lastPrayerSlideKey = "";
+    private String lastMovieSlideKey = "";
+    private String lastMonitorSlideKey = "";
     private int ambientColor = -1;
     private ValueAnimator ambientAnimator;
     /** config.xml glow_snap: the glow takes a new colour in one frame instead of the dip-and-fade. */
@@ -1294,6 +1300,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         sparkleShelfList.addItemDecoration(new TvChannels.EdgeSpaceDecoration(Math.round(58 * density)));
         sparkleShelfAdapter = new TvChannels.ProgramAdapter(tvChannels, channelNavListener, R.layout.item_sparkle_card);
         sparkleShelfList.setAdapter(sparkleShelfAdapter);
+        sparkleShelfList.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (dx != 0 || dy != 0) syncChannelGlowNow();
+            }
+        });
         gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
         // The rotation runs on the clock that never jumps: setting the TV's time must not stall or stretch a turn.
         rotationStart = SystemClock.elapsedRealtime();
@@ -1510,6 +1522,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 @Override
                 public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                     updateTopShelvesForScroll(rv);
+                    if (activeChannelCard != null) syncChannelGlowNow();
                 }
             });
         }
@@ -2947,6 +2960,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     @Override
     public void onTileFocused(int position, View card) {
+        activeChannelCard = null;
+        activeChannelIndex = Integer.MIN_VALUE;
         lastFocused = position;
         lastFocusedKey = adapter.keyAt(position);
         String focusedPkg = adapter.packageAt(position);
@@ -3421,6 +3436,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void hideGlass() {
+        activeChannelCard = null;
+        activeChannelIndex = Integer.MIN_VALUE;
         if (!glassShown) return;
         glassShown = false;
         glass.animate().cancel();
@@ -4109,6 +4126,43 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
+    /** Immediately locks GlassView onto the currently focused channel card during horizontal/vertical scrolls. */
+    private void syncChannelGlowNow() {
+        if (glass == null || root == null || activeChannelCard == null) return;
+        if (!activeChannelCard.isAttachedToWindow() || !activeChannelCard.isFocused()
+                || activeChannelCard.getWidth() <= 0) {
+            return;
+        }
+        Rect r = tileRect;
+        r.set(0, 0, activeChannelCard.getWidth(), activeChannelCard.getHeight());
+        root.offsetDescendantRectToMyCoords(activeChannelCard, r);
+        float pad = GlassView.GLOW_INSET_DP * density;
+        float scale = 1.055f;
+        float w = activeChannelCard.getWidth() * scale + 2 * pad;
+        float h = activeChannelCard.getHeight() * scale + 2 * pad;
+        float x = r.exactCenterX() - w / 2f;
+        float y = r.exactCenterY() - h / 2f;
+        springX.cancel();
+        springY.cancel();
+        glass.setTranslationX(x);
+        glass.setTranslationY(y);
+        glassTargetX = x;
+        glassTargetY = y;
+    }
+
+    private void animateWidgetSlide(View panel) {
+        if (panel == null || !animations || reducedMotion) return;
+        panel.animate().cancel();
+        panel.setAlpha(0.28f);
+        panel.setTranslationX(12f * density);
+        panel.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(220L)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                .start();
+    }
+
     private void showChannelSourcesDialog() {
         List<TvChannels.ChannelAppOption> apps = TvChannels.discoverChannelApps(this);
         android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
@@ -4124,6 +4178,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Math.round(24 * density), Math.round(20 * density), Math.round(24 * density), Math.round(18 * density));
         box.setClickable(true);
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xF8101E2E, 0xF80A101D});
@@ -4163,8 +4219,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             android.widget.ScrollView sv = new android.widget.ScrollView(this);
             sv.setVerticalScrollBarEnabled(false);
+            sv.setClipToPadding(false);
             LinearLayout list = new LinearLayout(this);
             list.setOrientation(LinearLayout.VERTICAL);
+            list.setClipChildren(false);
+            list.setClipToPadding(false);
+            int padH = Math.round(8 * density);
+            int padV = Math.round(6 * density);
+            list.setPadding(padH, padV, padH, padV);
             View firstRow = null;
             for (TvChannels.ChannelAppOption opt : apps) {
                 LinearLayout row = new LinearLayout(this);
@@ -4233,7 +4295,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (firstRow == null) firstRow = row;
             }
             sv.addView(list);
-            int maxListH = Math.min(Math.round(330 * density), Math.round(apps.size() * 52 * density));
+            int maxListH = Math.min(Math.round(336 * density), Math.round((apps.size() * 54 + 16) * density));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, maxListH);
             box.addView(sv, slp);
@@ -4601,7 +4663,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         @Override
         public void onProgramFocused(int channelIndex, View card) {
             if (card != null && card.getWidth() > 0) {
+                activeChannelCard = card;
+                activeChannelIndex = channelIndex;
                 showChannelGlowOn(channelIndex, card);
+                // Re-sync after horizontal safe-edge auto-scroll settles so the glow never lags on the previous card!
+                card.postDelayed(() -> {
+                    if (card == activeChannelCard && card.isFocused()) syncChannelGlowNow();
+                }, 140L);
             } else {
                 hideGlass();
             }
@@ -4614,6 +4682,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
             }
             stopSparklePreview();
+        }
+
+        @Override
+        public void onProgramRowScrolled(RecyclerView list, int dx, int dy) {
+            if (activeChannelCard != null) syncChannelGlowNow();
         }
 
         @Override
@@ -5313,6 +5386,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         int nowMin = PrayerHome.currentMinute();
         int nextIdx = PrayerHome.nextPrayerIndex(d, nowMin);
+        String pKey = prayerSlide + "|" + nextIdx;
+        if (!lastPrayerSlideKey.isEmpty() && !lastPrayerSlideKey.equals(pKey)) {
+            animateWidgetSlide(prayerPanel);
+        }
+        lastPrayerSlideKey = pKey;
         boolean darkInk = rightSideLight;
         int accent = rightAccentColor;
         // Now Playing now has its own dedicated widget slot in widgetRow, so Prayer Times
@@ -5460,6 +5538,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (movieCardIndex >= movies.size()) movieCardIndex = 0;
         TmdbCatalog.Item m = movies.get(movieCardIndex);
+        String mKey = m.mediaType + ":" + m.id;
+        if (!lastMovieSlideKey.isEmpty() && !lastMovieSlideKey.equals(mKey)) {
+            animateWidgetSlide(moviePanel);
+        }
+        lastMovieSlideKey = mKey;
         movieCurrentItem = m;
         String kicker = (m.kicker == null || m.kicker.isEmpty() ? "KATALOG FILM" : m.kicker) + "  ·  TMDB INDONESIA";
         movieKicker.setText(kicker);
@@ -5560,6 +5643,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 {0xFF4ADE80, 0xFF2DD4BF, 0xFFFBBF24, 0x66FFFFFF}
         };
         int col = accents[monitorSlide % 3];
+        String monKey = String.valueOf(monitorSlide % 3);
+        if (!lastMonitorSlideKey.isEmpty() && !lastMonitorSlideKey.equals(monKey)) {
+            animateWidgetSlide(monitorPanel);
+        }
+        lastMonitorSlideKey = monKey;
         int[] pal = palettes[monitorSlide % 3];
         if (monitorBar != null) {
             GradientDrawable b = new GradientDrawable();
@@ -5794,6 +5882,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         int baseOn = GameDay.current(turns.size(), since, seconds);
         int on = ((baseOn + sportsManualOffset) % turns.size() + turns.size()) % turns.size();
         GameDay.Turn t = turns.get(on);
+        String sKey = t.calendar + "|" + t.topLine;
+        if (!lastSportsSlideKey.isEmpty() && !lastSportsSlideKey.equals(sKey)) {
+            animateWidgetSlide(racePanel);
+        }
+        lastSportsSlideKey = sKey;
         if (t.f1) {
             raceBar.setBackgroundResource(R.drawable.race_bar);
             if (teamLogos != null) teamLogos.bindLeague(raceLeagueLogo, "Formula 1");
@@ -5964,20 +6057,30 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private static String broadcastAppFor(String league) {
         String l = league == null ? "" : league.toLowerCase(Locale.ROOT);
-        if (l.contains("timnas")) return "Tonton di RCTI / Vision+";
-        if (isILeagueCup(l)) return "Tonton di Vidio / Indosiar";
-        if (isIndoTopLeague(l)) return "Tonton di Vidio / Indosiar";
-        if (isIndoSecondLeague(l)) return "Tonton di Vidio / Indosiar";
-        if (l.contains("premier")) return "Tonton di Vidio";
-        if (l.contains("champions") || l.contains("europa")) return "Tonton di Vidio / beIN";
-        if (l.contains("serie a")) return "Tonton di Vidio";
-        if (l.contains("la liga")) return "Tonton di Vidio / beIN";
-        if (l.contains("bundesliga")) return "Tonton di Vision+ / RCTI+";
-        if (l.contains("eredivisie")) return "Tonton di Vision+";
-        if (l.contains("bwf") || l.contains("badminton")) return "Tonton di Vision+ / Vidio";
-        if (l.contains("motogp")) return "Tonton di Vision+ / SPOTV";
-        if (l.contains("formula 1") || l.equals("f1")) return "Tonton di Vidio / beIN";
-        if (l.contains("nba")) return "Tonton di Vidio / NBA TV";
+        // Official verified 2026–2027 Indonesian broadcast rights:
+        if (l.contains("timnas") || l.contains("aff") || l.contains("asean") || l.contains("wcq")) {
+            return "Tonton di RCTI / Vision+";
+        }
+        if (isILeagueCup(l) || isIndoTopLeague(l) || isIndoSecondLeague(l)) {
+            return "Tonton di Indosiar / Vidio";
+        }
+        if (l.contains("premier")) return "Tonton di SCTV / Moji / Vidio";
+        if (l.contains("fa cup")) return "Tonton di Vidio / beIN";
+        if (l.contains("champions") || l.contains("europa") || l.contains("conference")) {
+            return l.contains("afc") ? "Tonton di RCTI / Vision+" : "Tonton di SCTV / Vidio / beIN";
+        }
+        if (l.contains("bundesliga")) return "Tonton di RCTI / iNews / Vision+";
+        if (l.contains("la liga") || l.contains("serie a") || l.contains("ligue 1")) {
+            return "Tonton di beIN / Vision+ / Vidio";
+        }
+        if (l.contains("eredivisie")) return "Tonton di Vidio";
+        if (l.contains("saudi")) return "Tonton di SPOTV / Vision+";
+        if (l.contains("mls")) return "Tonton di Apple TV";
+        if (l.contains("nba")) return "Tonton di Disney+ / ESPN";
+        if (l.contains("proliga") || l.contains("voli") || l.contains("volley")) return "Tonton di Moji / Vidio";
+        if (l.contains("bwf") || l.contains("badminton")) return "Tonton di SPOTV / Vision+ / TVRI";
+        if (l.contains("motogp")) return "Tonton di Trans7 / SPOTV / Vision+";
+        if (l.contains("formula 1") || l.equals("f1")) return "Tonton di beIN / Vidio";
         return "";
     }
 
