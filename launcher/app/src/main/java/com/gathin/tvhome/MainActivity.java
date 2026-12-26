@@ -3071,10 +3071,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void showHero(int position, float dockTopInRoot) {
         String label = adapter.labelAt(position);
         int color = adapter.ambientColorAt(position);
-        if (dockDecoration != null) {
-            dockDecoration.setFocusColor(color);
-            grid.invalidate();
-        }
         float y = dockTopInRoot - 14 * density - 26 * density - hero.getHeight();
         boolean changed = !label.contentEquals(heroName.getText());
         if (cinematic && heroArtAlpha > 0f) showHeroArt(position);
@@ -5594,7 +5590,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             bar.setCornerRadius(1.5f * density);
             bar.setColor(t.colour);
             raceBar.setBackground(bar);
-            String league = t.calendar == null ? "" : t.calendar.trim();
+            String league = normalizeLeagueName(t.calendar);
             if (teamLogos != null) teamLogos.bindLeague(raceLeagueLogo, league);
             String watch = broadcastAppFor(league);
             String kicker = league.isEmpty() ? watch : (watch.isEmpty() ? league : league + "  ·  " + watch);
@@ -5715,11 +5711,23 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return s;
     }
 
+    private static String normalizeLeagueName(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        String l = s.toLowerCase(Locale.ROOT);
+        if (l.contains("liga 1") || (l.contains("indonesia") && l.contains("super league")) || "super league".equals(l)) {
+            return "BRI Super League";
+        }
+        if (l.contains("liga 2") || (l.contains("indonesia") && l.contains("championship"))) {
+            return "Pegadaian Championship";
+        }
+        return s;
+    }
+
     private static String broadcastAppFor(String league) {
         String l = league == null ? "" : league.toLowerCase(Locale.ROOT);
         if (l.contains("timnas")) return "Tonton di RCTI / Vision+";
-        if (l.contains("liga 1")) return "Tonton di Vidio / Indosiar";
-        if (l.contains("liga 2")) return "Tonton di Vidio / Indosiar";
+        if (l.contains("liga 1") || l.contains("super league") || l.contains("bri super")) return "Tonton di Vidio / Indosiar";
+        if (l.contains("liga 2") || l.contains("championship")) return "Tonton di Vidio / Indosiar";
         if (l.contains("premier")) return "Tonton di Vidio";
         if (l.contains("champions") || l.contains("europa")) return "Tonton di Vidio / beIN";
         if (l.contains("serie a")) return "Tonton di Vidio";

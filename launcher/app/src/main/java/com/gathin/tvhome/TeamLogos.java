@@ -112,9 +112,18 @@ final class TeamLogos {
 
     void bindLeague(ImageView view, String leagueName) {
         if (view == null) return;
+        view.setBackground(null);
+        view.setPadding(0, 0, 0, 0);
         String lower = leagueName == null ? "" : leagueName.toLowerCase(Locale.ROOT).trim();
-        if (lower.contains("liga 1") || lower.contains("super league")) {
+        if (lower.contains("liga 1") || lower.contains("super league") || lower.contains("bri super")) {
             view.setTag("res_bri_super");
+            float d = view.getResources().getDisplayMetrics().density;
+            int pad = Math.round(2.5f * d);
+            view.setPadding(pad, pad, pad, pad);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(6f * d);
+            bg.setColor(0xEBFFFFFF);
+            view.setBackground(bg);
             view.setImageResource(R.drawable.ic_league_bri_super);
             view.setVisibility(android.view.View.VISIBLE);
             return;

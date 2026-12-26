@@ -302,7 +302,8 @@ final class LiveMatchScores {
         }
         String clean = za.trim();
         String low = clean.toLowerCase(Locale.ROOT);
-        if (low.contains("indonesia") && (low.contains("super league") || low.contains("liga 1"))) return "Liga 1 Indonesia";
+        if (low.contains("indonesia") && (low.contains("super league") || low.contains("liga 1"))) return "BRI Super League";
+        if (low.contains("indonesia") && (low.contains("championship") || low.contains("liga 2"))) return "Pegadaian Championship";
         if (low.contains("premier league") && (low.contains("england") || low.contains("inggris"))) return "Premier League";
         if (low.contains("la liga") || low.contains("laliga")) return "La Liga";
         if (low.contains("serie a") && (low.contains("italy") || low.contains("italia"))) return "Serie A";
