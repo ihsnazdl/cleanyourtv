@@ -4247,8 +4247,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             android.widget.ScrollView sv = new android.widget.ScrollView(this);
             sv.setVerticalScrollBarEnabled(false);
-            sv.setClipToPadding(false);
-            sv.setClipChildren(false);
+            sv.setClipToPadding(true);
+            sv.setClipChildren(true);
+            sv.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+            sv.setClipToOutline(true);
             LinearLayout list = new LinearLayout(this);
             list.setOrientation(LinearLayout.VERTICAL);
             list.setClipChildren(false);
@@ -4482,9 +4484,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
             rebuildRef[0].run();
             sv.addView(list);
-            int maxListH = Math.min(Math.round(330 * density), Math.round((apps.size() * 54 + 16) * density));
+            int maxListH = Math.min(Math.round(310 * density), Math.round((apps.size() * 54 + 16) * density));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, maxListH);
+            slp.bottomMargin = Math.round(4 * density);
             box.addView(sv, slp);
         }
         done.setText("Selesai");
