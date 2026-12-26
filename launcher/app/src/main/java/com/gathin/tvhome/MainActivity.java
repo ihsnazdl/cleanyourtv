@@ -2939,10 +2939,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (prayerCompact != null) {
             prayerCompact.animate().cancel();
-            prayerCompact.setTranslationY(-shift);
-            prayerCompact.setAlpha(widgetAlpha);
-            boolean showP = widgetAlpha > 0.02f;
-            prayerCompact.setVisibility(showP ? View.VISIBLE : View.INVISIBLE);
+            prayerCompact.setVisibility(View.GONE);
         }
         if (sparkleShelf != null) {
             boolean hasChannels = sparkleShelfAdapter != null && sparkleShelfAdapter.getItemCount() > 0;
