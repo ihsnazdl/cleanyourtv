@@ -1509,15 +1509,15 @@
                             android:maxLines="2"
                             android:lineSpacingExtra="6dp"
                             android:ellipsize="end"
-                            android:format12Hour="@string/date_format_home"
-                            android:format24Hour="@string/date_format_home"
-                            android:textColor="#A6FFFFFF"
+                            android:format12Hour="EEEE, d MMMM yyyy"
+                            android:format24Hour="EEEE, d MMMM yyyy"
+                            android:textColor="#CCFFFFFF"
                             android:textSize="14sp"
                             android:fontFamily="@string/font_regular"
-                            android:letterSpacing="0.14"
-                            android:textAllCaps="true" />
+                            android:letterSpacing="0"
+                            android:textAllCaps="false" />
 
-                        <!-- Lunar date ("Lunar 13/9 · Year of the Horse"), shown when lunar_date is on. -->
+                        <!-- Lunar date ("17 Rajab 1448 H"), shown when lunar_date is on. -->
                         <TextView
                             android:id="@+id/lunarDate"
                             android:gravity="left"
@@ -1528,11 +1528,11 @@
                             android:ellipsize="marquee"
         android:marqueeRepeatLimit="marquee_forever"
         android:scrollHorizontally="true"
-                            android:textColor="#80FFFFFF"
+                            android:textColor="#99FFFFFF"
                             android:textSize="14sp"
                             android:fontFamily="@string/font_regular"
-                            android:letterSpacing="0.14"
-                            android:textAllCaps="true"
+                            android:letterSpacing="0"
+                            android:textAllCaps="false"
                             android:visibility="gone" />
                     </LinearLayout>
 

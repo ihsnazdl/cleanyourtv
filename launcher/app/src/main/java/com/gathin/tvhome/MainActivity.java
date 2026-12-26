@@ -185,6 +185,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private int glassAccent;
     private View activeChannelCard;
     private int activeChannelIndex = Integer.MIN_VALUE;
+    private long lastChannelNavMs;
+    private final Runnable channelGlowResync = () -> {
+        if (activeChannelCard != null && activeChannelCard.isFocused()) syncChannelGlowNow();
+    };
     private String lastSportsSlideKey = "";
     private String lastPrayerSlideKey = "";
     private String lastMovieSlideKey = "";
@@ -1504,7 +1508,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                if (!glassShown) return;
+                if (!glassShown || activeChannelCard != null) return;
                 glassTargetY -= dy;
                 glassScrollShift -= dy;
                 glass.setTranslationY(glass.getTranslationY() - dy);
@@ -1513,6 +1517,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     glassTargetX -= dx;
                     glassScrollShiftX -= dx;
                     glass.setTranslationX(glass.getTranslationX() - dx);
+                }
+            }
+
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    updateTopShelvesForScroll(rv);
+                    if (activeChannelCard != null) syncChannelGlowNow();
                 }
             }
         });
@@ -2459,6 +2471,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (nowPlaying != null) nowPlaying.shutdown();
         if (weatherHome != null) weatherHome.shutdown();
         if (tvChannels != null) tvChannels.shutdown();
+        handler.removeCallbacks(channelGlowResync);
         AppNotificationStore.removeListener(notifBadgeListener);
         if (teamLogos != null) teamLogos.shutdown();
         if (liveMatchScores != null) liveMatchScores.shutdown();
@@ -4205,12 +4218,23 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         box.addView(kicker);
 
         TextView hdr = new TextView(this);
-        hdr.setText("Aktifkan / Nonaktifkan Aplikasi Channel");
-        hdr.setTextSize(17.5f);
+        hdr.setText("Aktif/Nonaktif & Urutan Aplikasi Channel");
+        hdr.setTextSize(17f);
         hdr.setTextColor(Color.WHITE);
-        hdr.setPadding(0, Math.round(3 * density), 0, Math.round(12 * density));
+        hdr.setPadding(0, Math.round(3 * density), 0, Math.round(2 * density));
         hdr.setTypeface(gsfBold);
         box.addView(hdr);
+
+        TextView subHint = new TextView(this);
+        subHint.setText("OK: Aktif/Nonaktif  ·  Kanan (▲ ▼): Ubah Urutan Baris Channel");
+        subHint.setTextSize(10.5f);
+        subHint.setTextColor(0xA8FFFFFF);
+        subHint.setPadding(0, 0, 0, Math.round(10 * density));
+        subHint.setTypeface(gsfBody);
+        box.addView(subHint);
+
+        TextView done = new TextView(this);
+        done.setId(View.generateViewId());
 
         if (apps.isEmpty()) {
             TextView empty = new TextView(this);
@@ -4224,6 +4248,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             android.widget.ScrollView sv = new android.widget.ScrollView(this);
             sv.setVerticalScrollBarEnabled(false);
             sv.setClipToPadding(false);
+            sv.setClipChildren(false);
             LinearLayout list = new LinearLayout(this);
             list.setOrientation(LinearLayout.VERTICAL);
             list.setClipChildren(false);
@@ -4231,97 +4256,237 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             int padH = Math.round(8 * density);
             int padV = Math.round(6 * density);
             list.setPadding(padH, padV, padH, padV);
-            View firstRow = null;
-            for (TvChannels.ChannelAppOption opt : apps) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(Math.round(14 * density), Math.round(11 * density), Math.round(14 * density), Math.round(11 * density));
-                row.setFocusable(true);
-                row.setClickable(true);
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.bottomMargin = Math.round(7 * density);
-                row.setLayoutParams(rlp);
 
-                TextView nameTv = new TextView(this);
-                nameTv.setText(opt.label);
-                nameTv.setTextSize(13.5f);
-                nameTv.setTextColor(Color.WHITE);
-                nameTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                nameTv.setTypeface(gsfMed);
-                Marquee.apply(nameTv);
-                row.addView(nameTv);
+            Runnable[] rebuildRef = new Runnable[1];
+            int[] restoreFocus = new int[]{-1, 0}; // [rowIdx, col: 0=card, 1=up, 2=down]
+            Runnable persistAndReload = () -> {
+                List<String> order = new ArrayList<>(apps.size());
+                for (TvChannels.ChannelAppOption a : apps) order.add(a.pkg);
+                TvChannels.savePkgOrder(this, order);
+                if (tvChannels != null) tvChannels.load(this::applyChannels);
+                if (controlCenter != null) controlCenter.refreshDynamicInfo();
+            };
 
-                TextView stateTv = new TextView(this);
-                stateTv.setTextSize(10.5f);
-                stateTv.setPadding(Math.round(10 * density), Math.round(4 * density), Math.round(10 * density), Math.round(4 * density));
-                stateTv.setTypeface(gsfBold);
-                row.addView(stateTv);
+            rebuildRef[0] = () -> {
+                list.removeAllViews();
+                int n = apps.size();
+                View[] cards = new View[n];
+                View[] ups = new View[n];
+                View[] downs = new View[n];
 
-                GradientDrawable idleBg = new GradientDrawable();
-                idleBg.setCornerRadius(12 * density);
-                idleBg.setColor(0x20FFFFFF);
-                idleBg.setStroke(Math.round(density), 0x35FFFFFF);
-                GradientDrawable focBg = new GradientDrawable();
-                focBg.setCornerRadius(12 * density);
-                focBg.setColor(0xF5FFFFFF);
-                row.setBackground(idleBg);
+                for (int i = 0; i < n; i++) {
+                    final int idx = i;
+                    final TvChannels.ChannelAppOption opt = apps.get(i);
 
-                Runnable syncBadge = () -> {
-                    GradientDrawable bdg = new GradientDrawable();
-                    bdg.setCornerRadius(99 * density);
-                    if (opt.enabled) {
-                        bdg.setColor(0xFF22C55E);
-                        stateTv.setText("AKTIF");
-                        stateTv.setTextColor(0xFF052E16);
-                    } else {
-                        bdg.setColor(0xFF475569);
-                        stateTv.setText("NONAKTIF");
-                        stateTv.setTextColor(0xE6FFFFFF);
-                    }
-                    stateTv.setBackground(bdg);
-                };
-                syncBadge.run();
+                    LinearLayout wrap = new LinearLayout(this);
+                    wrap.setOrientation(LinearLayout.HORIZONTAL);
+                    wrap.setGravity(Gravity.CENTER_VERTICAL);
+                    wrap.setFocusable(false);
+                    wrap.setClipChildren(false);
+                    wrap.setClipToPadding(false);
+                    LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    wlp.bottomMargin = Math.round(7 * density);
+                    wrap.setLayoutParams(wlp);
 
-                row.setOnFocusChangeListener((v, f) -> {
-                    row.setBackground(f ? focBg : idleBg);
-                    nameTv.setTextColor(f ? 0xFF0A0D14 : Color.WHITE);
-                    v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
-                });
-                row.setOnClickListener(v -> {
-                    opt.enabled = !opt.enabled;
-                    TvChannels.setPkgEnabled(this, opt.pkg, opt.enabled);
-                    syncBadge.run();
-                    if (opt.enabled) {
-                        try {
-                            Intent init = new Intent("android.media.tv.action.INITIALIZE_PROGRAMS");
-                            init.setPackage(opt.pkg);
-                            sendBroadcast(init);
-                        } catch (Throwable ignored) {}
-                    }
-                    if (tvChannels != null) {
-                        tvChannels.load(this::applyChannels);
+                    LinearLayout row = new LinearLayout(this);
+                    row.setId(View.generateViewId());
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(Math.round(13 * density), Math.round(10 * density), Math.round(12 * density), Math.round(10 * density));
+                    row.setFocusable(true);
+                    row.setClickable(true);
+
+                    TextView nameTv = new TextView(this);
+                    nameTv.setText(opt.label);
+                    nameTv.setTextSize(13f);
+                    nameTv.setTextColor(Color.WHITE);
+                    nameTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    nameTv.setTypeface(gsfMed);
+                    Marquee.apply(nameTv);
+                    row.addView(nameTv);
+
+                    TextView stateTv = new TextView(this);
+                    stateTv.setTextSize(10f);
+                    stateTv.setPadding(Math.round(9 * density), Math.round(4 * density), Math.round(9 * density), Math.round(4 * density));
+                    stateTv.setTypeface(gsfBold);
+                    row.addView(stateTv);
+
+                    GradientDrawable idleBg = new GradientDrawable();
+                    idleBg.setCornerRadius(12 * density);
+                    idleBg.setColor(0x20FFFFFF);
+                    idleBg.setStroke(Math.round(density), 0x35FFFFFF);
+                    GradientDrawable focBg = new GradientDrawable();
+                    focBg.setCornerRadius(12 * density);
+                    focBg.setColor(0xF5FFFFFF);
+                    row.setBackground(idleBg);
+
+                    Runnable syncBadge = () -> {
+                        GradientDrawable bdg = new GradientDrawable();
+                        bdg.setCornerRadius(99 * density);
                         if (opt.enabled) {
-                            handler.postDelayed(() -> {
-                                if (tvChannels != null) tvChannels.load(this::applyChannels);
-                            }, 1600L);
+                            bdg.setColor(0xFF22C55E);
+                            stateTv.setText("AKTIF");
+                            stateTv.setTextColor(0xFF052E16);
+                        } else {
+                            bdg.setColor(0xFF475569);
+                            stateTv.setText("NONAKTIF");
+                            stateTv.setTextColor(0xE6FFFFFF);
                         }
-                    }
-                    if (controlCenter != null) controlCenter.refreshDynamicInfo();
-                });
-                list.addView(row);
-                if (firstRow == null) firstRow = row;
-            }
+                        stateTv.setBackground(bdg);
+                    };
+                    syncBadge.run();
+
+                    row.setOnFocusChangeListener((v, f) -> {
+                        row.setBackground(f ? focBg : idleBg);
+                        nameTv.setTextColor(f ? 0xFF0A0D14 : Color.WHITE);
+                        v.animate().scaleX(f ? 1.015f : 1f).scaleY(f ? 1.015f : 1f).setDuration(105).start();
+                    });
+                    row.setOnClickListener(v -> {
+                        opt.enabled = !opt.enabled;
+                        TvChannels.setPkgEnabled(this, opt.pkg, opt.enabled);
+                        syncBadge.run();
+                        if (opt.enabled) {
+                            try {
+                                Intent init = new Intent("android.media.tv.action.INITIALIZE_PROGRAMS");
+                                init.setPackage(opt.pkg);
+                                sendBroadcast(init);
+                            } catch (Throwable ignored) {}
+                        }
+                        if (tvChannels != null) {
+                            tvChannels.load(this::applyChannels);
+                            if (opt.enabled) {
+                                handler.postDelayed(() -> {
+                                    if (tvChannels != null) tvChannels.load(this::applyChannels);
+                                }, 1600L);
+                            }
+                        }
+                        if (controlCenter != null) controlCenter.refreshDynamicInfo();
+                    });
+
+                    // Reorder buttons (▲ / ▼)
+                    TextView upBtn = new TextView(this);
+                    upBtn.setId(View.generateViewId());
+                    upBtn.setText("▲");
+                    upBtn.setGravity(Gravity.CENTER);
+                    upBtn.setTextSize(11f);
+                    upBtn.setTypeface(gsfBold);
+                    boolean canUp = idx > 0;
+                    upBtn.setFocusable(true);
+                    upBtn.setClickable(true);
+                    upBtn.setAlpha(canUp ? 1f : 0.35f);
+                    GradientDrawable btnIdle = new GradientDrawable();
+                    btnIdle.setCornerRadius(10 * density);
+                    btnIdle.setColor(0x24FFFFFF);
+                    btnIdle.setStroke(Math.round(density), 0x3AFFFFFF);
+                    GradientDrawable btnFoc = new GradientDrawable();
+                    btnFoc.setCornerRadius(10 * density);
+                    btnFoc.setColor(0xFF38BDF8);
+                    btnFoc.setStroke(Math.round(density), 0xFFFFFFFF);
+                    upBtn.setBackground(btnIdle);
+                    upBtn.setTextColor(Color.WHITE);
+                    upBtn.setOnFocusChangeListener((v, f) -> {
+                        upBtn.setBackground(f ? btnFoc : btnIdle);
+                        upBtn.setTextColor(f ? 0xFF041320 : Color.WHITE);
+                        v.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(95).start();
+                    });
+                    upBtn.setOnClickListener(v -> {
+                        if (idx <= 0) return;
+                        Collections.swap(apps, idx, idx - 1);
+                        restoreFocus[0] = idx - 1;
+                        restoreFocus[1] = 1;
+                        persistAndReload.run();
+                        rebuildRef[0].run();
+                    });
+
+                    TextView downBtn = new TextView(this);
+                    downBtn.setId(View.generateViewId());
+                    downBtn.setText("▼");
+                    downBtn.setGravity(Gravity.CENTER);
+                    downBtn.setTextSize(11f);
+                    downBtn.setTypeface(gsfBold);
+                    boolean canDown = idx + 1 < n;
+                    downBtn.setFocusable(true);
+                    downBtn.setClickable(true);
+                    downBtn.setAlpha(canDown ? 1f : 0.35f);
+                    GradientDrawable dBtnIdle = new GradientDrawable();
+                    dBtnIdle.setCornerRadius(10 * density);
+                    dBtnIdle.setColor(0x24FFFFFF);
+                    dBtnIdle.setStroke(Math.round(density), 0x3AFFFFFF);
+                    GradientDrawable dBtnFoc = new GradientDrawable();
+                    dBtnFoc.setCornerRadius(10 * density);
+                    dBtnFoc.setColor(0xFF38BDF8);
+                    dBtnFoc.setStroke(Math.round(density), 0xFFFFFFFF);
+                    downBtn.setBackground(dBtnIdle);
+                    downBtn.setTextColor(Color.WHITE);
+                    downBtn.setOnFocusChangeListener((v, f) -> {
+                        downBtn.setBackground(f ? dBtnFoc : dBtnIdle);
+                        downBtn.setTextColor(f ? 0xFF041320 : Color.WHITE);
+                        v.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(95).start();
+                    });
+                    downBtn.setOnClickListener(v -> {
+                        if (idx + 1 >= apps.size()) return;
+                        Collections.swap(apps, idx, idx + 1);
+                        restoreFocus[0] = idx + 1;
+                        restoreFocus[1] = 2;
+                        persistAndReload.run();
+                        rebuildRef[0].run();
+                    });
+
+                    wrap.addView(row, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    int sz = Math.round(34 * density);
+                    LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(sz, sz);
+                    ulp.leftMargin = Math.round(6 * density);
+                    wrap.addView(upBtn, ulp);
+                    LinearLayout.LayoutParams dlp2 = new LinearLayout.LayoutParams(sz, sz);
+                    dlp2.leftMargin = Math.round(5 * density);
+                    wrap.addView(downBtn, dlp2);
+
+                    list.addView(wrap);
+                    cards[i] = row;
+                    ups[i] = upBtn;
+                    downs[i] = downBtn;
+                }
+
+                for (int i = 0; i < n; i++) {
+                    cards[i].setNextFocusLeftId(cards[i].getId());
+                    cards[i].setNextFocusRightId(ups[i].getId());
+                    ups[i].setNextFocusLeftId(cards[i].getId());
+                    ups[i].setNextFocusRightId(downs[i].getId());
+                    downs[i].setNextFocusLeftId(ups[i].getId());
+                    downs[i].setNextFocusRightId(downs[i].getId());
+                    int upCard = i > 0 ? cards[i - 1].getId() : cards[0].getId();
+                    int upU = i > 0 ? ups[i - 1].getId() : ups[0].getId();
+                    int upD = i > 0 ? downs[i - 1].getId() : downs[0].getId();
+                    int dnCard = i + 1 < n ? cards[i + 1].getId() : done.getId();
+                    int dnU = i + 1 < n ? ups[i + 1].getId() : done.getId();
+                    int dnD = i + 1 < n ? downs[i + 1].getId() : done.getId();
+                    cards[i].setNextFocusUpId(upCard);
+                    ups[i].setNextFocusUpId(upU);
+                    downs[i].setNextFocusUpId(upD);
+                    cards[i].setNextFocusDownId(dnCard);
+                    ups[i].setNextFocusDownId(dnU);
+                    downs[i].setNextFocusDownId(dnD);
+                }
+                if (n > 0) done.setNextFocusUpId(cards[n - 1].getId());
+
+                if (restoreFocus[0] >= 0 && restoreFocus[0] < n) {
+                    final View target = restoreFocus[1] == 1 ? ups[restoreFocus[0]]
+                            : (restoreFocus[1] == 2 ? downs[restoreFocus[0]] : cards[restoreFocus[0]]);
+                    restoreFocus[0] = -1;
+                    target.post(target::requestFocus);
+                } else if (n > 0) {
+                    cards[0].post(cards[0]::requestFocus);
+                }
+            };
+
+            rebuildRef[0].run();
             sv.addView(list);
-            int maxListH = Math.min(Math.round(336 * density), Math.round((apps.size() * 54 + 16) * density));
+            int maxListH = Math.min(Math.round(330 * density), Math.round((apps.size() * 54 + 16) * density));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, maxListH);
             box.addView(sv, slp);
-            if (firstRow != null) firstRow.post(firstRow::requestFocus);
         }
-
-        TextView done = new TextView(this);
         done.setText("Selesai");
         done.setGravity(Gravity.CENTER);
         done.setTextSize(13.5f);
@@ -4696,10 +4861,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 activeChannelCard = card;
                 activeChannelIndex = channelIndex;
                 showChannelGlowOn(channelIndex, card);
-                // Re-sync after horizontal safe-edge auto-scroll settles so the glow never lags on the previous card!
-                card.postDelayed(() -> {
-                    if (card == activeChannelCard && card.isFocused()) syncChannelGlowNow();
-                }, 140L);
+                // Re-sync after horizontal safe-edge auto-scroll settles (cancel stale callback first!)
+                handler.removeCallbacks(channelGlowResync);
+                handler.postDelayed(channelGlowResync, 140L);
             } else {
                 hideGlass();
             }
@@ -4822,17 +4986,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void focusChannelAdapterPos(int adapterPos) {
+        long now = SystemClock.uptimeMillis();
+        boolean rapid = (now - lastChannelNavMs) < 230L;
+        lastChannelNavMs = now;
         cancelPendingFocusScroll();
         RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(adapterPos);
         if (vh instanceof TvChannels.RowHolder) {
-            // Row is already attached on screen: focus directly so RecyclerView does ONE smooth scroll!
             if (focusChannelRowHolder(vh)) return;
             ((TvChannels.RowHolder) vh).list.post(() -> focusChannelRowHolder(grid.findViewHolderForAdapterPosition(adapterPos)));
             return;
         }
-        if (!animations || reducedMotion) {
+        if (rapid || !animations || reducedMotion) {
             grid.scrollToPosition(adapterPos);
-            grid.post(() -> focusChannelRowHolder(grid.findViewHolderForAdapterPosition(adapterPos)));
+            grid.post(() -> {
+                updateTopShelvesForScroll(grid);
+                focusChannelRowHolder(grid.findViewHolderForAdapterPosition(adapterPos));
+            });
             return;
         }
         pendingFocusScroll = new RecyclerView.OnScrollListener() {
@@ -4914,8 +5083,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (pendingFocusScroll != null) {
             grid.removeOnScrollListener(pendingFocusScroll);
             pendingFocusScroll = null;
-            grid.stopScroll();
         }
+        if (grid != null) grid.stopScroll();
     }
 
     private void focusTile(int position) {

@@ -57,6 +57,7 @@ final class TvChannels {
     private static final String KEY_SPARKLE_HISTORY_JSON = "items_v1";
     private static final String PREF_CHANNEL_SOURCES = "channel_sources_prefs";
     private static final String KEY_DISABLED_PKGS = "disabled_channel_pkgs";
+    private static final String KEY_ORDER_PKGS = "ordered_channel_pkgs";
 
     static final class ChannelAppOption {
         final String pkg;
@@ -101,6 +102,41 @@ final class TvChannels {
         sp.edit().putStringSet(KEY_DISABLED_PKGS, next).apply();
     }
 
+    static List<String> loadPkgOrder(Context ctx) {
+        android.content.SharedPreferences sp = ctx.getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE);
+        String raw = sp.getString(KEY_ORDER_PKGS, "");
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) return out;
+        for (String p : raw.split(",")) {
+            String t = p.trim();
+            if (!t.isEmpty() && !out.contains(t)) out.add(t);
+        }
+        return out;
+    }
+
+    static void savePkgOrder(Context ctx, List<String> orderedPkgs) {
+        if (ctx == null || orderedPkgs == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (String p : orderedPkgs) {
+            if (p == null || p.trim().isEmpty()) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(p.trim());
+        }
+        ctx.getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE)
+                .edit().putString(KEY_ORDER_PKGS, sb.toString()).apply();
+    }
+
+    private static int orderRank(List<String> customOrder, String pkg) {
+        if (customOrder != null && !customOrder.isEmpty()) {
+            int ci = customOrder.indexOf(pkg);
+            if (ci >= 0) return ci;
+            int pi = PREFERRED_ORDER.indexOf(pkg);
+            return customOrder.size() + (pi >= 0 ? pi : PREFERRED_ORDER.size());
+        }
+        int pi = PREFERRED_ORDER.indexOf(pkg);
+        return pi >= 0 ? pi : PREFERRED_ORDER.size();
+    }
+
     /** Discovers ALL installed apps that support or publish Home preview channels / Watch Next rows. */
     static List<ChannelAppOption> discoverChannelApps(Context ctx) {
         Map<String, String> found = new LinkedHashMap<>();
@@ -143,12 +179,11 @@ final class TvChannels {
         for (Map.Entry<String, String> e : found.entrySet()) {
             out.add(new ChannelAppOption(e.getKey(), e.getValue(), isPkgEnabled(ctx, e.getKey())));
         }
+        List<String> customOrder = loadPkgOrder(ctx);
         Collections.sort(out, (a, b) -> {
-            int ia = PREFERRED_ORDER.indexOf(a.pkg);
-            int ib = PREFERRED_ORDER.indexOf(b.pkg);
-            if (ia >= 0 && ib >= 0) return Integer.compare(ia, ib);
-            if (ia >= 0) return -1;
-            if (ib >= 0) return 1;
+            int ia = orderRank(customOrder, a.pkg);
+            int ib = orderRank(customOrder, b.pkg);
+            if (ia != ib) return Integer.compare(ia, ib);
             return a.label.compareToIgnoreCase(b.label);
         });
         return out;
@@ -577,10 +612,8 @@ final class TvChannels {
             out.add(new ChannelRow(entry.getKey(), pkg, header, progs));
         }
 
-        Collections.sort(out, Comparator.comparingInt(r -> {
-            int idx = PREFERRED_ORDER.indexOf(r.pkg);
-            return idx >= 0 ? idx : PREFERRED_ORDER.size();
-        }));
+        List<String> customOrder = loadPkgOrder(appContext);
+        Collections.sort(out, Comparator.comparingInt(r -> orderRank(customOrder, r.pkg)));
         if (out.size() > MAX_CHANNELS) {
             out = new ArrayList<>(out.subList(0, MAX_CHANNELS));
         }
