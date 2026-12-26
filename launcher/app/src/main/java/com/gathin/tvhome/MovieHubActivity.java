@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -247,39 +248,38 @@ public class MovieHubActivity extends Activity {
             if (provLogos.length > 0) {
                 LinearLayout pill = new LinearLayout(this);
                 pill.setOrientation(LinearLayout.HORIZONTAL);
-                pill.setGravity(Gravity.CENTER_VERTICAL);
-                pill.setPadding(dp(10), dp(6), dp(14), dp(6));
+                pill.setGravity(Gravity.CENTER);
+                pill.setMinimumWidth(dp(72));
+                pill.setPadding(dp(15), dp(6), dp(15), dp(6));
                 pill.setFocusable(true);
                 pill.setClickable(true);
+                pill.setContentDescription(catLabel);
                 pill.setTag(brandColor);
 
-                float logoRadius = dp(5);
                 for (int li = 0; li < provLogos.length; li++) {
-                    ImageView iv = new ImageView(this);
-                    iv.setImageResource(provLogos[li]);
-                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    iv.setOutlineProvider(new ViewOutlineProvider() {
-                        @Override
-                        public void getOutline(View view, Outline outline) {
-                            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), logoRadius);
-                        }
-                    });
-                    iv.setClipToOutline(true);
-                    if (provLogos[li] == R.drawable.ic_prov_prime || provLogos[li] == R.drawable.ic_prov_wetv) {
-                        iv.setBackgroundColor(Color.WHITE);
+                    int resId = provLogos[li];
+                    if (li > 0) {
+                        View div = new View(this);
+                        div.setTag("logo_divider");
+                        div.setBackgroundColor(0x44FFFFFF);
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(1), dp(14));
+                        dlp.setMarginStart(dp(8));
+                        dlp.setMarginEnd(dp(8));
+                        pill.addView(div, dlp);
                     }
-                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(20), dp(20));
-                    ilp.setMarginEnd(li + 1 < provLogos.length ? dp(4) : dp(8));
+                    ImageView iv = new ImageView(this);
+                    iv.setImageResource(resId);
+                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    iv.setAdjustViewBounds(true);
+                    iv.setTag(resId);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, dp(wordmarkHeightDp(resId)));
                     pill.addView(iv, ilp);
                 }
-
-                TextView labelTv = label(catLabel, 12.5f, 600, 0xE6FFFFFF);
-                labelTv.setSingleLine(true);
-                labelTv.setTag("tab_label");
-                pill.addView(labelTv);
                 tabView = pill;
             } else {
                 TextView tv = label(catLabel, 12.5f, 500, 0xD8FFFFFF);
+                tv.setGravity(Gravity.CENTER);
                 tv.setTag(brandColor);
                 tv.setPadding(dp(16), dp(8), dp(16), dp(8));
                 tv.setFocusable(true);
@@ -288,7 +288,7 @@ public class MovieHubActivity extends Activity {
             }
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
             lp.setMarginEnd(dp(8));
             tabView.setLayoutParams(lp);
             styleTab(tabView, i == 0, false);
@@ -1162,9 +1162,46 @@ public class MovieHubActivity extends Activity {
         }
     }
 
+    private static int wordmarkHeightDp(int resId) {
+        if (resId == R.drawable.ic_prov_hbomax) return 22;
+        if (resId == R.drawable.ic_prov_disney) return 23;
+        if (resId == R.drawable.ic_prov_vidio) return 19;
+        if (resId == R.drawable.ic_prov_viu) return 18;
+        if (resId == R.drawable.ic_prov_prime) return 18;
+        if (resId == R.drawable.ic_prov_appletv) return 18;
+        if (resId == R.drawable.ic_prov_wetv) return 18;
+        if (resId == R.drawable.ic_prov_netflix) return 15;
+        if (resId == R.drawable.ic_prov_iqiyi) return 13;
+        if (resId == R.drawable.ic_prov_catchplay) return 11;
+        return 17;
+    }
+
     private void styleTab(View v, boolean active, boolean focused) {
         int brand = (v.getTag() instanceof Integer) ? (Integer) v.getTag() : 0;
         TextView tv = (v instanceof TextView) ? (TextView) v : v.findViewWithTag("tab_label");
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View ch = vg.getChildAt(i);
+                if (ch instanceof ImageView && ch.getTag() instanceof Integer) {
+                    ImageView iv = (ImageView) ch;
+                    int resId = (Integer) ch.getTag();
+                    if (resId == R.drawable.ic_prov_hbomax
+                            || resId == R.drawable.ic_prov_disney
+                            || resId == R.drawable.ic_prov_appletv) {
+                        if (focused) {
+                            iv.clearColorFilter();
+                        } else {
+                            iv.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
+                        }
+                    } else if (resId == R.drawable.ic_prov_wetv) {
+                        iv.setImageResource(focused ? R.drawable.ic_prov_wetv : R.drawable.ic_prov_wetv_light);
+                    }
+                } else if ("logo_divider".equals(ch.getTag())) {
+                    ch.setBackgroundColor(focused ? 0x33000000 : 0x44FFFFFF);
+                }
+            }
+        }
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
         if (focused) {
