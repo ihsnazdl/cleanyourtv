@@ -34,17 +34,36 @@ public class PrayerScheduler {
     private static final String KEY_LOC_LAT = "override_lat";
     private static final String KEY_LOC_LON = "override_lon";
     private static final String KEY_LOC_PLACE = "override_place";
+    private static final String KEY_KEMENAG_SYNCED_DATE = "kemenag_synced_date";
 
     public static void setLocation(Context ctx, double lat, double lon, String place) {
         SharedPreferences prefs = ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit()
+        String clean = place == null ? "" : place.trim();
+        String prevPlace = prefs.getString(KEY_LOC_PLACE, "");
+        String prevBase = prevPlace.replace(" · Kemenag", "").trim();
+        boolean cityChanged = !clean.equalsIgnoreCase(prevPlace) && !clean.equalsIgnoreCase(prevBase);
+        SharedPreferences.Editor ed = prefs.edit()
                 .putString(KEY_LOC_LAT, String.format(Locale.US, "%.5f", lat))
                 .putString(KEY_LOC_LON, String.format(Locale.US, "%.5f", lon))
-                .putString(KEY_LOC_PLACE, place.trim())
-                .putString(KEY_PLACE, place.trim())
-                .remove(KEY_DATE)
-                .apply();
+                .putString(KEY_LOC_PLACE, clean);
+        if (cityChanged) {
+            ed.putString(KEY_PLACE, clean)
+                    .remove(KEY_DATE)
+                    .remove(KEY_KEMENAG_SYNCED_DATE);
+        }
+        ed.apply();
         ctx.getApplicationContext().getContentResolver().notifyChange(PrayerProvider.CONTENT_URI, null);
+    }
+
+    public static boolean hasSyncedKemenagToday(Context ctx) {
+        SharedPreferences prefs = ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
+        return today.equals(prefs.getString(KEY_KEMENAG_SYNCED_DATE, ""));
+    }
+
+    public static void markSyncedKemenagDate(Context ctx, String day) {
+        ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(KEY_KEMENAG_SYNCED_DATE, day == null ? "" : day).apply();
     }
 
     public static String latitude(Context ctx) {
@@ -110,6 +129,11 @@ public class PrayerScheduler {
     }
 
     public static void saveTimingsAndSchedule(Context ctx, String day, String[] names, String[] times, int[] minutes, String place) {
+        saveTimingsAndSchedule(ctx, day, names, times, minutes, place, null, -1);
+    }
+
+    public static void saveTimingsAndSchedule(Context ctx, String day, String[] names, String[] times, int[] minutes,
+                                              String place, String exactImsak, int exactImsakMin) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         SharedPreferences.Editor editor = prefs.edit();
         editor.putString(KEY_DATE, day);
@@ -117,6 +141,13 @@ public class PrayerScheduler {
         for (int i = 0; i < names.length; i++) {
             editor.putString("time_" + names[i], times[i]);
             editor.putInt("min_" + names[i], minutes[i]);
+        }
+        if (exactImsak != null && !exactImsak.isEmpty() && exactImsakMin >= 0) {
+            editor.putString("time_Imsak", exactImsak);
+            editor.putInt("min_Imsak", exactImsakMin);
+        } else {
+            editor.remove("time_Imsak");
+            editor.remove("min_Imsak");
         }
         editor.apply();
         ctx.getContentResolver().notifyChange(PrayerProvider.CONTENT_URI, null);
@@ -188,7 +219,9 @@ public class PrayerScheduler {
         int nowMinute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
         int nextIdx = -1;
         boolean nextIsImsak = false;
-        int imsakMin = minutes[0] >= 10 ? minutes[0] - 10 : -1;
+        int savedImsakMin = prefs.getInt("min_Imsak", -1);
+        String savedImsakTime = prefs.getString("time_Imsak", "");
+        int imsakMin = savedImsakMin >= 0 ? savedImsakMin : (minutes[0] >= 10 ? minutes[0] - 10 : -1);
 
         if (imsakMin > nowMinute) {
             nextIsImsak = true;
@@ -210,7 +243,8 @@ public class PrayerScheduler {
             int targetMin = nextIsImsak ? imsakMin : minutes[nextIdx];
             String targetName = nextIsImsak ? "Imsak" : NAMES[nextIdx];
             String targetTime = nextIsImsak
-                    ? String.format(Locale.ROOT, "%02d:%02d", imsakMin / 60, imsakMin % 60)
+                    ? (!savedImsakTime.isEmpty() ? savedImsakTime
+                        : String.format(Locale.ROOT, "%02d:%02d", imsakMin / 60, imsakMin % 60))
                     : times[nextIdx];
 
             Calendar target = (Calendar) now.clone();
@@ -299,16 +333,26 @@ public class PrayerScheduler {
             cancel(ctx);
             return;
         }
+        if (hasSyncedKemenagToday(ctx)) {
+            Log.i(TAG, "Skipping AlAdhan fetch because official Kemenag times are already synced for today");
+            scheduleNext(ctx);
+            return;
+        }
 
         new Thread(() -> {
             try {
                 Context appContext = ctx.getApplicationContext();
+                if (hasSyncedKemenagToday(appContext)) {
+                    scheduleNext(appContext);
+                    return;
+                }
                 String day = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
                 String dayParam = new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT).format(new Date());
+                String method = "20"; // Official Kemenag RI calculation method
                 String url = "https://api.aladhan.com/v1/timings/" + dayParam
                         + "?latitude=" + latitude(appContext)
                         + "&longitude=" + longitude(appContext)
-                        + "&method=" + appContext.getString(R.string.method)
+                        + "&method=" + method
                         + "&school=" + appContext.getString(R.string.school);
 
                 HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
@@ -336,6 +380,11 @@ public class PrayerScheduler {
                     minutes[i] = Integer.parseInt(v.substring(0, 2)) * 60 + Integer.parseInt(v.substring(3, 5));
                 }
 
+                if (hasSyncedKemenagToday(appContext)) {
+                    Log.i(TAG, "Ignoring AlAdhan result; official Kemenag sync arrived while fetching");
+                    scheduleNext(appContext);
+                    return;
+                }
                 saveTimingsAndSchedule(appContext, day, NAMES, times, minutes, place(appContext));
                 try {
                     JSONObject hijri = data.getJSONObject("date").getJSONObject("hijri");

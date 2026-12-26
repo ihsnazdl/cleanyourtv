@@ -23,9 +23,13 @@ public class ShowReminderReceiver extends BroadcastReceiver {
             String channel = intent.getStringExtra(ShowReminders.EXTRA_CHANNEL);
             String time = intent.getStringExtra(ShowReminders.EXTRA_TIME);
             boolean silent = intent.getBooleanExtra(ShowReminders.EXTRA_SILENT, false);
-            Log.i(TAG, "Firing show reminder #" + id + ": " + title + " (" + channel + ")");
-            ShowReminderOverlayService.show(context, title, channel, time, silent);
-            if (id > 0) ShowReminders.remove(context, id);
+            int preMin = intent.getIntExtra(ShowReminders.EXTRA_PRE_MINUTES, 0);
+            boolean autoSwitch = intent.getBooleanExtra(ShowReminders.EXTRA_AUTO_SWITCH,
+                    PopupDurations.autoSwitchChannel(context));
+            Log.i(TAG, "Firing show reminder #" + id + " (pre=" + preMin + "m, auto=" + autoSwitch + "): " + title + " (" + channel + ")");
+            ShowReminderOverlayService.show(context, title, channel, time, silent, preMin, autoSwitch);
+            // Keep the reminder alive after the pre-alert (-5m) so the exact showtime alert still fires!
+            if (id > 0 && preMin <= 0) ShowReminders.remove(context, id);
         }
     }
 }

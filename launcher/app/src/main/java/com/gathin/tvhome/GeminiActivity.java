@@ -58,25 +58,52 @@ public class GeminiActivity extends Activity {
     private static final String PREFS = "gemini_prefs";
     private static final String KEY_API = "api_key";
     private static final String KEY_HISTORY = "chat_history";
+    private static final String KEY_MODEL = "selected_model";
+    private static final String KEY_WEB_SEARCH = "web_search_enabled";
     private static final int MAX_SAVED_TURNS = 30;
     private static final String KEY_FILE = "gemini_api_key.txt";
-    private static final String PRIMARY_MODEL = "gemini-3.5-flash-lite";
-    private static final String FALLBACK_MODEL = "gemini-flash-lite-latest";
+    private static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
+    private static final String[] FALLBACK_CHAIN = {
+            "gemini-3.5-flash-lite",
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite",
+            "gemini-flash-lite-latest"
+    };
+    private static final String[][] MODEL_CHOICES = {
+            {"gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite (Rekomendasi · Super Cepat & Stabil)"},
+            {"gemini-3-flash-preview", "Gemini 3 Flash Preview (Cerdas & Cepat · 1 dtk)"},
+            {"gemini-3.5-flash", "Gemini 3.5 Flash (Analisis Mendalam · Terbaru)"},
+            {"gemini-3.6-flash", "Gemini 3.6 Flash (Generasi Terbaru · Mendalam)"},
+            {"gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite (Ringan & Responsif)"},
+            {"gemini-flash-lite-latest", "Gemini Flash-Lite Latest (Otomatis Versi Terbaru)"}
+    };
     private static final int VOICE_REQ = 7701;
 
-    private static final String SYSTEM_PROMPT =
-            "Kamu adalah Gemini AI Agent di Android TV (CleanYourTV). Jawab dalam Bahasa Indonesia yang santai, "
+    private static final String SYSTEM_PROMPT_BASE =
+            "Kamu adalah Gemini AI Agent pintar di Android TV (CleanYourTV). Jawab dalam Bahasa Indonesia yang santai, "
             + "jelas, padat, dan mudah dibaca di layar TV. Hindari simbol markdown ** atau ###.\n"
-            + "KAMU BISA MENGENDALIKAN TV! Jika pengguna meminta melakukan aksi di TV, tambahkan TEPAT SATU tag aksi "
-            + "di baris paling akhir jawabanmu:\n"
-            + "- Pasang pengingat acara TV: [[ACTION:REMINDER|<jam dan acara dalam bahasa Indonesia, misal 20:00 Persib vs Persija di Indosiar>]]\n"
-            + "- Buka aplikasi (sparkle/youtube/netflix/vidio/visionplus/ott/spotify/sholat/sleeptimer): [[ACTION:OPEN_APP|<nama>]]\n"
-            + "- Cari video di YouTube TV: [[ACTION:YOUTUBE|<kata kunci pencarian>]]\n"
-            + "- Nyalakan screensaver TV: [[ACTION:SCREENSAVER]]\n"
-            + "- Bersihkan RAM & cache TV: [[ACTION:BOOST_RAM]]\n"
-            + "- Buka setelan TV: [[ACTION:SETTINGS]]\n"
-            + "- Tes popup live score bola: [[ACTION:LIVE_SCORE]]\n"
-            + "Jangan tampilkan tag [[ACTION:...]] jika pengguna hanya bertanya informasi biasa.";
+            + "ATURAN PENTING AGENT:\n"
+            + "1. Pahami maksud pengguna meski bahasa santai/singkat (misal 'bukain rcti plus', 'kencengin suara', 'skip lagu', 'cek jadwal tv', 'cari film horor', 'tes kecepatan wifi').\n"
+            + "2. SELALU cek daftar APLIKASI TERINSTAL DI TV ini sebelum mengatakan aplikasi tidak ada! Jika aplikasinya ada di daftar (atau mirip namanya, misal RCTI+ / RCTI Plus -> com.rctiplus.atv), WAJIB langsung keluarkan tag [[ACTION:OPEN_APP|<package_name>]].\n"
+            + "3. Kamu boleh menggabungkan 1-2 tag aksi sekaligus di baris paling akhir jawaban jika diminta.\n"
+            + "DAFTAR AKSI TV YANG BISA KAMU JALANKAN:\n"
+            + "- Pindah langsung ke channel Live TV (RCTI, SCTV, Indosiar, Trans 7, CNN Indonesia, RTV, GTV, MNCTV, Metro TV, dll.) atau app streaming: [[ACTION:TUNE_CHANNEL|<nama channel>]]\n"
+            + "- Buka aplikasi APA SAJA yang terinstal (gunakan package name persis dari daftar di bawah): [[ACTION:OPEN_APP|<package_name>]]\n"
+            + "- Cari / putar video di YouTube TV: [[ACTION:YOUTUBE|<kata kunci pencarian>]]\n"
+            + "- Pasang pengingat acara TV (otomatis pindah channel saat mulai bila diminta/aktif): [[ACTION:REMINDER|<jam dan acara, misal 20:00 Persib vs Persija di Indosiar>]]\n"
+            + "- Buka Katalog Film & Series TMDB: [[ACTION:MOVIE_HUB]]\n"
+            + "- Buka Klasemen & Skor Bola Live (Sports Hub): [[ACTION:SPORTS_HUB]]\n"
+            + "- Buka Jadwal TV Harian (EPG WIB): [[ACTION:TV_GUIDE]]\n"
+            + "- Buka Prakiraan Cuaca 5 Hari: [[ACTION:WEATHER]]\n"
+            + "- Buka Lirik Lagu Sinkron (Now Playing): [[ACTION:LYRICS]]\n"
+            + "- Jalankan Speed Test Koneksi Internet: [[ACTION:SPEED_TEST]]\n"
+            + "- Bersihkan RAM & cache aplikasi TV: [[ACTION:BOOST_RAM]]\n"
+            + "- Kontrol Volume TV (up / down / mute / unmute / angka 0-100): [[ACTION:VOLUME|<up|down|mute|unmute|0-100>]]\n"
+            + "- Kontrol Musik/Media (play / pause / next / prev): [[ACTION:MEDIA|<play|pause|next|prev>]]\n"
+            + "- Buka Setelan Wi-Fi / Bluetooth / Penyimpanan / Setelan TV: [[ACTION:WIFI_SETTINGS]] / [[ACTION:BLUETOOTH_SETTINGS]] / [[ACTION:STORAGE_SETTINGS]] / [[ACTION:SETTINGS]]\n"
+            + "- Nyalakan Screensaver TV: [[ACTION:SCREENSAVER]]\n"
+            + "- Tampilkan popup Live Score bola: [[ACTION:LIVE_SCORE]]\n"
+            + "Jangan tampilkan tag [[ACTION:...]] jika pengguna hanya mengobrol atau bertanya informasi biasa.";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor(r -> {
@@ -90,6 +117,9 @@ public class GeminiActivity extends Activity {
     private ScrollView chatScroll;
     private LinearLayout chatList;
     private TextView statusBadge;
+    private TextView tvSub;
+    private View btnModel;
+    private View btnWeb;
     private EditText inputBox;
     private View btnVoice;
     private View btnSend;
@@ -164,21 +194,37 @@ public class GeminiActivity extends Activity {
         titleLine.addView(statusBadge, sblp);
         titleCol.addView(titleLine);
 
-        TextView tvSub = label("Model " + PRIMARY_MODEL + " · Arahkan ke area chat lalu tekan Atas/Bawah untuk gulir", 11.5f, 400, 0xA6FFFFFF);
+        tvSub = label("", 11f, 400, 0xA6FFFFFF);
         tvSub.setPadding(0, dp(2), 0, 0);
         titleCol.addView(tvSub);
         header.addView(titleCol);
 
-        btnApiKey = makeActionPill("Atur API Key", 0, this::showApiKeyDialog);
+        btnModel = makeActionPill("Model", 0, this::showModelPicker);
+        btnModel.setId(View.generateViewId());
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.rightMargin = dp(6);
+        header.addView(btnModel, mlp);
+
+        btnWeb = makeActionPill("Web: ON", 0, this::toggleWebSearch);
+        btnWeb.setId(View.generateViewId());
+        LinearLayout.LayoutParams wblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wblp.rightMargin = dp(6);
+        header.addView(btnWeb, wblp);
+
+        btnApiKey = makeActionPill("API Key", 0, this::showApiKeyDialog);
         btnApiKey.setId(View.generateViewId());
         LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        klp.rightMargin = dp(8);
+        klp.rightMargin = dp(6);
         header.addView(btnApiKey, klp);
 
         View btnReset = makeActionPill("Reset", 0, this::resetChat);
         btnReset.setId(View.generateViewId());
         header.addView(btnReset);
+
+        updateModelUi();
 
         layout.addView(header);
 
@@ -209,35 +255,71 @@ public class GeminiActivity extends Activity {
         chatScroll.addView(chatList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 3. Quick prompt chips
-        LinearLayout chipsRow = new LinearLayout(this);
-        chipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        // 3. Expanded horizontally scrollable quick prompt suggestions (12 rich AI & TV Agent prompts)
+        android.widget.HorizontalScrollView chipsScroll = new android.widget.HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        chipsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        chipsScroll.setClipChildren(true);
+        chipsScroll.setClipToPadding(true);
+        chipsScroll.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        chipsScroll.setClipToOutline(true);
+        chipsScroll.setHorizontalFadingEdgeEnabled(true);
+        chipsScroll.setFadingEdgeLength(dp(34));
         LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chlp.setMargins(0, dp(8), 0, dp(10));
+        chlp.setMargins(0, dp(6), 0, dp(8));
+
+        LinearLayout chipsRow = new LinearLayout(this);
+        chipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipsRow.setClipChildren(false);
+        chipsRow.setClipToPadding(false);
+        chipsRow.setPadding(dp(6), dp(6), dp(6), dp(6));
         String[] prompts = {
-                "Buka YouTube highlight Timnas",
-                "Ingatkan jam 20.00 bola di Indosiar",
+                "Buka aplikasi RCTI+",
+                "Buka Katalog Film & Series",
+                "Cek klasemen & skor bola",
                 "Bersihkan RAM TV sekarang",
-                "Rekomendasi film malam ini"
+                "Jadwal sholat hari ini",
+                "Prakiraan cuaca & AQI sekarang",
+                "Rekomendasi film Indonesia terbaik",
+                "Rekomendasi drakor seru 2026",
+                "Buka Jadwal TV harian (EPG)",
+                "Buka Monitor TV & kuota app",
+                "Ingatkan jam 19:30 sinetron di RCTI",
+                "Cek info gempa BMKG terbaru"
         };
         View firstChip = null;
         for (int i = 0; i < prompts.length; i++) {
             final String q = prompts[i];
             View chip = makeChip(q, () -> submitPrompt(q));
+            chip.setPadding(dp(14), dp(7), dp(14), dp(7));
             chip.setId(View.generateViewId());
             chip.setNextFocusUpId(chatScroll.getId());
+            final View.OnFocusChangeListener origFocus = chip.getOnFocusChangeListener();
+            chip.setOnFocusChangeListener((v, f) -> {
+                if (origFocus != null) origFocus.onFocusChange(v, f);
+                if (f) {
+                    chipsScroll.post(() -> {
+                        int tx = v.getLeft() - (chipsScroll.getWidth() - v.getWidth()) / 2;
+                        chipsScroll.smoothScrollTo(Math.max(0, tx), 0);
+                    });
+                }
+            });
             if (i == 0) firstChip = chip;
-            LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (i > 0) itemLp.leftMargin = dp(8);
             chipsRow.addView(chip, itemLp);
         }
-        layout.addView(chipsRow, chlp);
+        chipsScroll.addView(chipsRow);
+        layout.addView(chipsScroll, chlp);
 
         final View targetChip = firstChip;
+        btnModel.setNextFocusDownId(chatScroll.getId());
+        btnWeb.setNextFocusDownId(chatScroll.getId());
         btnApiKey.setNextFocusDownId(chatScroll.getId());
         btnReset.setNextFocusDownId(chatScroll.getId());
-        chatScroll.setNextFocusUpId(btnApiKey.getId());
+        chatScroll.setNextFocusUpId(btnModel.getId());
         if (targetChip != null) chatScroll.setNextFocusDownId(targetChip.getId());
 
         chatScroll.setOnKeyListener((v, keyCode, event) -> {
@@ -247,7 +329,7 @@ public class GeminiActivity extends Activity {
                     chatScroll.smoothScrollBy(0, -dp(135));
                     return true;
                 }
-                btnApiKey.requestFocus();
+                btnModel.requestFocus();
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -453,6 +535,196 @@ public class GeminiActivity extends Activity {
         });
     }
 
+    private String getSelectedModel() {
+        SharedPreferences p = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String m = p.getString(KEY_MODEL, DEFAULT_MODEL);
+        if (m == null || m.trim().isEmpty()) return DEFAULT_MODEL;
+        m = m.trim();
+        // Auto-migrate retired Gemini 2.x / 1.x models to latest working 3.5 Flash Lite
+        if (m.startsWith("gemini-2.") || m.startsWith("gemini-1.")) {
+            p.edit().putString(KEY_MODEL, DEFAULT_MODEL).apply();
+            return DEFAULT_MODEL;
+        }
+        return m;
+    }
+
+    private boolean isWebSearchEnabled() {
+        return getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_WEB_SEARCH, false);
+    }
+
+    private void updateModelUi() {
+        String m = getSelectedModel();
+        boolean web = isWebSearchEnabled();
+        if (tvSub != null) {
+            tvSub.setText("AI Agent (" + m + (web ? " · Web Search ON" : " · Mode Cepat")
+                    + ") · Kontrol App, Volume, Film, Skor & EPG");
+        }
+        if (btnModel != null) {
+            String shortName = m.replace("gemini-", "").replace("-preview", "");
+            setPillText(btnModel, "Model: " + shortName);
+        }
+        if (btnWeb != null) {
+            setPillText(btnWeb, web ? "Web: ON" : "Web: OFF");
+        }
+    }
+
+    private static void setPillText(View pill, String text) {
+        if (pill instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) pill;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View ch = vg.getChildAt(i);
+                if (ch instanceof TextView) {
+                    ((TextView) ch).setText(text);
+                    return;
+                }
+            }
+        }
+    }
+
+    private void toggleWebSearch() {
+        boolean next = !isWebSearchEnabled();
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_WEB_SEARCH, next).apply();
+        updateModelUi();
+        Toast.makeText(this,
+                next ? "Google Search Live AKTIF (info selalu terbaru)"
+                        : "Google Search Live NONAKTIF",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void showModelPicker() {
+        showModelPickerWithList(null);
+    }
+
+    private void showModelPickerWithList(java.util.List<String[]> dynamicModels) {
+        String cur = getSelectedModel();
+        java.util.List<String[]> choices = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String[] row : MODEL_CHOICES) {
+            choices.add(row);
+            seen.add(row[0]);
+        }
+        if (dynamicModels != null) {
+            for (String[] row : dynamicModels) {
+                if (seen.add(row[0])) choices.add(row);
+            }
+        }
+        boolean includeFetchItem = (dynamicModels == null);
+        int total = choices.size() + (includeFetchItem ? 1 : 0);
+        String[] labels = new String[total];
+        for (int i = 0; i < choices.size(); i++) {
+            boolean active = choices.get(i)[0].equals(cur);
+            labels[i] = (active ? "✓  " : "    ") + choices.get(i)[1];
+        }
+        if (includeFetchItem) {
+            labels[total - 1] = "↻  Muat Semua Model Terbaru dari Google API...";
+        }
+        android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_list_item_1, labels) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                tv.setTypeface(font(500));
+                tv.setTextColor(includeFetchItem && position == total - 1 ? 0xFF7DD3FC : Color.WHITE);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                return tv;
+            }
+        };
+        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Pilih Model Gemini AI Terbaru")
+                .setAdapter(ad, (d, which) -> {
+                    if (includeFetchItem && which == total - 1) {
+                        fetchLiveModelsAndShowPicker();
+                        return;
+                    }
+                    String chosen = choices.get(which)[0];
+                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODEL, chosen).apply();
+                    updateModelUi();
+                    Toast.makeText(this, "Model diganti ke " + chosen, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Tutup", null)
+                .show();
+        TextView tv = dlg.findViewById(android.R.id.title);
+        if (tv != null) tv.setTypeface(font(600));
+    }
+
+    private void fetchLiveModelsAndShowPicker() {
+        String apiKey = loadApiKey();
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "Masukkan API Key dulu", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "Mengambil daftar model terbaru dari Google...", Toast.LENGTH_SHORT).show();
+        net.execute(() -> {
+            java.util.List<String[]> found = new ArrayList<>();
+            HttpURLConnection conn = null;
+            try {
+                URL u = new URL("https://generativelanguage.googleapis.com/v1beta/models?key=" + apiKey + "&pageSize=100");
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(12000);
+                if (conn.getResponseCode() == 200) {
+                    String resp = readAll(conn.getInputStream());
+                    JSONArray arr = new JSONObject(resp).optJSONArray("models");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.optJSONObject(i);
+                            if (o == null) continue;
+                            JSONArray methods = o.optJSONArray("supportedGenerationMethods");
+                            boolean canGen = false;
+                            if (methods != null) {
+                                for (int j = 0; j < methods.length(); j++) {
+                                    if ("generateContent".equals(methods.optString(j))) { canGen = true; break; }
+                                }
+                            }
+                            if (!canGen) continue;
+                            String id = o.optString("name", "").replace("models/", "").trim();
+                            if (!id.startsWith("gemini-")) continue;
+                            if (id.startsWith("gemini-2.") || id.startsWith("gemini-1.")) continue;
+                            if (id.contains("tts") || id.contains("image") || id.contains("audio")
+                                    || id.contains("transcribe") || id.contains("robotics")
+                                    || id.contains("computer") || id.contains("banana")) continue;
+                            String disp = o.optString("displayName", id).trim();
+                            found.add(new String[]{id, disp + " (" + id + ")"});
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            main.post(() -> {
+                if (isFinishing()) return;
+                showModelPickerWithList(found);
+            });
+        });
+    }
+
+    private static boolean prefersZeroThinking(String model) {
+        if (model == null) return false;
+        String m = model.toLowerCase(Locale.ROOT);
+        return m.contains("flash") && !m.contains("lite");
+    }
+
+    private JSONObject buildRequestBody(JSONObject sysInst, JSONArray reqContents, String model,
+                                        boolean useZeroThinking, boolean useWebSearch) throws Exception {
+        JSONObject genCfg = new JSONObject()
+                .put("temperature", 0.45)
+                .put("maxOutputTokens", 1024);
+        if (useZeroThinking) {
+            genCfg.put("thinkingConfig", new JSONObject().put("thinkingBudget", 0));
+        }
+        JSONObject body = new JSONObject();
+        body.put("systemInstruction", sysInst);
+        body.put("contents", reqContents);
+        body.put("generationConfig", genCfg);
+        if (useWebSearch) {
+            JSONArray tools = new JSONArray();
+            tools.put(new JSONObject().put("google_search", new JSONObject()));
+            body.put("tools", tools);
+        }
+        return body;
+    }
+
     private String callGemini(String apiKey, String userPrompt) throws Exception {
         JSONObject userMsg = new JSONObject();
         userMsg.put("role", "user");
@@ -469,22 +741,52 @@ public class GeminiActivity extends Activity {
 
         JSONObject sysInst = new JSONObject();
         JSONArray sParts = new JSONArray();
-        sParts.put(new JSONObject().put("text", SYSTEM_PROMPT));
+        sParts.put(new JSONObject().put("text", buildDynamicSystemPrompt()));
         sysInst.put("parts", sParts);
 
-        JSONObject body = new JSONObject();
-        body.put("systemInstruction", sysInst);
-        body.put("contents", reqContents);
-        body.put("generationConfig", new JSONObject()
-                .put("temperature", 0.7)
-                .put("maxOutputTokens", 512));
+        boolean useWeb = isWebSearchEnabled();
+        String activeModel = getSelectedModel();
 
-        String responseText = postModel(PRIMARY_MODEL, apiKey, body.toString());
-        if (responseText == null) {
-            responseText = postModel(FALLBACK_MODEL, apiKey, body.toString());
+        // Build ordered model attempt list: user's chosen model first, then verified fast 3.x fallbacks
+        java.util.List<String> attempts = new ArrayList<>();
+        attempts.add(activeModel);
+        for (String fb : FALLBACK_CHAIN) {
+            if (!attempts.contains(fb)) attempts.add(fb);
         }
-        if (responseText == null) {
-            throw new Exception("Tidak ada respons dari server Gemini.");
+
+        String responseText = null;
+        Exception lastErr = null;
+        for (int idx = 0; idx < attempts.size(); idx++) {
+            String model = attempts.get(idx);
+            boolean fastThink = prefersZeroThinking(model);
+            // 1. Optional Google Search attempt (only on user's primary model if Web: ON; silently falls back on 400/429)
+            if (idx == 0 && useWeb) {
+                try {
+                    JSONObject webBody = buildRequestBody(sysInst, reqContents, model, fastThink, true);
+                    responseText = postModel(model, apiKey, webBody.toString(), true);
+                } catch (Exception ignored) {
+                    responseText = null;
+                }
+            }
+            // 2. Standard generation (with smart thinkingBudget=0 for thinking flash models, auto-retry without if 400)
+            if (responseText == null || responseText.isEmpty()) {
+                try {
+                    JSONObject reqBody = buildRequestBody(sysInst, reqContents, model, fastThink, false);
+                    responseText = postModel(model, apiKey, reqBody.toString(), fastThink);
+                    if ((responseText == null || responseText.isEmpty()) && fastThink) {
+                        JSONObject plainBody = buildRequestBody(sysInst, reqContents, model, false, false);
+                        responseText = postModel(model, apiKey, plainBody.toString(), true);
+                    }
+                } catch (Exception e) {
+                    lastErr = e;
+                    responseText = null;
+                }
+            }
+            if (responseText != null && !responseText.isEmpty()) break;
+        }
+        if (responseText == null || responseText.isEmpty()) {
+            if (lastErr != null) throw lastErr;
+            throw new Exception("Server Gemini sedang sibuk. Coba lagi atau pilih model Gemini 3.5 Flash Lite.");
         }
 
         // Save both turns into persistent history
@@ -500,7 +802,7 @@ public class GeminiActivity extends Activity {
         return responseText;
     }
 
-    private String postModel(String model, String apiKey, String jsonBody) throws Exception {
+    private String postModel(String model, String apiKey, String jsonBody, boolean allowSoftFail) throws Exception {
         String urlStr = "https://generativelanguage.googleapis.com/v1beta/models/"
                 + model + ":generateContent?key=" + apiKey;
         HttpURLConnection conn = null;
@@ -509,7 +811,7 @@ public class GeminiActivity extends Activity {
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setConnectTimeout(10000);
-            conn.setReadTimeout(25000);
+            conn.setReadTimeout(22000);
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
             try (OutputStream os = conn.getOutputStream()) {
                 os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
@@ -517,22 +819,23 @@ public class GeminiActivity extends Activity {
             int code = conn.getResponseCode();
             InputStream stream = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
             String resp = readAll(stream);
-            if (code == 404 && PRIMARY_MODEL.equals(model)) return null;
+            // Soft-fail on unavailable/overloaded/unsupported-arg models so fallback cascade can seamlessly recover
+            if (code == 404 || code == 503 || (allowSoftFail && (code == 400 || code == 429))) return null;
             if (code == 400 || code == 403) {
-                throw new Exception("API Key tidak valid atau ditolak (" + code + "). Cek kembali di Atur API Key.");
+                throw new Exception("API Key tidak valid atau ditolak (" + code + "). Cek kembali di API Key.");
             }
             if (code == 429) {
-                throw new Exception("Batas kuota Gemini API sementara tercapai (429). Coba beberapa saat lagi.");
+                return null;
             }
             if (code < 200 || code >= 300) {
                 throw new Exception("HTTP " + code + (resp.isEmpty() ? "" : ": " + extractApiError(resp)));
             }
             JSONObject json = new JSONObject(resp);
             JSONArray candidates = json.optJSONArray("candidates");
-            if (candidates == null || candidates.length() == 0) return "Gemini tidak mengembalikan jawaban.";
+            if (candidates == null || candidates.length() == 0) return null;
             JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
             JSONArray parts = content != null ? content.optJSONArray("parts") : null;
-            if (parts == null || parts.length() == 0) return "Gemini tidak mengembalikan teks.";
+            if (parts == null || parts.length() == 0) return null;
             StringBuilder out = new StringBuilder();
             for (int i = 0; i < parts.length(); i++) {
                 JSONObject part = parts.getJSONObject(i);
@@ -543,7 +846,8 @@ public class GeminiActivity extends Activity {
                     out.append(t);
                 }
             }
-            return out.toString().trim();
+            String trimmed = out.toString().trim();
+            return trimmed.isEmpty() ? null : trimmed;
         } finally {
             if (conn != null) conn.disconnect();
         }
@@ -590,46 +894,166 @@ public class GeminiActivity extends Activity {
         chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
     }
 
+    private static final class InstalledApp {
+        final String label;
+        final String pkg;
+
+        InstalledApp(String label, String pkg) {
+            this.label = label;
+            this.pkg = pkg;
+        }
+    }
+
+    private java.util.List<InstalledApp> scanInstalledApps() {
+        android.content.pm.PackageManager pm = getPackageManager();
+        java.util.LinkedHashMap<String, InstalledApp> map = new java.util.LinkedHashMap<>();
+        Intent[] queries = {
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        };
+        for (Intent q : queries) {
+            try {
+                java.util.List<android.content.pm.ResolveInfo> infos = pm.queryIntentActivities(q, 0);
+                if (infos == null) continue;
+                for (android.content.pm.ResolveInfo ri : infos) {
+                    if (ri.activityInfo == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (pkg == null || pkg.isEmpty() || pkg.equals(getPackageName()) || map.containsKey(pkg)) continue;
+                    CharSequence cs = ri.loadLabel(pm);
+                    String lbl = cs == null ? pkg : cs.toString().trim();
+                    if (lbl.isEmpty()) lbl = pkg;
+                    map.put(pkg, new InstalledApp(lbl, pkg));
+                }
+            } catch (Throwable ignored) {}
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    private String buildDynamicSystemPrompt() {
+        StringBuilder sb = new StringBuilder(SYSTEM_PROMPT_BASE);
+        try {
+            java.text.SimpleDateFormat df = new java.text.SimpleDateFormat(
+                    "EEEE, d MMMM yyyy HH:mm", new Locale("id", "ID"));
+            sb.append("\n\nWAKTU TV SAAT INI: ").append(df.format(new java.util.Date())).append(" WIB");
+        } catch (Throwable ignored) {}
+        java.util.List<InstalledApp> apps = scanInstalledApps();
+        if (!apps.isEmpty()) {
+            sb.append("\nAPLIKASI TERINSTAL DI TV INI (nama -> package_name):\n");
+            for (int i = 0; i < apps.size(); i++) {
+                InstalledApp a = apps.get(i);
+                if (i > 0) sb.append(", ");
+                sb.append(a.label).append(" -> ").append(a.pkg);
+            }
+        }
+        return sb.toString();
+    }
+
     private String executeAgentActions(String rawReply) {
         if (rawReply == null) return "";
         java.util.regex.Matcher m = ACTION_TAG.matcher(rawReply);
-        if (!m.find()) return "";
-        String cmd = m.group(1);
-        String arg = m.group(2) == null ? "" : m.group(2).trim();
+        java.util.List<String> notices = new ArrayList<>();
+        while (m.find()) {
+            String cmd = m.group(1);
+            String arg = m.group(2) == null ? "" : m.group(2).trim();
+            String res = runSingleAction(cmd, arg);
+            if (!res.isEmpty()) notices.add(res);
+        }
+        if (notices.isEmpty()) return "";
+        StringBuilder joined = new StringBuilder();
+        for (int i = 0; i < notices.size(); i++) {
+            if (i > 0) joined.append("  ·  ");
+            joined.append(notices.get(i));
+        }
+        return joined.toString();
+    }
+
+    private String runSingleAction(String cmd, String arg) {
         try {
+            if ("TUNE_CHANNEL".equals(cmd) && !arg.isEmpty()) {
+                main.postDelayed(() -> {
+                    ChannelAutoTuner.TuneResult r = ChannelAutoTuner.tune(this, arg);
+                    if (!r.ok || !r.exactChannel) {
+                        Toast.makeText(this, r.message, Toast.LENGTH_LONG).show();
+                    }
+                }, 500L);
+                return "Memindahkan TV ke " + arg + "...";
+            }
             if ("REMINDER".equals(cmd) && !arg.isEmpty()) {
                 ShowReminders.Item it = ShowReminders.addFromText(this, arg);
                 if (it != null) {
-                    return "Pengingat otomatis disetel: " + it.timeLabel + " · " + it.title
-                            + (it.channel.isEmpty() ? "" : " di " + it.channel);
+                    String autoTxt = (it.autoSwitch && !it.channel.isEmpty()) ? " · Auto-Pindah ON" : "";
+                    return "Pengingat disetel: " + it.timeLabel + " · " + it.title
+                            + (it.channel.isEmpty() ? "" : " di " + it.channel) + autoTxt;
                 }
-                return "Format waktu belum terbaca, buka menu Pengingat TV untuk atur manual";
+                return "Format waktu belum terbaca, buka menu Pengingat TV";
             }
             if ("OPEN_APP".equals(cmd)) {
-                String pkg = resolveAppPackage(arg);
-                if (pkg != null) {
-                    Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
-                    if (i == null) i = getPackageManager().getLaunchIntentForPackage(pkg);
+                InstalledApp app = resolveInstalledApp(arg);
+                if (app != null) {
+                    Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(app.pkg);
+                    if (i == null) i = getPackageManager().getLaunchIntentForPackage(app.pkg);
                     if (i != null) {
                         final Intent launchIntent = i;
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                         main.postDelayed(() -> {
                             try { startActivity(launchIntent); } catch (Throwable ignored) {}
-                        }, 600L);
-                        return "Membuka " + arg + "...";
+                        }, 550L);
+                        return "Membuka " + app.label + "...";
                     }
                 }
-                return "Aplikasi " + arg + " tidak ditemukan di TV";
+                return "Aplikasi \"" + arg + "\" tidak ditemukan di TV";
             }
             if ("YOUTUBE".equals(cmd) && !arg.isEmpty()) {
                 String url = "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(arg);
                 Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
-                i.setPackage("com.google.android.youtube.tv");
+                if (getPackageManager().getLeanbackLaunchIntentForPackage("com.google.android.youtube.tv") != null) {
+                    i.setPackage("com.google.android.youtube.tv");
+                }
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 main.postDelayed(() -> {
                     try { startActivity(i); } catch (Throwable ignored) {}
-                }, 600L);
+                }, 550L);
                 return "Mencari \"" + arg + "\" di YouTube TV...";
+            }
+            if ("MOVIE_HUB".equals(cmd)) {
+                main.postDelayed(() -> {
+                    try { startActivity(new Intent(this, MovieHubActivity.class)); } catch (Throwable ignored) {}
+                }, 450L);
+                return "Membuka Katalog Film & Series...";
+            }
+            if ("SPORTS_HUB".equals(cmd)) {
+                main.postDelayed(() -> {
+                    try { startActivity(new Intent(this, SportsHubActivity.class)); } catch (Throwable ignored) {}
+                }, 450L);
+                return "Membuka Sports Hub (Klasemen & Skor)...";
+            }
+            if ("TV_GUIDE".equals(cmd)) {
+                main.postDelayed(() -> {
+                    try { startActivity(new Intent(this, TvGuideActivity.class)); } catch (Throwable ignored) {}
+                }, 450L);
+                return "Membuka Jadwal TV Harian (EPG)...";
+            }
+            if ("WEATHER".equals(cmd)) {
+                main.postDelayed(() -> {
+                    try { startActivity(new Intent(this, WeatherForecastActivity.class)); } catch (Throwable ignored) {}
+                }, 450L);
+                return "Membuka Prakiraan Cuaca 5 Hari...";
+            }
+            if ("LYRICS".equals(cmd)) {
+                main.postDelayed(() -> {
+                    try { startActivity(new Intent(this, LyricsActivity.class)); } catch (Throwable ignored) {}
+                }, 450L);
+                return "Membuka Lirik Sinkron...";
+            }
+            if ("SPEED_TEST".equals(cmd)) {
+                main.postDelayed(() -> SpeedTestDialog.show(this), 350L);
+                return "Menjalankan Speed Test koneksi TV...";
+            }
+            if ("VOLUME".equals(cmd)) {
+                return handleVolumeAction(arg);
+            }
+            if ("MEDIA".equals(cmd)) {
+                return handleMediaAction(arg);
             }
             if ("SCREENSAVER".equals(cmd)) {
                 Intent i = new Intent(Intent.ACTION_MAIN);
@@ -637,24 +1061,42 @@ public class GeminiActivity extends Activity {
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 main.postDelayed(() -> {
                     try { startActivity(i); } catch (Throwable ignored) {}
-                }, 500L);
+                }, 450L);
                 return "Menyalakan Screensaver TV...";
             }
             if ("BOOST_RAM".equals(cmd)) {
                 TvBooster.Result res = TvBooster.boost(this);
                 boolean deep = HomeKeyService.running != null;
                 if (deep) {
-                    main.postDelayed(() -> HomeKeyService.startAllAppsCacheClean(res.freedRamMb, res.killedApps), 500L);
+                    main.postDelayed(() -> HomeKeyService.startAllAppsCacheClean(res.freedRamMb, res.killedApps), 450L);
                     return res.summary() + " · Membersihkan cache semua aplikasi...";
                 }
                 return res.summary();
+            }
+            if ("WIFI_SETTINGS".equals(cmd)) {
+                main.postDelayed(() -> {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) {}
+                }, 450L);
+                return "Membuka Setelan Wi-Fi...";
+            }
+            if ("BLUETOOTH_SETTINGS".equals(cmd)) {
+                main.postDelayed(() -> {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) {}
+                }, 450L);
+                return "Membuka Setelan Bluetooth...";
+            }
+            if ("STORAGE_SETTINGS".equals(cmd)) {
+                main.postDelayed(() -> {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) {}
+                }, 450L);
+                return "Membuka Setelan Penyimpanan...";
             }
             if ("SETTINGS".equals(cmd)) {
                 Intent i = new Intent(android.provider.Settings.ACTION_SETTINGS);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 main.postDelayed(() -> {
                     try { startActivity(i); } catch (Throwable ignored) {}
-                }, 500L);
+                }, 450L);
                 return "Membuka Setelan TV...";
             }
             if ("LIVE_SCORE".equals(cmd)) {
@@ -666,18 +1108,138 @@ public class GeminiActivity extends Activity {
         return "";
     }
 
-    private static String resolveAppPackage(String raw) {
-        String l = raw == null ? "" : raw.toLowerCase(Locale.ROOT).trim();
-        if (l.contains("sparkle") || l.equals("tv") || l.contains("live tv")) return "se.hedekonsult.sparkle";
-        if (l.contains("youtube")) return "com.google.android.youtube.tv";
-        if (l.contains("netflix")) return "com.netflix.ninja";
-        if (l.contains("vidio")) return "com.vidio.android.tv";
-        if (l.contains("vision")) return "id.visionplus.android.atv";
-        if (l.contains("ott")) return "studio.scillarium.ottnavigator";
-        if (l.contains("spotify")) return "com.spotify.tv.android";
-        if (l.contains("sholat") || l.contains("prayer")) return "com.majnioui.tv.prayer";
-        if (l.contains("sleep")) return "io.github.luyzfernando08.sleeptimer";
-        if (l.contains("viu")) return "com.vuclip.viu.tv";
+    private String handleVolumeAction(String arg) {
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return "";
+        String a = arg == null ? "" : arg.toLowerCase(Locale.ROOT).trim();
+        int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+        if (a.equals("mute") || a.equals("diam") || a.equals("senyap")) {
+            am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_MUTE, android.media.AudioManager.FLAG_SHOW_UI);
+            return "Suara TV dibisukan (Mute)";
+        }
+        if (a.equals("unmute") || a.equals("nyala")) {
+            am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_UNMUTE, android.media.AudioManager.FLAG_SHOW_UI);
+            return "Suara TV diaktifkan kembali";
+        }
+        if (a.equals("up") || a.contains("naik") || a.contains("besar") || a.contains("kencang")) {
+            for (int k = 0; k < 2; k++) {
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                        android.media.AudioManager.ADJUST_RAISE, android.media.AudioManager.FLAG_SHOW_UI);
+            }
+            return "Volume TV dinaikkan";
+        }
+        if (a.equals("down") || a.contains("turun") || a.contains("kecil") || a.contains("pelan")) {
+            for (int k = 0; k < 2; k++) {
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                        android.media.AudioManager.ADJUST_LOWER, android.media.AudioManager.FLAG_SHOW_UI);
+            }
+            return "Volume TV diturunkan";
+        }
+        String digits = a.replaceAll("[^0-9]", "");
+        if (!digits.isEmpty()) {
+            int pct = Math.max(0, Math.min(100, Integer.parseInt(digits)));
+            int target = Math.round((pct / 100f) * max);
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, android.media.AudioManager.FLAG_SHOW_UI);
+            return "Volume TV disetel ke " + pct + "%";
+        }
+        return "";
+    }
+
+    private String handleMediaAction(String arg) {
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return "";
+        String a = arg == null ? "" : arg.toLowerCase(Locale.ROOT).trim();
+        int key = 0;
+        String label = "";
+        if (a.contains("next") || a.contains("skip") || a.contains("lanjut")) {
+            key = KeyEvent.KEYCODE_MEDIA_NEXT; label = "Lagu berikutnya";
+        } else if (a.contains("prev") || a.contains("sebelum")) {
+            key = KeyEvent.KEYCODE_MEDIA_PREVIOUS; label = "Lagu sebelumnya";
+        } else if (a.contains("pause") || a.contains("jeda") || a.contains("stop")) {
+            key = KeyEvent.KEYCODE_MEDIA_PAUSE; label = "Media dijeda";
+        } else if (a.contains("play") || a.contains("putar")) {
+            key = KeyEvent.KEYCODE_MEDIA_PLAY; label = "Media diputar";
+        }
+        if (key != 0) {
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+            return label;
+        }
+        return "";
+    }
+
+    private InstalledApp resolveInstalledApp(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        java.util.List<InstalledApp> apps = scanInstalledApps();
+        String q = raw.trim();
+        String ql = q.toLowerCase(Locale.ROOT);
+        String qNorm = normalizeAppQuery(q);
+
+        // 1. Exact package name match
+        for (InstalledApp a : apps) {
+            if (a.pkg.equalsIgnoreCase(q)) return a;
+        }
+        // 2. Smart well-known Indonesian / TV aliases
+        String aliasPkg = knownAliasPackage(qNorm);
+        if (aliasPkg != null) {
+            for (InstalledApp a : apps) {
+                if (a.pkg.equalsIgnoreCase(aliasPkg)) return a;
+            }
+            if (getPackageManager().getLeanbackLaunchIntentForPackage(aliasPkg) != null
+                    || getPackageManager().getLaunchIntentForPackage(aliasPkg) != null) {
+                return new InstalledApp(q, aliasPkg);
+            }
+        }
+        // 3. Exact normalized label match (handles "RCTI+" == "rcti plus" == "rcti+")
+        for (InstalledApp a : apps) {
+            if (normalizeAppQuery(a.label).equals(qNorm)) return a;
+        }
+        // 4. Contains / fuzzy match on normalized label or package name
+        InstalledApp best = null;
+        int bestScore = 0;
+        for (InstalledApp a : apps) {
+            String ln = normalizeAppQuery(a.label);
+            String pn = normalizeAppQuery(a.pkg);
+            int score = 0;
+            if (ln.startsWith(qNorm)) score = 90;
+            else if (ln.contains(qNorm) || qNorm.contains(ln) && ln.length() >= 3) score = 75;
+            else if (pn.contains(qNorm) && qNorm.length() >= 3) score = 60;
+            else if (ql.contains(a.label.toLowerCase(Locale.ROOT)) && a.label.length() >= 3) score = 55;
+            if (score > bestScore) {
+                bestScore = score;
+                best = a;
+            }
+        }
+        return best;
+    }
+
+    private static String normalizeAppQuery(String s) {
+        if (s == null) return "";
+        return s.toLowerCase(Locale.ROOT)
+                .replace("+", "plus")
+                .replaceAll("[^a-z0-9]", "");
+    }
+
+    private static String knownAliasPackage(String qNorm) {
+        if (qNorm.equals("rcti") || qNorm.equals("rctiplus")) return "com.rctiplus.atv";
+        if (qNorm.equals("vision") || qNorm.equals("visionplus")) return "id.visionplus.android.atv";
+        if (qNorm.equals("sparkle") || qNorm.equals("sparkletv") || qNorm.equals("tv") || qNorm.equals("livetv")) return "se.hedekonsult.sparkle";
+        if (qNorm.equals("yt") || qNorm.equals("youtube")) return "com.google.android.youtube.tv";
+        if (qNorm.equals("ytmusic") || qNorm.equals("youtubemusic")) return "com.google.android.youtube.tvmusic";
+        if (qNorm.equals("tizen") || qNorm.equals("tizentube")) return "io.gh.reisxd.tizentube.cobalt";
+        if (qNorm.equals("netflix")) return "com.netflix.ninja";
+        if (qNorm.equals("vidio")) return "com.vidio.android.tv";
+        if (qNorm.equals("ott") || qNorm.equals("ottnavigator")) return "studio.scillarium.ottnavigator";
+        if (qNorm.equals("spotify")) return "com.spotify.tv.android";
+        if (qNorm.equals("sholat") || qNorm.equals("solat") || qNorm.equals("jadwalsholat") || qNorm.equals("prayertimes")) return "com.majnioui.tv.prayer";
+        if (qNorm.equals("sleep") || qNorm.equals("sleeptimer")) return "io.github.luyzfernando08.sleeptimer";
+        if (qNorm.equals("viu")) return "com.vuclip.viu.tv";
+        if (qNorm.equals("bstation") || qNorm.equals("bilibili")) return "com.bstar.intl.tv";
+        if (qNorm.equals("moviebox") || qNorm.equals("mbox")) return "com.community.mbox.tv";
+        if (qNorm.equals("playstore") || qNorm.equals("googleplay") || qNorm.equals("googleplaystore")) return "com.android.vending";
+        if (qNorm.equals("cuaca") || qNorm.equals("weather")) return "io.github.sumyabazar1.weather";
         return null;
     }
 

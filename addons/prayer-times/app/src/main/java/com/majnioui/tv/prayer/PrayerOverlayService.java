@@ -51,8 +51,23 @@ public class PrayerOverlayService extends Service {
     private static final String TAG = "PrayerOverlay";
     private static final String CHANNEL_ID = "prayer_reminder";
     private static final int NOTIFICATION_ID = 1001;
-    public static final int DURATION_SECONDS = 45;
+    public static final int DURATION_SECONDS = 15;
+    public static final String EXTRA_DURATION_SECONDS = "duration_seconds";
+    private static final String POPUP_PREFS = "prayer_popup_prefs";
+    private static final String KEY_POPUP_DUR = "popup_duration_sec";
     private static final int CARD_WIDTH_DP = 326;
+
+    public static int getDurationSec(Context ctx) {
+        int v = ctx.getApplicationContext().getSharedPreferences(POPUP_PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_POPUP_DUR, DURATION_SECONDS);
+        return Math.max(3, Math.min(120, v));
+    }
+
+    public static void setDurationSec(Context ctx, int sec) {
+        int clamped = Math.max(3, Math.min(120, sec));
+        ctx.getApplicationContext().getSharedPreferences(POPUP_PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_POPUP_DUR, clamped).apply();
+    }
     private static final int MARGIN_RIGHT_DP = 34;
     private static final int MARGIN_BOTTOM_DP = 28;
 
@@ -80,11 +95,16 @@ public class PrayerOverlayService extends Service {
     };
 
     public static void show(Context context, String name, String time, String place, boolean silent) {
+        show(context, name, time, place, silent, -1);
+    }
+
+    public static void show(Context context, String name, String time, String place, boolean silent, int durationSec) {
         Intent i = new Intent(context, PrayerOverlayService.class);
         i.putExtra(PrayerScheduler.EXTRA_PRAYER_NAME, name);
         i.putExtra(PrayerScheduler.EXTRA_PRAYER_TIME, time);
         i.putExtra(PrayerScheduler.EXTRA_PLACE, place);
         i.putExtra("silent", silent);
+        if (durationSec > 0) i.putExtra(EXTRA_DURATION_SECONDS, durationSec);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(i);
         } else {
@@ -103,6 +123,9 @@ public class PrayerOverlayService extends Service {
         String time = intent != null ? intent.getStringExtra(PrayerScheduler.EXTRA_PRAYER_TIME) : null;
         String place = intent != null ? intent.getStringExtra(PrayerScheduler.EXTRA_PLACE) : null;
         boolean silent = intent != null && intent.getBooleanExtra("silent", false);
+        int extraDur = intent != null ? intent.getIntExtra(EXTRA_DURATION_SECONDS, -1) : -1;
+        int effectiveDur = extraDur > 0 ? Math.max(3, Math.min(120, extraDur)) : getDurationSec(this);
+        if (extraDur > 0) setDurationSec(this, effectiveDur);
 
         if (rawName == null || rawName.isEmpty()) rawName = "Asr";
         if (time == null) time = "";
@@ -130,7 +153,7 @@ public class PrayerOverlayService extends Service {
             return START_NOT_STICKY;
         }
 
-        showGlassPopup(rawName, localizedName, time, place);
+        showGlassPopup(rawName, localizedName, time, place, effectiveDur);
         return START_NOT_STICKY;
     }
 
@@ -186,11 +209,12 @@ public class PrayerOverlayService extends Service {
                 .build();
     }
 
-    private void showGlassPopup(String rawName, String displayName, String time, String place) {
+    private void showGlassPopup(String rawName, String displayName, String time, String place, int durSec) {
         removeViewNow();
         dismissing = false;
         handler.removeCallbacks(tickRunnable);
-        secondsRemaining = DURATION_SECONDS;
+        final int totalSec = Math.max(3, durSec);
+        secondsRemaining = totalSec;
 
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) {
@@ -399,10 +423,10 @@ public class PrayerOverlayService extends Service {
                 .setInterpolator(new DecelerateInterpolator(2.2f))
                 .start();
 
-        // Smooth 45-second draining progress bar
+        // Smooth draining progress bar synced to configured duration
         progressFill.setPivotX(0f);
         progressAnim = ValueAnimator.ofFloat(1f, 0f);
-        progressAnim.setDuration(DURATION_SECONDS * 1000L);
+        progressAnim.setDuration(totalSec * 1000L);
         progressAnim.setInterpolator(new LinearInterpolator());
         progressAnim.addUpdateListener(a -> progressFill.setScaleX((float) a.getAnimatedValue()));
         progressAnim.start();

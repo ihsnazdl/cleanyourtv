@@ -49,6 +49,8 @@
             <intent-filter>
                 <action android:name="com.majnioui.tv.prayer.ACTION_PREVIEW_ALARM" />
                 <action android:name="com.majnioui.tv.prayer.ACTION_SET_LOCATION" />
+                <action android:name="com.majnioui.tv.prayer.ACTION_SET_DURATION" />
+                <action android:name="com.majnioui.tv.prayer.ACTION_SYNC_TIMES" />
             </intent-filter>
         </receiver>
 

@@ -1,0 +1,1168 @@
+package com.gathin.tvhome;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Full-screen Apple TV Liquid Glass Movie & Series Catalog powered by TMDB (Region ID).
+ * Includes 11 Indonesian-focused & global categories, Search, Detail modal with HD Backdrop,
+ * Indonesian synopsis, streaming availability (Netflix/Vidio/Disney+/Prime/Viu/Apple TV+),
+ * 1-click YouTube Trailer, and direct streaming app launcher.
+ */
+public class MovieHubActivity extends Activity {
+    static final String EXTRA_MEDIA_ID = "tmdb_id";
+    static final String EXTRA_MEDIA_TYPE = "tmdb_type";
+    static final String EXTRA_TITLE = "tmdb_title";
+    static final String EXTRA_POSTER = "tmdb_poster";
+    static final String EXTRA_BACKDROP = "tmdb_backdrop";
+    static final String EXTRA_YEAR = "tmdb_year";
+    static final String EXTRA_RATING = "tmdb_rating";
+
+    // {DisplayName, primaryPkg, fallbackPkg1, fallbackPkg2}
+    private static final String[][] STREAMING_APPS = {
+            {"Netflix", "com.netflix.ninja"},
+            {"Disney+ Hotstar", "in.startv.hotstar.dplus.tv", "com.disney.disneyplus"},
+            {"Prime Video", "com.amazon.amazonvideo.livingroom"},
+            {"HBO Max", "com.wbd.stream", "com.hbo.hbonow", "com.hbogo.androidtv"},
+            {"Apple TV+", "com.apple.atve.androidtv.appletv"},
+            {"Vidio", "com.vidio.android.tv"},
+            {"Viu", "com.vuclip.viu.tv"},
+            {"Vision+", "id.visionplus.android.atv", "com.zte.iptvclient.android.idmnc"},
+            {"CATCHPLAY+", "com.catchplay.asiaplay.tv", "com.catchplay.asiaplay"},
+            {"WeTV", "com.tencent.qqlivei18n.tv", "com.tencent.qqlivei18n"},
+            {"iQIYI", "com.iqiyi.i18n.tv", "com.iqiyi.i18n"},
+            {"Bstation", "com.bstar.intl.tv", "com.bstar.intl"},
+            {"KlikFilm", "com.falcon.klikfilm"},
+            {"RCTI+", "com.rctiplus.atv", "com.fta.rctitv.tv", "com.fta.rctitv"},
+            {"Google TV", "com.google.android.videos"},
+            {"MovieBox", "com.community.mbox.tv", "com.community.mbox.in"},
+            {"TizenTube", "io.gh.reisxd.tizentube.cobalt", "com.reisxd.tizentube.cobalt"},
+            {"YouTube", "com.google.android.youtube.tv"}
+    };
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService net = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "tvhome-movie-hub");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private TmdbCatalog catalog;
+    private FrameLayout root;
+    private LinearLayout outer;
+    private HorizontalScrollView tabScroll;
+    private final List<TextView> tabViews = new ArrayList<>();
+    private TextView statusText;
+    private RecyclerView grid;
+    private PosterAdapter adapter;
+    private FrameLayout detailOverlay;
+    private View lastGridFocus;
+    private int activeTab = 0;
+    private int loadSeq = 0;
+    private int currentPage = 1;
+    private boolean loadingMore = false;
+    private boolean hasMorePages = true;
+    private String activeSearchQuery = "";
+    private Runnable pendingTabLoad;
+    private List<TmdbCatalog.Item> detailList = Collections.emptyList();
+    private int detailIndex = -1;
+    private int detailReqSeq = 0;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        catalog = TmdbCatalog.get(this);
+        buildUi();
+
+        if (!TmdbCatalog.hasApiKey(this)) {
+            statusText.setText("API Key TMDB belum disetel. Tekan tombol 'API Key' di kanan atas untuk memasukkan key TMDB gratis.");
+        } else {
+            selectTab(0, true);
+            int openId = getIntent().getIntExtra(EXTRA_MEDIA_ID, 0);
+            if (openId > 0) {
+                TmdbCatalog.Item direct = new TmdbCatalog.Item(
+                        openId,
+                        getIntent().getStringExtra(EXTRA_MEDIA_TYPE),
+                        getIntent().getStringExtra(EXTRA_TITLE),
+                        getIntent().getStringExtra(EXTRA_YEAR),
+                        getIntent().getDoubleExtra(EXTRA_RATING, 0.0),
+                        "",
+                        getIntent().getStringExtra(EXTRA_POSTER),
+                        getIntent().getStringExtra(EXTRA_BACKDROP),
+                        "", "KATALOG FILM"
+                );
+                main.postDelayed(() -> openDetail(direct), 120);
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        TvWebRemoteServer.setActiveActivity(this);
+    }
+
+    @Override
+    protected void onPause() {
+        TvWebRemoteServer.clearActiveActivity(this);
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        net.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (detailOverlay != null && detailOverlay.getVisibility() == View.VISIBLE) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                closeDetail();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
+                stepDetail(1);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN || keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                stepDetail(-1);
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    private void buildUi() {
+        root = new FrameLayout(this);
+        root.setClipChildren(true);
+        root.setClipToPadding(true);
+        root.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF0A1220, 0xFF06080F, 0xFF150E1D}
+        ));
+
+        outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setClipChildren(true);
+        outer.setClipToPadding(true);
+        outer.setPadding(dp(40), dp(22), dp(40), dp(18));
+
+        // Top Bar: Title + Search + API Key
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setClipChildren(false);
+        top.setClipToPadding(false);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleCol.addView(label("KATALOG FILM & SERIES", 20f, 600, Color.WHITE));
+        titleCol.addView(label("TMDB · Region Indonesia  ·  Kategori Film, Series & Konten Per Aplikasi (Netflix, Vidio, Viu, HBO Max, Disney+, Prime, dll)", 11f, 400, 0x99FFFFFF));
+        top.addView(titleCol);
+
+        TextView btnSearch = makeActionPill("Cari Film", 0x3338BDF8, this::showSearchDialog);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        slp.setMarginEnd(dp(10));
+        btnSearch.setLayoutParams(slp);
+        top.addView(btnSearch);
+
+        TextView btnKey = makeActionPill("API Key", 0x22FFFFFF, this::showApiKeyDialog);
+        btnKey.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        top.addView(btnKey);
+
+        outer.addView(top);
+
+        // Category Horizontal Tab Bar (strictly clipped to bounds so fade never bleeds past margin)
+        tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        tabScroll.setClipChildren(true);
+        tabScroll.setClipToPadding(true);
+        tabScroll.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        tabScroll.setClipToOutline(true);
+        tabScroll.setHorizontalFadingEdgeEnabled(true);
+        tabScroll.setFadingEdgeLength(dp(44));
+        LinearLayout.LayoutParams tslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tslp.topMargin = dp(10);
+        tslp.bottomMargin = dp(6);
+        tabScroll.setLayoutParams(tslp);
+
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setClipChildren(false);
+        tabRow.setClipToPadding(false);
+        tabRow.setPadding(dp(6), dp(8), dp(6), dp(8));
+
+        for (int i = 0; i < TmdbCatalog.CATEGORIES.length; i++) {
+            final int idx = i;
+            final String catId = TmdbCatalog.CATEGORIES[i][0];
+            final int brandColor = TmdbCatalog.appTabColor(catId);
+            String tabLabel = brandColor != 0 ? "●  " + TmdbCatalog.CATEGORIES[i][1] : TmdbCatalog.CATEGORIES[i][1];
+            TextView tv = label(tabLabel, 12.5f, brandColor != 0 ? 600 : 500, 0xD8FFFFFF);
+            tv.setTag(brandColor);
+            tv.setPadding(dp(16), dp(8), dp(16), dp(8));
+            tv.setFocusable(true);
+            tv.setClickable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(8));
+            tv.setLayoutParams(lp);
+            styleTab(tv, i == 0, false);
+
+            tv.setOnFocusChangeListener((v, hasFocus) -> {
+                styleTab(tv, idx == activeTab, hasFocus);
+                if (hasFocus) {
+                    tabScroll.post(() -> {
+                        int targetX = tv.getLeft() - (tabScroll.getWidth() - tv.getWidth()) / 2;
+                        tabScroll.smoothScrollTo(Math.max(0, targetX), 0);
+                    });
+                    if (idx != activeTab) selectTab(idx, false);
+                }
+            });
+            tv.setOnClickListener(v -> selectTab(idx, true));
+            tabViews.add(tv);
+            tabRow.addView(tv);
+        }
+        tabScroll.addView(tabRow);
+        outer.addView(tabScroll);
+
+        // Status line
+        statusText = label("Memuat katalog TMDB...", 12f, 400, 0xA8FFFFFF);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.bottomMargin = dp(8);
+        statusText.setLayoutParams(stlp);
+        outer.addView(statusText);
+
+        // 5-Column Poster Grid (strictly clipped so scrolled rows NEVER overlap the header or tabs)
+        grid = new RecyclerView(this);
+        grid.setId(View.generateViewId());
+        grid.setLayoutManager(new GridLayoutManager(this, 5));
+        grid.setItemAnimator(null);
+        grid.setItemViewCacheSize(15);
+        grid.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        grid.setClipChildren(true);
+        grid.setClipToPadding(true);
+        grid.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        grid.setClipToOutline(true);
+        grid.setPadding(dp(10), dp(12), dp(10), dp(24));
+        adapter = new PosterAdapter();
+        grid.setAdapter(adapter);
+        grid.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        for (TextView tv : tabViews) {
+            tv.setNextFocusDownId(grid.getId());
+        }
+        outer.addView(grid);
+
+        root.addView(outer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Detail Modal Overlay
+        detailOverlay = new FrameLayout(this);
+        detailOverlay.setVisibility(View.GONE);
+        root.addView(detailOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        setContentView(root);
+        if (!tabViews.isEmpty()) tabViews.get(0).requestFocus();
+    }
+
+    private void selectTab(int index, boolean immediate) {
+        if (index < 0 || index >= TmdbCatalog.CATEGORIES.length) return;
+        int prev = activeTab;
+        activeTab = index;
+        if (prev >= 0 && prev < tabViews.size()) {
+            styleTab(tabViews.get(prev), false, tabViews.get(prev).hasFocus());
+        }
+        styleTab(tabViews.get(index), true, tabViews.get(index).hasFocus());
+
+        if (pendingTabLoad != null) main.removeCallbacks(pendingTabLoad);
+        final int seq = ++loadSeq;
+        activeSearchQuery = "";
+        currentPage = 2;
+        loadingMore = false;
+        hasMorePages = true;
+        final String catId = TmdbCatalog.CATEGORIES[index][0];
+        final String catName = TmdbCatalog.CATEGORIES[index][1];
+        statusText.setText("Memuat " + catName + "...");
+
+        pendingTabLoad = () -> net.execute(() -> {
+            try {
+                if (seq != loadSeq || isFinishing()) return;
+                // Load pages 1 + 2 immediately (~40 titles) and auto-load infinite pages on scroll!
+                List<TmdbCatalog.Item> p1 = catalog.fetchCategoryPageSync(catId, 1);
+                if (seq != loadSeq || isFinishing()) return;
+                List<TmdbCatalog.Item> combined = new ArrayList<>(p1);
+                boolean moreAvailable = true;
+                if (p1.size() >= 15) {
+                    try {
+                        List<TmdbCatalog.Item> p2 = catalog.fetchCategoryPageSync(catId, 2);
+                        if (seq != loadSeq || isFinishing()) return;
+                        appendUnique(combined, p2);
+                        if (p2.size() < 10) moreAvailable = false;
+                    } catch (Throwable ignored) {}
+                } else {
+                    moreAvailable = false;
+                }
+                final boolean finalHasMore = moreAvailable;
+                main.post(() -> {
+                    if (seq != loadSeq || isFinishing()) return;
+                    hasMorePages = finalHasMore;
+                    loadingMore = false;
+                    applyToGrid(() -> {
+                        if (seq != loadSeq || isFinishing()) return;
+                        grid.stopScroll();
+                        adapter.setItems(combined);
+                        grid.scrollToPosition(0);
+                    });
+                    statusText.setText(combined.isEmpty()
+                            ? "Belum ada data untuk " + catName + " (cek koneksi / API key TMDB)."
+                            : catName + "  ·  " + combined.size() + " judul  ·  Gulir ke bawah untuk memuat lebih banyak");
+                });
+            } catch (Throwable t) {
+                main.post(() -> {
+                    if (seq != loadSeq || isFinishing()) return;
+                    loadingMore = false;
+                    statusText.setText("Gagal memuat " + catName + ": " + t.getMessage());
+                });
+            }
+        });
+        main.postDelayed(pendingTabLoad, immediate ? 0L : 220L);
+    }
+
+    private void applyToGrid(Runnable action) {
+        if (grid == null || isFinishing()) return;
+        if (grid.isComputingLayout()) {
+            grid.post(action);
+        } else {
+            action.run();
+        }
+    }
+
+    private void loadMoreIfNeeded() {
+        if (loadingMore || !hasMorePages || currentPage >= 25 || isFinishing()) return;
+        loadingMore = true;
+        final int seq = loadSeq;
+        final int nextPage = currentPage + 1;
+        final String searchQ = activeSearchQuery;
+        final String catId = TmdbCatalog.CATEGORIES[activeTab][0];
+        final String catName = TmdbCatalog.CATEGORIES[activeTab][1];
+
+        net.execute(() -> {
+            try {
+                if (seq != loadSeq || isFinishing()) {
+                    main.post(() -> { if (seq == loadSeq) loadingMore = false; });
+                    return;
+                }
+                List<TmdbCatalog.Item> more = searchQ.isEmpty()
+                        ? catalog.fetchCategoryPageSync(catId, nextPage)
+                        : catalog.searchPageSync(searchQ, nextPage);
+                main.post(() -> {
+                    if (seq != loadSeq || isFinishing()) return;
+                    loadingMore = false;
+                    if (more == null || more.isEmpty()) {
+                        hasMorePages = false;
+                        return;
+                    }
+                    currentPage = nextPage;
+                    applyToGrid(() -> {
+                        if (seq != loadSeq || isFinishing()) return;
+                        int added = adapter.appendItems(more);
+                        if (added == 0 || more.size() < 10) hasMorePages = false;
+                        String labelPrefix = searchQ.isEmpty() ? catName : ("Hasil \"" + searchQ + "\"");
+                        statusText.setText(labelPrefix + "  ·  " + adapter.getItemCount()
+                                + " judul" + (hasMorePages ? "  ·  Gulir terus untuk muat lagi" : ""));
+                    });
+                });
+            } catch (Throwable ignored) {
+                main.post(() -> { if (seq == loadSeq) loadingMore = false; });
+            }
+        });
+    }
+
+    private static void appendUnique(List<TmdbCatalog.Item> dest, List<TmdbCatalog.Item> extra) {
+        if (extra == null) return;
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (TmdbCatalog.Item it : dest) seen.add(it.mediaType + ":" + it.id);
+        for (TmdbCatalog.Item it : extra) {
+            if (seen.add(it.mediaType + ":" + it.id)) dest.add(it);
+        }
+    }
+
+    private void showSearchDialog() {
+        EditText input = new EditText(this);
+        input.setHint("Ketik judul film atau series (misal: Agak Laen, Dune)...");
+        input.setSingleLine(true);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Cari di Katalog TMDB")
+                .setView(input)
+                .setPositiveButton("Cari", (d, w) -> runSearch(input.getText().toString()))
+                .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private void runSearch(String query) {
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) return;
+        final int seq = ++loadSeq;
+        activeSearchQuery = q;
+        currentPage = 1;
+        loadingMore = false;
+        hasMorePages = true;
+        statusText.setText("Mencari \"" + q + "\"...");
+        net.execute(() -> {
+            try {
+                List<TmdbCatalog.Item> items = catalog.searchPageSync(q, 1);
+                main.post(() -> {
+                    if (seq != loadSeq || isFinishing()) return;
+                    applyToGrid(() -> {
+                        if (seq != loadSeq || isFinishing()) return;
+                        grid.stopScroll();
+                        adapter.setItems(items);
+                        grid.scrollToPosition(0);
+                    });
+                    if (items.size() < 15) hasMorePages = false;
+                    statusText.setText("Hasil pencarian \"" + q + "\"  ·  " + items.size()
+                            + " judul ditemukan" + (hasMorePages ? " · Gulir ke bawah untuk muat lagi" : ""));
+                    if (!items.isEmpty()) grid.post(() -> grid.requestFocus());
+                });
+            } catch (Throwable t) {
+                main.post(() -> statusText.setText("Gagal mencari: " + t.getMessage()));
+            }
+        });
+    }
+
+    private void showApiKeyDialog() {
+        EditText input = new EditText(this);
+        input.setHint("Masukkan TMDB API Key (v3) atau Read Access Token");
+        input.setSingleLine(true);
+        String cur = TmdbCatalog.getApiKey(this);
+        if (!cur.isEmpty()) {
+            String masked = cur.length() > 8
+                    ? cur.substring(0, 4) + "••••••••" + cur.substring(cur.length() - 4)
+                    : "••••••••";
+            input.setHint("Tersimpan lokal: " + masked + " (isi baru untuk ganti)");
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("API Key TMDB (Privat Lokal)")
+                .setMessage("API key hanya disimpan secara lokal di TV ini dan tidak pernah dibagikan.")
+                .setView(input)
+                .setPositiveButton("Simpan", (d, w) -> {
+                    String val = input.getText().toString().trim();
+                    if (!val.isEmpty()) {
+                        TmdbCatalog.setApiKey(this, val);
+                        Toast.makeText(this, "API Key TMDB tersimpan secara privat", Toast.LENGTH_SHORT).show();
+                        selectTab(activeTab, true);
+                    }
+                })
+                .setNegativeButton("Tutup", null)
+                .show();
+    }
+
+    private void resolveDetailQueue(TmdbCatalog.Item item) {
+        List<TmdbCatalog.Item> source = null;
+        if (adapter != null && adapter.items != null && !adapter.items.isEmpty()) {
+            for (int i = 0; i < adapter.items.size(); i++) {
+                if (adapter.items.get(i).id == item.id) {
+                    source = adapter.items;
+                    detailIndex = i;
+                    break;
+                }
+            }
+        }
+        if (source == null) {
+            List<TmdbCatalog.Item> hi = catalog.highlightsSnapshot();
+            if (hi != null && !hi.isEmpty()) {
+                for (int i = 0; i < hi.size(); i++) {
+                    if (hi.get(i).id == item.id) {
+                        source = hi;
+                        detailIndex = i;
+                        break;
+                    }
+                }
+                if (source == null) {
+                    List<TmdbCatalog.Item> merged = new ArrayList<>();
+                    merged.add(item);
+                    merged.addAll(hi);
+                    source = merged;
+                    detailIndex = 0;
+                }
+            }
+        }
+        if (source == null) {
+            detailList = Collections.singletonList(item);
+            detailIndex = 0;
+        } else {
+            detailList = new ArrayList<>(source);
+        }
+    }
+
+    private void stepDetail(int delta) {
+        if (detailList == null || detailList.size() < 2) return;
+        detailIndex = ((detailIndex + delta) % detailList.size() + detailList.size()) % detailList.size();
+        openDetailInternal(detailList.get(detailIndex));
+    }
+
+    private void openDetail(TmdbCatalog.Item item) {
+        if (item == null) return;
+        if (detailOverlay.getVisibility() != View.VISIBLE) {
+            lastGridFocus = getCurrentFocus();
+        }
+        resolveDetailQueue(item);
+        openDetailInternal(item);
+    }
+
+    private void openDetailInternal(TmdbCatalog.Item item) {
+        if (item == null || isFinishing()) return;
+        final int seq = ++detailReqSeq;
+        if (outer != null) {
+            outer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
+        detailOverlay.removeAllViews();
+        detailOverlay.setVisibility(View.VISIBLE);
+
+        // Backdrop image + dark translucent scrim
+        ImageView bg = new ImageView(this);
+        bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        detailOverlay.addView(bg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!item.backdropUrl().isEmpty()) {
+            catalog.bindImage(bg, item.backdropUrl(), 960, 540, main);
+        }
+
+        View scrim = new View(this);
+        scrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xE8060912, 0xD80A101E, 0xEE05070D}
+        ));
+        detailOverlay.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Centered Liquid Glass Card (800dp leaves clean space on left & right for ‹ › movie switch guides)
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setPadding(dp(28), dp(24), dp(28), dp(22));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(dp(22));
+        cardBg.setColor(0xD6111827);
+        cardBg.setStroke(dp(1), 0x40FFFFFF);
+        card.setBackground(cardBg);
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(800), dp(436));
+        clp.gravity = Gravity.CENTER;
+        detailOverlay.addView(card, clp);
+
+        // Floating Left ‹ & Right › Movie Switch Guides when multiple movies exist
+        boolean canSwitch = detailList != null && detailList.size() > 1;
+        if (canSwitch) {
+            TextView prevArrow = makeNavChevron("\u2039", () -> stepDetail(-1));
+            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(dp(44), dp(68));
+            pl.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            pl.setMarginStart(dp(18));
+            detailOverlay.addView(prevArrow, pl);
+
+            TextView nextArrow = makeNavChevron("\u203A", () -> stepDetail(1));
+            FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(dp(44), dp(68));
+            nl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            nl.setMarginEnd(dp(18));
+            detailOverlay.addView(nextArrow, nl);
+        }
+
+        // Left: Poster
+        ImageView poster = new ImageView(this);
+        poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable pBg = new GradientDrawable();
+        pBg.setCornerRadius(dp(14));
+        pBg.setColor(0xFF1B2436);
+        poster.setBackground(pBg);
+        poster.setClipToOutline(true);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(230), dp(350));
+        plp.gravity = Gravity.CENTER_VERTICAL;
+        plp.setMarginEnd(dp(26));
+        card.addView(poster, plp);
+        catalog.bindImage(poster, item.posterUrl(), 342, 513, main);
+
+        // Right: Details + Synopsis + Providers + Buttons
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        String badgeStr = ("tv".equals(item.mediaType) ? "SERIES" : "FILM")
+                + (item.ratingText().isEmpty() ? "" : "  ·  " + item.ratingText() + " TMDB");
+        TextView badge = label(badgeStr, 12f, 600, 0xFFFBBF24);
+        right.addView(badge);
+
+        TextView titleTv = label(item.title, 24f, 700, Color.WHITE);
+        titleTv.setMaxLines(2);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(4);
+        right.addView(titleTv, tlp);
+
+        TextView metaTv = label(item.year.isEmpty() ? "Memuat detail..." : item.year + "  ·  Memuat detail...",
+                12.5f, 400, 0xB8FFFFFF);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = dp(4);
+        right.addView(metaTv, mlp);
+
+        // Watch providers row
+        TextView provTv = label("", 12f, 600, 0xFF4ADE80);
+        LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prlp.topMargin = dp(10);
+        right.addView(provTv, prlp);
+
+        // Scrollable Synopsis
+        ScrollView synScroll = new ScrollView(this);
+        LinearLayout.LayoutParams sylp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        sylp.topMargin = dp(10);
+        sylp.bottomMargin = dp(14);
+        synScroll.setLayoutParams(sylp);
+        TextView synTv = label(item.overview.isEmpty() ? "Memuat sinopsis Bahasa Indonesia..." : item.overview,
+                13.5f, 400, 0xE6FFFFFF);
+        synTv.setLineSpacing(dp(3), 1f);
+        synScroll.addView(synTv);
+        right.addView(synScroll);
+
+        // Action Buttons Row
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+
+        final String[] trailerKeyHolder = {""};
+        final List<String> providersHolder = new ArrayList<>();
+        final List<String> rentBuyHolder = new ArrayList<>();
+
+        TextView btnTrailer = makeActionPill("\u25B6  Tonton Trailer", 0xCCEF4444, () ->
+                openTrailer(trailerKeyHolder[0], item.title));
+        LinearLayout.LayoutParams b1lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        b1lp.setMarginEnd(dp(10));
+        btnTrailer.setLayoutParams(b1lp);
+        actions.addView(btnTrailer);
+
+        TextView btnWatch = makeActionPill("Tonton di Aplikasi", 0xCC2563EB, () ->
+                openStreamingPicker(item.title, providersHolder, rentBuyHolder));
+        LinearLayout.LayoutParams b2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        b2lp.setMarginEnd(dp(10));
+        btnWatch.setLayoutParams(b2lp);
+        actions.addView(btnWatch);
+
+        TextView btnClose = makeActionPill("Tutup", 0x33FFFFFF, this::closeDetail);
+        btnClose.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        actions.addView(btnClose);
+
+        if (canSwitch) {
+            btnTrailer.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    stepDetail(-1);
+                    return true;
+                }
+                return false;
+            });
+            btnClose.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    stepDetail(1);
+                    return true;
+                }
+                return false;
+            });
+        }
+
+        right.addView(actions);
+
+        if (canSwitch) {
+            String guideText = "\u25C0  Film Sebelumnya   \u00B7   " + (detailIndex + 1) + " / " + detailList.size()
+                    + "   \u00B7   Film Berikutnya  \u25B6   (atau CH\u00B1)";
+            TextView guideTv = label(guideText, 10.5f, 500, 0x99FFFFFF);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            glp.topMargin = dp(10);
+            right.addView(guideTv, glp);
+        }
+
+        card.addView(right);
+        btnTrailer.requestFocus();
+
+        // Load full details asynchronously
+        net.execute(() -> {
+            try {
+                TmdbCatalog.Detail d = catalog.fetchDetailSync(item);
+                main.post(() -> {
+                    if (isFinishing() || seq != detailReqSeq || detailOverlay.getVisibility() != View.VISIBLE) return;
+                    if (!d.base.backdropUrl().isEmpty()) {
+                        catalog.bindImage(bg, d.base.backdropUrl(), 960, 540, main);
+                    }
+                    titleTv.setText(d.base.title);
+                    String meta = d.metaLine;
+                    if (!d.originalTitle.isEmpty()) meta = d.originalTitle + "  ·  " + meta;
+                    metaTv.setText(meta);
+                    synTv.setText(d.synopsis);
+                    trailerKeyHolder[0] = d.trailerYoutubeKey;
+                    providersHolder.clear();
+                    providersHolder.addAll(d.idProviders);
+                    rentBuyHolder.clear();
+                    rentBuyHolder.addAll(d.rentBuyProviders);
+                    if (!d.idProviders.isEmpty() || !d.rentBuyProviders.isEmpty()) {
+                        StringBuilder ps = new StringBuilder();
+                        if (!d.idProviders.isEmpty()) {
+                            ps.append("Streaming di Indonesia:  ").append(TextUtils.join("  ·  ", d.idProviders));
+                        }
+                        if (!d.rentBuyProviders.isEmpty()) {
+                            if (ps.length() > 0) ps.append("   |   ");
+                            ps.append("Sewa/Beli:  ").append(TextUtils.join("  ·  ", d.rentBuyProviders));
+                        }
+                        provTv.setText(ps.toString());
+                        provTv.setTextColor(0xFF4ADE80);
+                    } else {
+                        provTv.setText("Belum terdaftar di streaming ID · Cek Bioskop / Netflix / Prime / Disney+ / Max / Vidio");
+                        provTv.setTextColor(0xA8FFFFFF);
+                    }
+                    btnTrailer.setText(d.trailerYoutubeKey.isEmpty() ? "\u25B6  Cari Trailer YT" : "\u25B6  Tonton Trailer");
+                });
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void closeDetail() {
+        detailReqSeq++;
+        if (detailOverlay != null) {
+            detailOverlay.setVisibility(View.GONE);
+            detailOverlay.removeAllViews();
+        }
+        if (outer != null) {
+            outer.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        }
+        if (lastGridFocus != null && lastGridFocus.isAttachedToWindow() && lastGridFocus.isFocusable()) {
+            lastGridFocus.requestFocus();
+        } else if (grid != null && adapter != null && adapter.getItemCount() > 0) {
+            grid.requestFocus();
+        } else if (!tabViews.isEmpty() && activeTab >= 0 && activeTab < tabViews.size()) {
+            tabViews.get(activeTab).requestFocus();
+        }
+    }
+
+    private void openTrailer(String ytKey, String title) {
+        try {
+            Uri uri = (ytKey != null && !ytKey.isEmpty())
+                    ? Uri.parse("https://www.youtube.com/watch?v=" + ytKey)
+                    : Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(title + " official trailer"));
+            Intent i = new Intent(Intent.ACTION_VIEW, uri);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Gagal membuka YouTube", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private String findInstalledPkg(PackageManager pm, String[] appRow) {
+        for (int i = 1; i < appRow.length; i++) {
+            Intent launch = pm.getLeanbackLaunchIntentForPackage(appRow[i]);
+            if (launch == null) launch = pm.getLaunchIntentForPackage(appRow[i]);
+            if (launch != null) return appRow[i];
+        }
+        return "";
+    }
+
+    private static boolean providerMatchesApp(String providerName, String appName) {
+        String p = providerName.toLowerCase(Locale.ROOT);
+        String a = appName.toLowerCase(Locale.ROOT);
+        if (p.equals(a)) return true;
+        if (a.contains("disney") && (p.contains("disney") || p.contains("hotstar"))) return true;
+        if (a.contains("prime") && (p.contains("prime") || p.contains("amazon"))) return true;
+        if (a.contains("hbo") && (p.contains("hbo") || p.equals("max"))) return true;
+        if (a.contains("apple") && p.contains("apple")) return true;
+        if (a.contains("catchplay") && p.contains("catchplay")) return true;
+        if (a.contains("bstation") && (p.contains("bstation") || p.contains("bilibili"))) return true;
+        return p.contains(a) || a.contains(p);
+    }
+
+    private void openStreamingPicker(String title, List<String> idProviders, List<String> rentBuyProviders) {
+        PackageManager pm = getPackageManager();
+        List<String> labels = new ArrayList<>();
+        List<String> actionPkgs = new ArrayList<>();
+        List<Boolean> isStore = new ArrayList<>();
+        java.util.Set<String> addedApps = new java.util.HashSet<>();
+
+        // 1. Confirmed streaming/rent platforms in Indonesia first (installed -> Open, not installed -> Play Store)
+        for (String[] app : STREAMING_APPS) {
+            String appName = app[0];
+            boolean inStream = false, inRent = false;
+            for (String p : idProviders) {
+                if (providerMatchesApp(p, appName)) { inStream = true; break; }
+            }
+            if (!inStream) {
+                for (String p : rentBuyProviders) {
+                    if (providerMatchesApp(p, appName)) { inRent = true; break; }
+                }
+            }
+            if (!inStream && !inRent) continue;
+            String installed = findInstalledPkg(pm, app);
+            addedApps.add(appName);
+            String tag = inStream ? "Tersedia di ID" : "Sewa/Beli ID";
+            if (!installed.isEmpty()) {
+                labels.add("\u2713  " + appName + "  ·  " + tag + " (Buka)");
+                actionPkgs.add(installed);
+                isStore.add(false);
+            } else {
+                labels.add("\u2713  " + appName + "  ·  " + tag + " (Pasang di Play Store)");
+                actionPkgs.add(app[1]);
+                isStore.add(true);
+            }
+        }
+
+        // 2. All other installed streaming/video apps on this TV
+        for (String[] app : STREAMING_APPS) {
+            String appName = app[0];
+            if (addedApps.contains(appName)) continue;
+            String installed = findInstalledPkg(pm, app);
+            if (!installed.isEmpty()) {
+                addedApps.add(appName);
+                labels.add(appName + "  ·  Terpasang di TV");
+                actionPkgs.add(installed);
+                isStore.add(false);
+            }
+        }
+
+        // 3. Major Indonesia OTT services not installed yet (for quick availability check / install)
+        for (String major : new String[]{"Netflix", "Disney+ Hotstar", "Prime Video", "HBO Max", "Apple TV+", "Vidio", "Viu", "CATCHPLAY+", "WeTV", "iQIYI"}) {
+            if (addedApps.contains(major)) continue;
+            for (String[] app : STREAMING_APPS) {
+                if (app[0].equals(major)) {
+                    labels.add(major + "  ·  Cek / Pasang di Play Store");
+                    actionPkgs.add(app[1]);
+                    isStore.add(true);
+                    addedApps.add(major);
+                    break;
+                }
+            }
+        }
+
+        android.widget.ArrayAdapter<String> listAdapter = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_list_item_1, labels) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                applyGoogleSansFlex(tv, 500);
+                tv.setTextColor(Color.WHITE);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                return tv;
+            }
+        };
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Tonton \"" + title + "\" (Region Indonesia)")
+                .setAdapter(listAdapter, (d, which) -> {
+                    String pkg = actionPkgs.get(which);
+                    boolean openStore = isStore.get(which);
+                    try {
+                        if (openStore) {
+                            Intent st = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg));
+                            st.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(st);
+                            return;
+                        }
+                        if ("com.google.android.youtube.tv".equals(pkg)) {
+                            openTrailer("", title);
+                            return;
+                        }
+                        Intent launch = pm.getLeanbackLaunchIntentForPackage(pkg);
+                        if (launch == null) launch = pm.getLaunchIntentForPackage(pkg);
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(launch);
+                        }
+                    } catch (Throwable t) {
+                        Toast.makeText(this, "Gagal membuka aplikasi", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Tutup", null)
+                .show();
+        TextView titleView = dialog.findViewById(android.R.id.title);
+        if (titleView != null) applyGoogleSansFlex(titleView, 600);
+    }
+
+    private final class PosterAdapter extends RecyclerView.Adapter<PosterAdapter.VH> {
+        private List<TmdbCatalog.Item> items = new ArrayList<>();
+
+        void setItems(List<TmdbCatalog.Item> next) {
+            items = next != null ? new ArrayList<>(next) : new ArrayList<>();
+            notifyDataSetChanged();
+        }
+
+        int appendItems(List<TmdbCatalog.Item> more) {
+            int before = items.size();
+            appendUnique(items, more);
+            int added = items.size() - before;
+            if (added > 0) notifyItemRangeInserted(before, added);
+            return added;
+        }
+
+        @Override
+        public VH onCreateViewHolder(ViewGroup parent, int viewType) {
+            LinearLayout card = new LinearLayout(parent.getContext());
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setFocusable(true);
+            card.setClickable(true);
+            card.setPadding(dp(6), dp(6), dp(6), dp(8));
+            RecyclerView.LayoutParams rlp = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.setMargins(dp(5), dp(5), dp(5), dp(8));
+            card.setLayoutParams(rlp);
+
+            FrameLayout posterBox = new FrameLayout(parent.getContext());
+            GradientDrawable pBg = new GradientDrawable();
+            pBg.setCornerRadius(dp(12));
+            pBg.setColor(0xFF182233);
+            posterBox.setBackground(pBg);
+            posterBox.setClipToOutline(true);
+            posterBox.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+
+            ImageView poster = new ImageView(parent.getContext());
+            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            posterBox.addView(poster, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            TextView badge = label("", 10f, 700, Color.WHITE);
+            badge.setPadding(dp(7), dp(3), dp(7), dp(3));
+            GradientDrawable bBg = new GradientDrawable();
+            bBg.setCornerRadius(dp(7));
+            bBg.setColor(0xC00B1120);
+            badge.setBackground(bBg);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.gravity = Gravity.TOP | Gravity.END;
+            blp.setMargins(dp(6), dp(6), dp(6), dp(6));
+            posterBox.addView(badge, blp);
+
+            card.addView(posterBox);
+
+            TextView title = label("", 12.5f, 600, Color.WHITE);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = dp(6);
+            card.addView(title, tlp);
+
+            TextView sub = label("", 11f, 400, 0x99FFFFFF);
+            sub.setSingleLine(true);
+            card.addView(sub);
+
+            styleCard(card, false);
+            card.setOnFocusChangeListener((v, hasFocus) -> {
+                styleCard(card, hasFocus);
+                float sc = hasFocus ? 1.05f : 1.0f;
+                v.animate().scaleX(sc).scaleY(sc).setDuration(110).start();
+                if (hasFocus) v.bringToFront();
+            });
+            return new VH(card, poster, badge, title, sub);
+        }
+
+        @Override
+        public void onBindViewHolder(VH h, int pos) {
+            if (pos >= items.size() - 10) {
+                grid.post(MovieHubActivity.this::loadMoreIfNeeded);
+            }
+            TmdbCatalog.Item it = items.get(pos);
+            h.itemView.animate().cancel();
+            boolean focused = h.itemView.hasFocus();
+            h.itemView.setScaleX(focused ? 1.05f : 1.0f);
+            h.itemView.setScaleY(focused ? 1.05f : 1.0f);
+            styleCard(h.itemView, focused);
+            h.title.setText(it.title);
+            if (hasNonLatin(it.title)) {
+                h.title.setTypeface(Typeface.DEFAULT_BOLD);
+            } else {
+                applyGoogleSansFlex(h.title, 600);
+            }
+            String typeLabel = "tv".equals(it.mediaType) ? "Series" : "Film";
+            h.sub.setText(it.year.isEmpty() ? typeLabel : it.year + "  ·  " + typeLabel);
+            String rt = it.ratingText();
+            if (!rt.isEmpty()) {
+                h.badge.setText(rt);
+                h.badge.setTextColor(0xFFFBBF24);
+                h.badge.setVisibility(View.VISIBLE);
+            } else {
+                h.badge.setVisibility(View.GONE);
+            }
+            catalog.bindImage(h.poster, it.posterUrl(), 260, 390, main);
+            h.itemView.setOnClickListener(v -> openDetail(it));
+            h.itemView.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN
+                        && keyCode == KeyEvent.KEYCODE_DPAD_UP
+                        && h.getAdapterPosition() >= 0 && h.getAdapterPosition() < 5) {
+                    if (activeTab >= 0 && activeTab < tabViews.size()) {
+                        tabViews.get(activeTab).requestFocus();
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        final class VH extends RecyclerView.ViewHolder {
+            final ImageView poster;
+            final TextView badge, title, sub;
+            VH(View v, ImageView poster, TextView badge, TextView title, TextView sub) {
+                super(v);
+                this.poster = poster;
+                this.badge = badge;
+                this.title = title;
+                this.sub = sub;
+            }
+        }
+    }
+
+    private void styleCard(View card, boolean focused) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(focused ? 0x33FFFFFF : 0x12FFFFFF);
+        bg.setStroke(dp(focused ? 2 : 1), focused ? Color.WHITE : 0x20FFFFFF);
+        card.setBackground(bg);
+    }
+
+    private void styleTab(TextView tv, boolean active, boolean focused) {
+        int brand = (tv.getTag() instanceof Integer) ? (Integer) tv.getTag() : 0;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        if (focused) {
+            bg.setColor(Color.WHITE);
+            if (brand != 0) bg.setStroke(dp(2), brand);
+            tv.setTextColor(0xFF0A0F1A);
+        } else if (active) {
+            int base = brand != 0 ? brand : 0xFF38BDF8;
+            bg.setColor((base & 0x00FFFFFF) | 0x44000000);
+            bg.setStroke(dp(1), (base & 0x00FFFFFF) | 0xAA000000);
+            tv.setTextColor(Color.WHITE);
+        } else if (brand != 0) {
+            bg.setColor((brand & 0x00FFFFFF) | 0x22000000);
+            bg.setStroke(dp(1), (brand & 0x00FFFFFF) | 0x66000000);
+            tv.setTextColor(0xE6FFFFFF);
+        } else {
+            bg.setColor(0x18FFFFFF);
+            bg.setStroke(dp(1), 0x26FFFFFF);
+            tv.setTextColor(0xCCFFFFFF);
+        }
+        tv.setBackground(bg);
+    }
+
+    private TextView makeActionPill(String text, int bgColor, Runnable onClick) {
+        TextView tv = label(text, 12.5f, 600, Color.WHITE);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(16), 0, dp(16), 0);
+        tv.setFocusable(true);
+        tv.setClickable(true);
+        Runnable apply = () -> {};
+        stylePill(tv, bgColor, false);
+        tv.setOnFocusChangeListener((v, hasFocus) -> stylePill(tv, bgColor, hasFocus));
+        tv.setOnClickListener(v -> onClick.run());
+        return tv;
+    }
+
+    private void stylePill(TextView tv, int baseColor, boolean focused) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        if (focused) {
+            bg.setColor(Color.WHITE);
+            tv.setTextColor(0xFF0A0F1A);
+        } else {
+            bg.setColor(baseColor);
+            bg.setStroke(dp(1), 0x40FFFFFF);
+            tv.setTextColor(Color.WHITE);
+        }
+        tv.setBackground(bg);
+    }
+
+    private TextView makeNavChevron(String glyph, Runnable onClick) {
+        TextView tv = label(glyph, 30f, 300, 0xD9FFFFFF);
+        tv.setGravity(Gravity.CENTER);
+        tv.setIncludeFontPadding(false);
+        tv.setFocusable(false);
+        tv.setClickable(true);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(22));
+        bg.setColor(0x30FFFFFF);
+        bg.setStroke(dp(1), 0x45FFFFFF);
+        tv.setBackground(bg);
+        tv.setOnClickListener(v -> onClick.run());
+        return tv;
+    }
+
+    private static boolean hasNonLatin(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c > 0x024F && !(c >= 0x2000 && c <= 0x26FF)) return true;
+        }
+        return false;
+    }
+
+    private void applyGoogleSansFlex(TextView tv, int weight) {
+        try {
+            Typeface base = getResources().getFont(R.font.google_sans_flex);
+            tv.setTypeface(Build.VERSION.SDK_INT >= 28 ? Typeface.create(base, weight, false) : base);
+        } catch (Throwable ignored) {
+            tv.setTypeface(Typeface.SANS_SERIF, weight >= 600 ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
+
+    private TextView label(String text, float sp, int weight, int color) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        tv.setTextColor(color);
+        applyGoogleSansFlex(tv, weight);
+        return tv;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

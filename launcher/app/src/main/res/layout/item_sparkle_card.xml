@@ -4,15 +4,15 @@
     android:layout_height="wrap_content"
     android:paddingStart="5dp"
     android:paddingEnd="5dp"
-    android:paddingTop="6dp"
-    android:paddingBottom="6dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp"
     android:clipChildren="false"
     android:clipToPadding="false">
 
     <FrameLayout
         android:id="@+id/programCard"
         android:layout_width="174dp"
-        android:layout_height="82dp"
+        android:layout_height="80dp"
         android:background="@drawable/channel_card_bg"
         android:foreground="@drawable/channel_card_fg"
         android:focusable="true"

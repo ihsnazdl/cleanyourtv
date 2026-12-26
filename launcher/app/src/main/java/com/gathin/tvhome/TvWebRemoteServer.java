@@ -206,6 +206,25 @@ final class TvWebRemoteServer {
                 parseParams(body, params);
             }
 
+            if (("GET".equals(method) || "HEAD".equals(method))
+                    && ("/epg.xml".equals(path) || "/epg.xml.gz".equals(path))) {
+                s.setSoTimeout(30_000);
+                boolean gz = "/epg.xml.gz".equals(path);
+                byte[] data = LiveEpg.exportCombinedXmltv(gz);
+                String ctype = gz ? "application/gzip" : "application/xml; charset=utf-8";
+                if ("HEAD".equals(method)) {
+                    String hdr = "HTTP/1.1 200 OK\r\n"
+                            + "Content-Type: " + ctype + "\r\n"
+                            + "Content-Length: " + data.length + "\r\n"
+                            + "Cache-Control: no-cache\r\n"
+                            + "Connection: close\r\n\r\n";
+                    out.write(hdr.getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                } else {
+                    sendBinary(out, 200, ctype, data, "no-cache");
+                }
+                return;
+            }
             if ("GET".equals(method) && ("/".equals(path) || "/index.html".equals(path))) {
                 sendResponse(out, 200, "text/html; charset=utf-8", WEB_UI_HTML);
             } else if ("/api/status".equals(path)) {
@@ -234,6 +253,23 @@ final class TvWebRemoteServer {
                 LiveScoreService.showCustomBanner(appCtx, "Wallpaper TV", "Wallpaper dikembalikan ke tampilan default", 6);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         "{\"ok\":true,\"msg\":\"Wallpaper TV dikembalikan ke default\"}");
+            } else if ("/api/tmdb_key".equals(path)) {
+                String k = params.get("key");
+                if (k != null && !k.trim().isEmpty()) {
+                    TmdbCatalog.setApiKey(appCtx, k.trim());
+                    MAIN.post(() -> {
+                        Activity a = activeRef.get();
+                        if (a instanceof MainActivity) {
+                            ((MainActivity) a).refreshMovieHighlights();
+                        }
+                    });
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            "{\"ok\":true,\"msg\":\"API Key TMDB disimpan secara privat di TV\"}");
+                } else {
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            new JSONObject().put("ok", TmdbCatalog.hasApiKey(appCtx))
+                                    .put("configured", TmdbCatalog.hasApiKey(appCtx)).toString());
+                }
             } else if ("/api/bmkg_latest".equals(path)) {
                 BmkgQuakeMonitor.showLatestNow(appCtx);
                 sendResponse(out, 200, "application/json; charset=utf-8",
@@ -287,6 +323,29 @@ final class TvWebRemoteServer {
                 String res = handleRemoteKey(codeStr);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         new JSONObject().put("ok", true).put("msg", res).toString());
+            } else if ("/api/mouse/move".equals(path)) {
+                float dx = parseFloatSafe(params.get("dx"), 0f);
+                float dy = parseFloatSafe(params.get("dy"), 0f);
+                boolean ok = HomeKeyService.mouseMove(dx, dy);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok).put("msg", ok ? "OK" : "Aktifkan Accessibility TV").toString());
+            } else if ("/api/mouse/click".equals(path)) {
+                boolean ok = HomeKeyService.mouseClick();
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok).put("msg", ok ? "OK" : "Aktifkan Accessibility TV").toString());
+            } else if ("/api/mouse/longclick".equals(path)) {
+                boolean ok = HomeKeyService.mouseLongClick();
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok).put("msg", ok ? "Klik tahan dikirim" : "Aktifkan Accessibility TV").toString());
+            } else if ("/api/mouse/scroll".equals(path)) {
+                boolean ok = HomeKeyService.mouseScroll(params.get("dir"));
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok).put("msg", ok ? "OK" : "Aktifkan Accessibility TV").toString());
+            } else if ("/api/mouse/toggle".equals(path)) {
+                boolean show = !"0".equals(params.get("show"));
+                boolean ok = HomeKeyService.mouseSetVisible(show);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok).put("msg", show ? "Kursor mouse ditampilkan" : "Kursor mouse disembunyikan").toString());
             } else if ("/api/launch".equals(path)) {
                 String pkg = params.get("pkg");
                 boolean ok = "_lyrics".equals(pkg) && params.containsKey("title")
@@ -299,6 +358,9 @@ final class TvWebRemoteServer {
                 boolean ok = openYouTube(q);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         "{\"ok\":" + ok + ",\"msg\":\"" + (ok ? "Dikirim ke YouTube TV" : "Query kosong") + "\"}");
+            } else if ("/api/open_url".equals(path)) {
+                String rawUrl = params.get("url");
+                sendResponse(out, 200, "application/json; charset=utf-8", openUrlInBrowser(rawUrl));
             } else if ("/api/reminder".equals(path)) {
                 String text = params.get("text");
                 ShowReminders.Item it = ShowReminders.addFromText(appCtx, text);
@@ -791,8 +853,14 @@ final class TvWebRemoteServer {
                 i = new Intent(appCtx, TvGuideActivity.class);
             } else if ("_sports".equals(target)) {
                 i = new Intent(appCtx, SportsHubActivity.class);
+            } else if ("_movies".equals(target)) {
+                i = new Intent(appCtx, MovieHubActivity.class);
             } else if ("_weather".equals(target)) {
                 i = new Intent(appCtx, WeatherForecastActivity.class);
+            } else if ("_prayer".equals(target)) {
+                i = new Intent(appCtx, PrayerHubActivity.class);
+            } else if ("_monitor".equals(target)) {
+                i = new Intent(appCtx, SystemMonitorActivity.class);
             } else if ("_launcher_settings".equals(target)) {
                 i = new Intent(appCtx, LauncherSettingsActivity.class);
             } else if ("_wifi".equals(target)) {
@@ -823,6 +891,105 @@ final class TvWebRemoteServer {
         }
     }
 
+    private String openUrlInBrowser(String raw) {
+        try {
+            if (raw == null || raw.trim().isEmpty()) {
+                return "{\"ok\":false,\"msg\":\"Link website kosong\"}";
+            }
+            String s = raw.trim();
+            // Extract first http(s) URL if user pasted a full shared message snippet
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://[^\\s\"'<>]+",
+                    java.util.regex.Pattern.CASE_INSENSITIVE).matcher(s);
+            String url;
+            if (m.find()) {
+                url = m.group();
+            } else {
+                // Bare domain like "kompas.com" or "www.google.com/search?q=tv"
+                String firstToken = s.split("\\s+")[0];
+                if (!firstToken.contains(".")) {
+                    url = "https://www.google.com/search?q=" + Uri.encode(s);
+                } else {
+                    url = "https://" + firstToken;
+                }
+            }
+            Uri uri = Uri.parse(url);
+            String host = uri.getHost();
+            if (host == null || host.isEmpty()) host = url;
+
+            PackageManager pm = appCtx.getPackageManager();
+            Intent base = new Intent(Intent.ACTION_VIEW, uri);
+            base.addCategory(Intent.CATEGORY_BROWSABLE);
+            List<ResolveInfo> candidates = pm.queryIntentActivities(base, PackageManager.MATCH_DEFAULT_ONLY);
+            if (candidates == null || candidates.isEmpty()) {
+                candidates = pm.queryIntentActivities(new Intent(Intent.ACTION_VIEW, uri), 0);
+            }
+
+            // Prefer real installed TV browsers and skip Android TV's dead framework stub!
+            String[] preferred = {
+                    "com.tcl.browser",            // BrowseHere (fast Android TV browser)
+                    "com.phlox.tvwebbrowser",     // TV Bro
+                    "com.internet.tvbrowser",     // Internet TV Browser / Zeus
+                    "com.android.chrome",
+                    "org.mozilla.firefox",
+                    "com.brave.browser",
+                    "com.opera.browser",
+                    "com.cloudmosa.puffinTV",
+                    "com.microsoft.emmx"
+            };
+            ResolveInfo chosen = null;
+            if (candidates != null) {
+                for (String prefPkg : preferred) {
+                    for (ResolveInfo ri : candidates) {
+                        if (ri != null && ri.activityInfo != null && prefPkg.equals(ri.activityInfo.packageName)) {
+                            chosen = ri;
+                            break;
+                        }
+                    }
+                    if (chosen != null) break;
+                }
+                if (chosen == null) {
+                    for (ResolveInfo ri : candidates) {
+                        if (ri == null || ri.activityInfo == null) continue;
+                        String pkg = ri.activityInfo.packageName;
+                        if (pkg == null || pkg.contains("frameworkpackagestubs") || pkg.equals(appCtx.getPackageName())) continue;
+                        chosen = ri;
+                        break;
+                    }
+                }
+            }
+
+            Intent launch = new Intent(Intent.ACTION_VIEW, uri);
+            launch.addCategory(Intent.CATEGORY_BROWSABLE);
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            String browserName = "Browser TV";
+            if (chosen != null && chosen.activityInfo != null) {
+                launch.setClassName(chosen.activityInfo.packageName, chosen.activityInfo.name);
+                CharSequence lbl = chosen.loadLabel(pm);
+                if (lbl != null && lbl.length() > 0) browserName = lbl.toString().trim();
+            } else {
+                // Fallback direct check for known installed TV browser packages
+                for (String prefPkg : preferred) {
+                    Intent pi = pm.getLeanbackLaunchIntentForPackage(prefPkg);
+                    if (pi == null) pi = pm.getLaunchIntentForPackage(prefPkg);
+                    if (pi != null) {
+                        launch.setPackage(prefPkg);
+                        break;
+                    }
+                }
+            }
+
+            appCtx.startActivity(launch);
+            LiveScoreService.showCustomBanner(appCtx, "Membuka di " + browserName, host, 6);
+            return new JSONObject()
+                    .put("ok", true)
+                    .put("browser", browserName)
+                    .put("msg", "Dibuka di " + browserName + ": " + host)
+                    .toString();
+        } catch (Throwable e) {
+            return "{\"ok\":false,\"msg\":\"Browser TV tidak ditemukan atau link tidak valid\"}";
+        }
+    }
+
     private boolean openYouTube(String q) {
         if (q == null || q.trim().isEmpty()) return false;
         String s = q.trim();
@@ -850,6 +1017,11 @@ final class TvWebRemoteServer {
         } else if ("mute".equals(dir)) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
         }
+    }
+
+    private static float parseFloatSafe(String s, float def) {
+        if (s == null || s.isEmpty()) return def;
+        try { return Float.parseFloat(s); } catch (Throwable ignored) { return def; }
     }
 
     private static void parseParams(String qs, Map<String, String> out) {
@@ -922,8 +1094,14 @@ final class TvWebRemoteServer {
             + ".wrap{max-width:360px;margin:0 auto}"
             + ".top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}"
             + ".tabs{display:flex;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:3px;gap:3px}"
-            + ".tab{border:none;background:transparent;color:rgba(255,255,255,.7);padding:6px 14px;border-radius:99px;font-size:12px;font-weight:600;cursor:pointer}"
+            + ".tab{border:none;background:transparent;color:rgba(255,255,255,.7);padding:6px 11px;border-radius:99px;font-size:11.5px;font-weight:600;cursor:pointer}"
             + ".tab.on{background:#fff;color:#0a0d14}"
+            + ".pad{position:relative;height:268px;border-radius:22px;background:radial-gradient(circle at 50% 35%,rgba(56,189,248,.13),rgba(10,14,24,.9) 75%);border:1.5px solid rgba(125,211,252,.28);touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin-bottom:10px;overflow:hidden;box-shadow:inset 0 0 36px rgba(56,189,248,.07)}"
+            + ".pad:active{border-color:rgba(125,211,252,.72)}"
+            + ".pad-hint{font-size:13px;font-weight:700;color:rgba(255,255,255,.78);pointer-events:none}"
+            + ".pad-sub{font-size:11px;color:rgba(255,255,255,.46);pointer-events:none}"
+            + ".spd{display:flex;align-items:center;gap:8px;font-size:11px;color:rgba(255,255,255,.68);margin-top:8px}"
+            + ".spd input{flex:1;accent-color:#38bdf8}"
             + ".ram{font-size:11px;background:rgba(74,222,128,.16);color:#4ade80;border:1px solid rgba(74,222,128,.35);padding:4px 9px;border-radius:99px;font-weight:600}"
             + ".remote{background:linear-gradient(180deg,#171c26,#0d1017 55%,#090b10);border:1px solid rgba(255,255,255,.16);border-radius:34px;padding:16px 18px 18px;box-shadow:0 22px 50px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.18)}"
             + ".pwr-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}"
@@ -992,7 +1170,8 @@ final class TvWebRemoteServer {
             + "</style></head><body><div class='wrap'>"
             + "<div class='top'><div class='tabs'>"
             + "<button class='tab on' id='t1' onclick='sw(1)'>🎮 Remote</button>"
-            + "<button class='tab' id='t2' onclick='sw(2)'>🧰 Tools & File</button>"
+            + "<button class='tab' id='t3' onclick='sw(3)'>🖱 Mouse</button>"
+            + "<button class='tab' id='t2' onclick='sw(2)'>🧰 Tools</button>"
             + "</div><span class='ram' id='ram'>RAM ...</span></div>"
             /* TAB 1: PHYSICAL REMOTE */
             + "<div class='pane on' id='p1'><div class='remote'>"
@@ -1061,7 +1240,10 @@ final class TvWebRemoteServer {
             + "<button class='tbtn' onclick=\"go('_lyrics')\">🎵 Lirik TV</button>"
             + "<button class='tbtn' onclick=\"go('_tvguide')\">📺 Jadwal TV</button>"
             + "<button class='tbtn' onclick=\"go('_sports')\">🏆 Klasemen</button>"
+            + "<button class='tbtn' onclick=\"go('_movies')\">🎬 Katalog Film</button>"
             + "<button class='tbtn' onclick=\"go('_weather')\">🌤 Cuaca 5H</button>"
+            + "<button class='tbtn' onclick=\"go('_prayer')\">🕌 Sholat RI</button>"
+            + "<button class='tbtn' onclick=\"go('_monitor')\">📊 Monitor TV</button>"
             + "<button class='tbtn' onclick=\"post('/api/bmkg_latest')\">🌋 Cek BMKG</button>"
             + "<button class='tbtn' id='bmkgBtn' onclick=\"post('/api/bmkg_toggle')\">🌋 BMKG: ON</button>"
             + "<button class='tbtn' onclick=\"k('SPEED_TEST')\">🚀 SpeedTest</button>"
@@ -1092,6 +1274,11 @@ final class TvWebRemoteServer {
             + "<div class='card'><div class='card-hd'><h2>Semua Aplikasi STB</h2><span class='badge' id='appCnt'>Memuat...</span></div>"
             + "<input id='appQ' placeholder='Cari aplikasi di STB...' oninput='renderApps()' style='width:100%'>"
             + "<div class='app-grid' id='apps'></div></div>"
+            + "<div class='card'><div class='card-hd'><h2>🌐 Buka Link Website di Browser TV</h2><span class='badge'>TEMPEL = BUKA</span></div>"
+            + "<div class='row'>"
+            + "<input id='webUrl' placeholder='Tempel link website (otomatis buka di TV)...' onpaste='setTimeout(openWebUrl,90)' onkeydown=\"if(event.key==='Enter')openWebUrl()\">"
+            + "<button class='tbtn' style='padding:0 11px' onclick='pasteUrl()' title='Tempel dari Clipboard'>📋</button>"
+            + "<button class='pri' onclick='openWebUrl()'>Buka</button></div></div>"
             + "<div class='card'><h2>Kirim Link / Cari di YouTube TV</h2><div class='row'>"
             + "<input id='yt' placeholder='Tempel link YouTube atau ketik judul...'>"
             + "<button class='pri' onclick='sendYt()'>Putar</button></div></div>"
@@ -1101,10 +1288,44 @@ final class TvWebRemoteServer {
             + "<div class='card'><h2>Kirim Pesan Kaca ke Layar TV</h2><div class='row'>"
             + "<input id='nt' placeholder='Contoh: Makan malam sudah siap!'>"
             + "<button class='pri' onclick='sendMsg()'>Kirim</button></div></div>"
-            + "</div></div><div id='toast'></div><script>"
+            + "</div>"
+            /* TAB 3: VIRTUAL MOUSE & TOUCHPAD */
+            + "<div class='pane' id='p3'>"
+            + "<div class='card'><div class='card-hd'><h2>🖱 Touchpad & Mouse TV</h2><span class='badge'>GLOBAL SEMUA APP</span></div>"
+            + "<div class='pad' id='mpad'><div class='pad-hint'>Geser jari untuk gerakkan kursor</div><div class='pad-sub'>Ketuk sekali = Klik Kiri</div></div>"
+            + "<div class='grid2' style='margin-bottom:8px'>"
+            + "<button class='tbtn accent' onclick=\"mClick()\">👆 Klik Kiri</button>"
+            + "<button class='tbtn' onclick=\"mLong()\">✋ Klik Tahan</button>"
+            + "</div>"
+            + "<div class='grid3' style='margin-bottom:8px'>"
+            + "<button class='tbtn' onclick=\"mScr('up')\">⬆ Scroll Atas</button>"
+            + "<button class='tbtn' onclick=\"mScr('down')\">⬇ Scroll Bawah</button>"
+            + "<button class='tbtn' onclick=\"mToggle()\">👁 Kursor</button>"
+            + "</div>"
+            + "<div class='grid3'>"
+            + "<button class='tbtn' onclick=\"mScr('left')\">⬅ Geser Kiri</button>"
+            + "<button class='tbtn' onclick=\"mScr('right')\">➡ Geser Kanan</button>"
+            + "<button class='tbtn' onclick=\"k('BACK')\">← Kembali</button>"
+            + "</div>"
+            + "<div class='spd'><span>Kecepatan</span><input id='mSpd' type='range' min='1' max='4' step='0.2' value='2.2'><span id='mSpdV'>2.2x</span></div>"
+            + "</div></div>"
+            + "</div><div id='toast'></div><script>"
             + "var _apps=[];"
             + "function esc(s){return (s||'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]))}"
-            + "function sw(n){[1,2].forEach(i=>{document.getElementById('p'+i).classList.toggle('on',i===n);document.getElementById('t'+i).classList.toggle('on',i===n);});if(n===2){if(!_apps.length)loadApps();loadFiles();}}"
+            + "function sw(n){[1,2,3].forEach(i=>{document.getElementById('p'+i).classList.toggle('on',i===n);document.getElementById('t'+i).classList.toggle('on',i===n);});if(n===2){if(!_apps.length)loadApps();loadFiles();}if(n===3){post('/api/mouse/toggle','show=1',true);}}"
+            + "var _mVis=true,_mDx=0,_mDy=0,_mTimer=null,_mLast=null,_mStart=null,_mMoved=0;"
+            + "function mFlush(){_mTimer=null;if(!_mDx&&!_mDy)return;var dx=Math.round(_mDx),dy=Math.round(_mDy);_mDx=0;_mDy=0;fetch('/api/mouse/move',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'dx='+dx+'&dy='+dy}).catch(()=>{});}"
+            + "function mClick(){post('/api/mouse/click','',true)}"
+            + "function mLong(){post('/api/mouse/longclick','')}"
+            + "function mScr(d){post('/api/mouse/scroll','dir='+d,true)}"
+            + "function mToggle(){_mVis=!_mVis;post('/api/mouse/toggle','show='+(_mVis?'1':'0'))}"
+            + "(function(){var p=document.getElementById('mpad'),sp=document.getElementById('mSpd'),sv=document.getElementById('mSpdV');if(!p)return;if(sp&&sv)sp.oninput=()=>sv.textContent=parseFloat(sp.value).toFixed(1)+'x';function gain(){return sp?parseFloat(sp.value):2.2}"
+            + "p.addEventListener('touchstart',e=>{if(!e.touches.length)return;var t=e.touches[0];_mLast={x:t.clientX,y:t.clientY};_mStart={x:t.clientX,y:t.clientY,ts:Date.now()};_mMoved=0;},{passive:false});"
+            + "p.addEventListener('touchmove',e=>{e.preventDefault();if(!e.touches.length||!_mLast)return;var t=e.touches[0],g=gain(),dx=(t.clientX-_mLast.x)*g,dy=(t.clientY-_mLast.y)*g;_mLast={x:t.clientX,y:t.clientY};_mMoved+=Math.abs(dx)+Math.abs(dy);_mDx+=dx;_mDy+=dy;if(!_mTimer)_mTimer=setTimeout(mFlush,32);},{passive:false});"
+            + "p.addEventListener('touchend',e=>{if(_mStart&&_mMoved<12&&(Date.now()-_mStart.ts)<260){mClick();}_mLast=null;_mStart=null;});"
+            + "var md=false;p.addEventListener('mousedown',e=>{md=true;_mLast={x:e.clientX,y:e.clientY};_mStart={ts:Date.now()};_mMoved=0;});"
+            + "window.addEventListener('mousemove',e=>{if(!md||!_mLast)return;var g=gain(),dx=(e.clientX-_mLast.x)*g,dy=(e.clientY-_mLast.y)*g;_mLast={x:e.clientX,y:e.clientY};_mMoved+=Math.abs(dx)+Math.abs(dy);_mDx+=dx;_mDy+=dy;if(!_mTimer)_mTimer=setTimeout(mFlush,32);});"
+            + "window.addEventListener('mouseup',()=>{if(md&&_mStart&&_mMoved<8&&(Date.now()-_mStart.ts)<260)mClick();md=false;_mLast=null;});})();"
             + "function pulse(){if(navigator.vibrate)navigator.vibrate(14);var l=document.getElementById('led');if(l){l.classList.add('lit');setTimeout(()=>l.classList.remove('lit'),160)}}"
             + "function tip(m){if(!m||m==='OK')return;var t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>t.style.display='none',2600)}"
             + "async function post(u,b,quiet){pulse();try{var r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b||''});var j=await r.json();if(!quiet)tip(j.msg);if(u!=='/api/key')load();}catch(e){tip('TV tidak terjangkau')}}"
@@ -1113,6 +1334,8 @@ final class TvWebRemoteServer {
             + "function vol(d){post('/api/volume','dir='+d,true)}"
             + "function med(c){post('/api/media','cmd='+c,true)}"
             + "function sendYt(){var v=document.getElementById('yt').value.trim();if(!v)return;post('/api/youtube','q='+encodeURIComponent(v));document.getElementById('yt').value=''}"
+            + "function openWebUrl(){var el=document.getElementById('webUrl');if(!el)return;var v=el.value.trim();if(!v)return;post('/api/open_url','url='+encodeURIComponent(v));el.value='';}"
+            + "async function pasteUrl(){try{if(navigator.clipboard&&navigator.clipboard.readText){var t=(await navigator.clipboard.readText()||'').trim();if(t){document.getElementById('webUrl').value=t;openWebUrl();return;}}}catch(e){}var el=document.getElementById('webUrl');if(el){el.focus();tip('Tahan kolom lalu pilih Tempel (langsung terbuka di TV)');}}"
             + "function addRem(){var v=document.getElementById('rm').value.trim();if(!v)return;post('/api/reminder','text='+encodeURIComponent(v));document.getElementById('rm').value=''}"
             + "function delRem(id){post('/api/reminder_del','id='+id)}"
             + "function sendMsg(){var v=document.getElementById('nt').value.trim();if(!v)return;post('/api/notify','msg='+encodeURIComponent(v));document.getElementById('nt').value=''}"

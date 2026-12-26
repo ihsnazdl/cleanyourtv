@@ -165,6 +165,7 @@ public class HomeKeyService extends AccessibilityService {
         }
         if (gamepads != null) gamepads.stop();
         if (consumeVolumeKeys) VolumeKeys.stop();
+        if (InputKeyService.running == null) removeMouseCursor();
         super.onDestroy();
     }
 
@@ -526,14 +527,14 @@ public class HomeKeyService extends AccessibilityService {
 
     /** The settings menu offers Restart only while this helper is bound: it opens the system power menu. */
     static boolean canOpenPowerMenu() {
-        return running != null;
+        return activeAccessibilityService() != null;
     }
 
     /** The system power menu (Restart, and Power off where the firmware has it); the TV asks before it acts.
      *  On firmware where GLOBAL_ACTION_POWER_DIALOG crashes SystemUI (e.g. SHIELD Android TV 11, #4932),
      *  power_menu_via_settings opens com.android.tv.settings About page instead. */
     static void openPowerMenu() {
-        HomeKeyService service = running;
+        AccessibilityService service = activeAccessibilityService();
         if (service == null) return;
         if (powerMenuViaSettings) {
             try {
@@ -549,12 +550,12 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     static boolean performBack() {
-        HomeKeyService service = running;
+        AccessibilityService service = activeAccessibilityService();
         return service != null && service.performGlobalAction(GLOBAL_ACTION_BACK);
     }
 
     static boolean performHome() {
-        HomeKeyService service = running;
+        AccessibilityService service = activeAccessibilityService();
         return service != null && service.performGlobalAction(GLOBAL_ACTION_HOME);
     }
 
@@ -935,6 +936,542 @@ public class HomeKeyService extends AccessibilityService {
         ResolveInfo home = getPackageManager().resolveActivity(
                 new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
         return home != null && stockHomePackage.equals(home.activityInfo.packageName);
+    }
+
+    // ---- Global Virtual Mouse Cursor + Gesture Engine (Web Remote Touchpad) ----
+    // Uses whichever AccessibilityService is currently bound (HomeKeyService OR InputKeyService),
+    // immune to Android 10's stuck-binding bug on a single service component.
+    private static final Handler MOUSE_HANDLER = new Handler(Looper.getMainLooper());
+    private static android.view.WindowManager mouseWm;
+    private static MouseCursorView mouseView;
+    private static android.view.WindowManager.LayoutParams mouseLp;
+    private static float mouseX = -1f, mouseY = -1f;
+    private static boolean mouseVisible;
+    private static final Runnable mouseAutoHide = HomeKeyService::hideMouseCursor;
+
+    static AccessibilityService activeAccessibilityService() {
+        if (running != null) return running;
+        return InputKeyService.running;
+    }
+
+    static boolean mouseMove(float dx, float dy) {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null) return false;
+        MOUSE_HANDLER.post(() -> doMouseMove(s, dx, dy));
+        return true;
+    }
+
+    static boolean mouseClick() {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null) return false;
+        MOUSE_HANDLER.post(() -> doMouseClick(s));
+        return true;
+    }
+
+    static boolean mouseLongClick() {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null) return false;
+        MOUSE_HANDLER.post(() -> doMouseLongClick(s));
+        return true;
+    }
+
+    static boolean mouseScroll(String dir) {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null) return false;
+        MOUSE_HANDLER.post(() -> doMouseScroll(s, dir));
+        return true;
+    }
+
+    static boolean mouseSetVisible(boolean show) {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null) return false;
+        MOUSE_HANDLER.post(() -> {
+            if (show) {
+                ensureMouseCursor(s);
+                scheduleMouseAutoHide();
+            } else {
+                hideMouseCursor();
+            }
+        });
+        return true;
+    }
+
+    private static void ensureMouseCursor(AccessibilityService s) {
+        android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+        int sw = Math.max(640, dm.widthPixels);
+        int sh = Math.max(360, dm.heightPixels);
+        if (mouseX < 0f || mouseY < 0f) {
+            mouseX = sw * 0.5f;
+            mouseY = sh * 0.5f;
+        }
+        if (mouseView == null) {
+            try {
+                mouseWm = (android.view.WindowManager) s.getSystemService(WINDOW_SERVICE);
+                if (mouseWm == null) return;
+                mouseView = new MouseCursorView(s);
+                int w = Math.round(32 * dm.density);
+                int h = Math.round(36 * dm.density);
+                int type = Build.VERSION.SDK_INT >= 22
+                        ? android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                        : android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+                mouseLp = new android.view.WindowManager.LayoutParams(
+                        w, h, type,
+                        android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        android.graphics.PixelFormat.TRANSLUCENT);
+                mouseLp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+                mouseLp.x = Math.round(mouseX);
+                mouseLp.y = Math.round(mouseY);
+                mouseWm.addView(mouseView, mouseLp);
+                mouseVisible = true;
+            } catch (Throwable t) {
+                mouseView = null;
+                mouseVisible = false;
+            }
+        } else if (!mouseVisible) {
+            mouseView.setVisibility(android.view.View.VISIBLE);
+            mouseVisible = true;
+        }
+    }
+
+    private static void doMouseMove(AccessibilityService s, float dx, float dy) {
+        ensureMouseCursor(s);
+        if (mouseView == null || mouseWm == null || mouseLp == null) return;
+        android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+        int sw = Math.max(640, dm.widthPixels);
+        int sh = Math.max(360, dm.heightPixels);
+        mouseX = Math.max(0f, Math.min(sw - 2f, mouseX + dx));
+        mouseY = Math.max(0f, Math.min(sh - 2f, mouseY + dy));
+        mouseLp.x = Math.round(mouseX);
+        mouseLp.y = Math.round(mouseY);
+        try {
+            mouseWm.updateViewLayout(mouseView, mouseLp);
+        } catch (Throwable ignored) {}
+        scheduleMouseAutoHide();
+    }
+
+    private static void doMouseClick(AccessibilityService s) {
+        ensureMouseCursor(s);
+        if (mouseView != null) mouseView.flashClick();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(mouseX, mouseY);
+                android.accessibilityservice.GestureDescription.StrokeDescription stroke =
+                        new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 50);
+                s.dispatchGesture(new android.accessibilityservice.GestureDescription.Builder()
+                        .addStroke(stroke).build(), null, null);
+            } catch (Throwable ignored) {}
+        }
+        scheduleMouseAutoHide();
+    }
+
+    private static void doMouseLongClick(AccessibilityService s) {
+        ensureMouseCursor(s);
+        if (mouseView != null) mouseView.flashClick();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(mouseX, mouseY);
+                android.accessibilityservice.GestureDescription.StrokeDescription stroke =
+                        new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 650);
+                s.dispatchGesture(new android.accessibilityservice.GestureDescription.Builder()
+                        .addStroke(stroke).build(), null, null);
+            } catch (Throwable ignored) {}
+        }
+        scheduleMouseAutoHide();
+    }
+
+    private static void doMouseScroll(AccessibilityService s, String dir) {
+        ensureMouseCursor(s);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || dir == null) return;
+        android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+        float sw = Math.max(640f, dm.widthPixels);
+        float sh = Math.max(360f, dm.heightPixels);
+        float distY = sh * 0.34f;
+        float distX = sw * 0.28f;
+        float sx = Math.max(40f, Math.min(sw - 40f, mouseX));
+        float sy = Math.max(60f, Math.min(sh - 60f, mouseY));
+        float ex = sx, ey = sy;
+        if ("down".equals(dir)) {
+            sy = Math.min(sh - 80f, Math.max(sh * 0.45f, sy));
+            ey = Math.max(40f, sy - distY);
+        } else if ("up".equals(dir)) {
+            sy = Math.max(80f, Math.min(sh * 0.55f, sy));
+            ey = Math.min(sh - 40f, sy + distY);
+        } else if ("right".equals(dir)) {
+            sx = Math.min(sw - 80f, Math.max(sw * 0.45f, sx));
+            ex = Math.max(40f, sx - distX);
+        } else if ("left".equals(dir)) {
+            sx = Math.max(80f, Math.min(sw * 0.55f, sx));
+            ex = Math.min(sw - 40f, sx + distX);
+        } else {
+            return;
+        }
+        try {
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(sx, sy);
+            p.lineTo(ex, ey);
+            android.accessibilityservice.GestureDescription.StrokeDescription stroke =
+                    new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 260);
+            s.dispatchGesture(new android.accessibilityservice.GestureDescription.Builder()
+                    .addStroke(stroke).build(), null, null);
+        } catch (Throwable ignored) {}
+        scheduleMouseAutoHide();
+    }
+
+    private static void scheduleMouseAutoHide() {
+        MOUSE_HANDLER.removeCallbacks(mouseAutoHide);
+        MOUSE_HANDLER.postDelayed(mouseAutoHide, 9_000L);
+    }
+
+    private static void hideMouseCursor() {
+        MOUSE_HANDLER.removeCallbacks(mouseAutoHide);
+        if (mouseView != null && mouseVisible) {
+            mouseView.setVisibility(android.view.View.GONE);
+            mouseVisible = false;
+        }
+    }
+
+    static void removeMouseCursor() {
+        MOUSE_HANDLER.removeCallbacks(mouseAutoHide);
+        if (mouseView != null && mouseWm != null) {
+            try { mouseWm.removeView(mouseView); } catch (Throwable ignored) {}
+        }
+        mouseView = null;
+        mouseVisible = false;
+    }
+
+    private static final class MouseCursorView extends android.view.View {
+        private final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint stroke = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint ring = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path arrow = new android.graphics.Path();
+        private float pulse;
+
+        MouseCursorView(android.content.Context c) {
+            super(c);
+            fill.setColor(0xFFFFFFFF);
+            fill.setStyle(android.graphics.Paint.Style.FILL);
+            stroke.setColor(0xE60A0D14);
+            stroke.setStyle(android.graphics.Paint.Style.STROKE);
+            stroke.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            ring.setColor(0x9938BDF8);
+            ring.setStyle(android.graphics.Paint.Style.FILL);
+        }
+
+        void flashClick() {
+            pulse = 1f;
+            invalidate();
+            postDelayed(() -> { pulse = 0f; invalidate(); }, 180L);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            float d = getResources().getDisplayMetrics().density;
+            if (pulse > 0f) {
+                canvas.drawCircle(3f * d, 3f * d, 9f * d, ring);
+            }
+            arrow.reset();
+            arrow.moveTo(2f * d, 2f * d);
+            arrow.lineTo(2f * d, 24f * d);
+            arrow.lineTo(7.5f * d, 19f * d);
+            arrow.lineTo(12f * d, 28f * d);
+            arrow.lineTo(15.5f * d, 26.2f * d);
+            arrow.lineTo(11f * d, 17.5f * d);
+            arrow.lineTo(18.5f * d, 17.5f * d);
+            arrow.close();
+            stroke.setStrokeWidth(2.2f * d);
+            canvas.drawPath(arrow, stroke);
+            canvas.drawPath(arrow, fill);
+        }
+    }
+
+    // ---- Sparkle TV Accessibility Auto-Search Channel Tuner (for channels not yet in Recent Channels) ----
+
+    private static final String SPARKLE_PKG = "se.hedekonsult.sparkle";
+    private static final String SPARKLE_TAG = "SparkleAutoSearch";
+    private static String sparkleTargetChannel = "";
+    private static int sparkleSearchStage = 0; // 0=idle, 1=wait/open search, 2=type query, 3=pick result
+    private static int sparkleSearchTicks = 0;
+    private static long sparkleSearchDeadline = 0L;
+    private static boolean sparkleLoggedNodes = false;
+
+    private static final Runnable sparkleSearchTick = new Runnable() {
+        @Override
+        public void run() {
+            stepSparkleChannelSearch();
+        }
+    };
+
+    /**
+     * Automates Sparkle TV's built-in global search via Accessibility when a target channel
+     * has never been watched before (not yet cached in TvProvider / sparkle_channel_directory).
+     */
+    static boolean startSparkleChannelSearch(String channelName) {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null || channelName == null || channelName.trim().isEmpty()) return false;
+        sparkleTargetChannel = channelName.trim();
+        sparkleSearchStage = 1;
+        sparkleSearchTicks = 0;
+        sparkleLoggedNodes = false;
+        sparkleSearchDeadline = SystemClock.uptimeMillis() + 16_000L;
+        MOUSE_HANDLER.removeCallbacks(sparkleSearchTick);
+        MOUSE_HANDLER.postDelayed(sparkleSearchTick, 1_400L);
+        android.util.Log.i(SPARKLE_TAG, "Armed Accessibility auto-search for channel: " + sparkleTargetChannel);
+        return true;
+    }
+
+    private static void stopSparkleChannelSearch(String reason) {
+        MOUSE_HANDLER.removeCallbacks(sparkleSearchTick);
+        if (sparkleSearchStage != 0) {
+            android.util.Log.i(SPARKLE_TAG, "Stopped (" + reason + ") for: " + sparkleTargetChannel);
+        }
+        sparkleSearchStage = 0;
+        sparkleTargetChannel = "";
+    }
+
+    private static void stepSparkleChannelSearch() {
+        if (sparkleSearchStage == 0 || sparkleTargetChannel.isEmpty()) return;
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null || SystemClock.uptimeMillis() > sparkleSearchDeadline) {
+            stopSparkleChannelSearch("timeout_or_unbound");
+            return;
+        }
+        sparkleSearchTicks++;
+        android.view.accessibility.AccessibilityNodeInfo root = null;
+        try {
+            root = s.getRootInActiveWindow();
+            if (root == null) {
+                MOUSE_HANDLER.postDelayed(sparkleSearchTick, 450L);
+                return;
+            }
+            CharSequence pkgCs = root.getPackageName();
+            String pkg = pkgCs == null ? "" : pkgCs.toString();
+            if (!SPARKLE_PKG.equals(pkg)) {
+                // Sparkle TV may still be launching
+                MOUSE_HANDLER.postDelayed(sparkleSearchTick, 500L);
+                return;
+            }
+
+            // Stage 1: Ensure Sparkle TV's global search editor (lb_search_text_editor) is open
+            android.view.accessibility.AccessibilityNodeInfo editor = findNodeById(
+                    root, SPARKLE_PKG + ":id/lb_search_text_editor");
+            if (sparkleSearchStage == 1) {
+                if (editor != null) {
+                    sparkleSearchStage = 2;
+                } else {
+                    if (!sparkleLoggedNodes) {
+                        sparkleLoggedNodes = true;
+                        logSparkleNodes(root, 0, new int[]{0});
+                    }
+                    android.view.accessibility.AccessibilityNodeInfo searchBtn = findSparkleSearchButton(root);
+                    if (searchBtn != null) {
+                        android.util.Log.i(SPARKLE_TAG, "Clicking Sparkle Search button node");
+                        clickSelfOrParent(searchBtn);
+                        MOUSE_HANDLER.postDelayed(sparkleSearchTick, 750L);
+                        return;
+                    }
+                    // Open Sparkle TV's overlay / guide / navigation drawer if in fullscreen playback
+                    if (sparkleSearchTicks == 1 || sparkleSearchTicks == 4) {
+                        android.util.Log.i(SPARKLE_TAG, "Opening Sparkle guide via GLOBAL_ACTION_BACK (tick " + sparkleSearchTicks + ")");
+                        s.performGlobalAction(GLOBAL_ACTION_BACK);
+                        sparkleLoggedNodes = false;
+                        MOUSE_HANDLER.postDelayed(sparkleSearchTick, 900L);
+                        return;
+                    }
+                    if (sparkleSearchTicks == 2 || sparkleSearchTicks == 5) {
+                        // Tap center or swipe from left edge to reveal Sparkle navigation menu
+                        android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+                        float sw = Math.max(640f, dm.widthPixels);
+                        float sh = Math.max(360f, dm.heightPixels);
+                        if (sparkleSearchTicks == 2) {
+                            dispatchSimpleGesture(s, sw * 0.5f, sh * 0.5f, sw * 0.5f, sh * 0.5f, 60);
+                        } else {
+                            dispatchSimpleGesture(s, 30f, sh * 0.5f, sw * 0.35f, sh * 0.5f, 240);
+                        }
+                        sparkleLoggedNodes = false;
+                        MOUSE_HANDLER.postDelayed(sparkleSearchTick, 900L);
+                        return;
+                    }
+                    MOUSE_HANDLER.postDelayed(sparkleSearchTick, 650L);
+                    return;
+                }
+            }
+
+            // Stage 2: Type target channel name into Sparkle's lb_search_text_editor
+            if (sparkleSearchStage == 2) {
+                if (editor == null) {
+                    sparkleSearchStage = 1;
+                    MOUSE_HANDLER.postDelayed(sparkleSearchTick, 500L);
+                    return;
+                }
+                android.util.Log.i(SPARKLE_TAG, "Typing query '" + sparkleTargetChannel + "' into lb_search_text_editor");
+                editor.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS);
+                editor.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                android.os.Bundle args = new android.os.Bundle();
+                args.putCharSequence(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                        sparkleTargetChannel);
+                boolean setOk = editor.performAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                android.util.Log.i(SPARKLE_TAG, "ACTION_SET_TEXT ok=" + setOk);
+                sparkleSearchStage = 3;
+                MOUSE_HANDLER.postDelayed(sparkleSearchTick, 1_200L);
+                return;
+            }
+
+            // Stage 3: Pick the best matching channel card in Sparkle's search results (Channels row)
+            if (sparkleSearchStage == 3) {
+                android.view.accessibility.AccessibilityNodeInfo bestCard = findBestSparkleResultCard(
+                        root, sparkleTargetChannel);
+                if (bestCard != null) {
+                    android.util.Log.i(SPARKLE_TAG, "Clicking matched Sparkle channel result!");
+                    clickSelfOrParent(bestCard);
+                    // Close leftover search if needed & finish cleanly
+                    stopSparkleChannelSearch("matched_and_clicked");
+                    return;
+                }
+                // Wait a bit longer for results to populate
+                MOUSE_HANDLER.postDelayed(sparkleSearchTick, 750L);
+            }
+        } catch (Throwable t) {
+            android.util.Log.w(SPARKLE_TAG, "step error: " + t);
+            stopSparkleChannelSearch("exception");
+        } finally {
+            if (root != null) {
+                try { root.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static void dispatchSimpleGesture(AccessibilityService s, float sx, float sy, float ex, float ey, long durMs) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(sx, sy);
+            if (sx != ex || sy != ey) p.lineTo(ex, ey);
+            android.accessibilityservice.GestureDescription.StrokeDescription st =
+                    new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, durMs);
+            s.dispatchGesture(new android.accessibilityservice.GestureDescription.Builder().addStroke(st).build(), null, null);
+        } catch (Throwable ignored) {}
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findNodeById(
+            android.view.accessibility.AccessibilityNodeInfo root, String viewId) {
+        try {
+            java.util.List<android.view.accessibility.AccessibilityNodeInfo> list =
+                    root.findAccessibilityNodeInfosByViewId(viewId);
+            if (list != null && !list.isEmpty()) return list.get(0);
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findSparkleSearchButton(
+            android.view.accessibility.AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        String rid = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName().toLowerCase(java.util.Locale.ROOT);
+        String txt = node.getText() == null ? "" : node.getText().toString().toLowerCase(java.util.Locale.ROOT).trim();
+        String desc = node.getContentDescription() == null ? "" : node.getContentDescription().toString().toLowerCase(java.util.Locale.ROOT).trim();
+        boolean isSearch = rid.contains("search")
+                || txt.equals("search") || txt.equals("telusuri") || txt.equals("cari") || txt.equals("pencarian")
+                || desc.contains("search") || desc.contains("telusuri") || desc.contains("cari");
+        if (isSearch && !rid.contains("global_search") && !rid.contains("search_frame")) {
+            return node;
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            android.view.accessibility.AccessibilityNodeInfo found = findSparkleSearchButton(node.getChild(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findBestSparkleResultCard(
+            android.view.accessibility.AccessibilityNodeInfo root, String query) {
+        // Prefer nodes inside row_content (Channels GridView)
+        java.util.List<android.view.accessibility.AccessibilityNodeInfo> searchScopes = new java.util.ArrayList<>();
+        try {
+            java.util.List<android.view.accessibility.AccessibilityNodeInfo> rows =
+                    root.findAccessibilityNodeInfosByViewId(SPARKLE_PKG + ":id/row_content");
+            if (rows != null) {
+                for (android.view.accessibility.AccessibilityNodeInfo r : rows) {
+                    CharSequence d = r.getContentDescription();
+                    String ds = d == null ? "" : d.toString().toLowerCase(java.util.Locale.ROOT);
+                    if (ds.contains("channel") || ds.contains("saluran")) {
+                        searchScopes.add(0, r);
+                    } else {
+                        searchScopes.add(r);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (searchScopes.isEmpty()) searchScopes.add(root);
+
+        android.view.accessibility.AccessibilityNodeInfo bestNode = null;
+        int bestScore = 0;
+        for (android.view.accessibility.AccessibilityNodeInfo scope : searchScopes) {
+            java.util.List<android.view.accessibility.AccessibilityNodeInfo> titles = new java.util.ArrayList<>();
+            try {
+                java.util.List<android.view.accessibility.AccessibilityNodeInfo> imgTxt =
+                        scope.findAccessibilityNodeInfosByViewId(SPARKLE_PKG + ":id/image_text");
+                if (imgTxt != null) titles.addAll(imgTxt);
+            } catch (Throwable ignored) {}
+            if (titles.isEmpty()) {
+                collectTextNodes(scope, titles);
+            }
+            for (android.view.accessibility.AccessibilityNodeInfo t : titles) {
+                CharSequence cs = t.getText();
+                if (cs == null) continue;
+                String label = cs.toString().trim();
+                if (label.isEmpty() || label.equalsIgnoreCase("No information")) continue;
+                int sc = ChannelAutoTuner.scoreChannelMatch(query, label);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    bestNode = t;
+                }
+            }
+            if (bestScore >= 68 && bestNode != null) return bestNode;
+        }
+        return bestScore >= 68 ? bestNode : null;
+    }
+
+    private static void collectTextNodes(android.view.accessibility.AccessibilityNodeInfo node,
+                                         java.util.List<android.view.accessibility.AccessibilityNodeInfo> out) {
+        if (node == null || out.size() > 60) return;
+        if (node.getText() != null && node.getText().length() > 0) out.add(node);
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) collectTextNodes(node.getChild(i), out);
+    }
+
+    private static void clickSelfOrParent(android.view.accessibility.AccessibilityNodeInfo node) {
+        android.view.accessibility.AccessibilityNodeInfo cur = node;
+        for (int depth = 0; depth < 6 && cur != null; depth++) {
+            if (cur.isClickable()) {
+                cur.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS);
+                cur.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                return;
+            }
+            cur = cur.getParent();
+        }
+        if (node != null) {
+            node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+        }
+    }
+
+    private static void logSparkleNodes(android.view.accessibility.AccessibilityNodeInfo node, int depth, int[] printed) {
+        if (node == null || depth > 8 || printed[0] > 35) return;
+        String rid = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName();
+        String txt = node.getText() == null ? "" : node.getText().toString();
+        String desc = node.getContentDescription() == null ? "" : node.getContentDescription().toString();
+        if (!rid.isEmpty() || !txt.isEmpty() || !desc.isEmpty() || node.isClickable()) {
+            android.util.Log.i(SPARKLE_TAG, "node d=" + depth + " id=" + rid + " txt='" + txt + "' desc='" + desc + "' click=" + node.isClickable());
+            printed[0]++;
+        }
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) logSparkleNodes(node.getChild(i), depth + 1, printed);
     }
 
     @Override

@@ -40,6 +40,8 @@ final class ShowReminders {
     static final String EXTRA_CHANNEL = "rem_channel";
     static final String EXTRA_TIME = "rem_time";
     static final String EXTRA_SILENT = "rem_silent";
+    static final String EXTRA_PRE_MINUTES = "rem_pre_min";
+    static final String EXTRA_AUTO_SWITCH = "rem_auto_switch";
 
     static final class Item {
         final int id;
@@ -47,13 +49,19 @@ final class ShowReminders {
         final String channel;
         final long triggerMs;
         final String timeLabel;
+        final boolean autoSwitch;
 
         Item(int id, String title, String channel, long triggerMs, String timeLabel) {
+            this(id, title, channel, triggerMs, timeLabel, true);
+        }
+
+        Item(int id, String title, String channel, long triggerMs, String timeLabel, boolean autoSwitch) {
             this.id = id;
             this.title = title;
             this.channel = channel;
             this.triggerMs = triggerMs;
             this.timeLabel = timeLabel;
+            this.autoSwitch = autoSwitch;
         }
     }
 
@@ -91,7 +99,8 @@ final class ShowReminders {
                         o.optString("title", "Tayangan TV"),
                         o.optString("channel", ""),
                         trig,
-                        o.optString("timeLabel", "")
+                        o.optString("timeLabel", ""),
+                        o.optBoolean("autoSwitch", PopupDurations.autoSwitchChannel(ctx))
                 ));
             }
         } catch (Throwable ignored) {
@@ -102,7 +111,7 @@ final class ShowReminders {
     }
 
     static Item addFromText(Context ctx, String rawInput) {
-        Item parsed = parseNatural(rawInput);
+        Item parsed = parseNatural(rawInput, PopupDurations.autoSwitchChannel(ctx));
         if (parsed == null) return null;
         List<Item> list = loadAll(ctx);
         list.add(parsed);
@@ -113,16 +122,49 @@ final class ShowReminders {
     }
 
     static Item addExact(Context ctx, String title, String channel, long triggerMs) {
+        return addExact(ctx, title, channel, triggerMs, PopupDurations.autoSwitchChannel(ctx));
+    }
+
+    static Item addExact(Context ctx, String title, String channel, long triggerMs, boolean autoSwitch) {
         if (title == null || title.trim().isEmpty()) return null;
         String hm = new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(triggerMs));
         int id = (int) (System.currentTimeMillis() & 0x7fffffff);
-        Item it = new Item(id, title.trim(), channel == null ? "" : channel.trim(), triggerMs, hm);
+        Item it = new Item(id, title.trim(), channel == null ? "" : channel.trim(), triggerMs, hm, autoSwitch);
         List<Item> list = loadAll(ctx);
         list.add(it);
         Collections.sort(list, Comparator.comparingLong(a -> a.triggerMs));
         saveList(ctx, list);
         scheduleAlarm(ctx, it);
         return it;
+    }
+
+    static boolean setAutoSwitch(Context ctx, int id, boolean enabled) {
+        List<Item> list = loadAll(ctx);
+        List<Item> updated = new ArrayList<>(list.size());
+        Item changed = null;
+        for (Item it : list) {
+            if (it.id == id) {
+                changed = new Item(it.id, it.title, it.channel, it.triggerMs, it.timeLabel, enabled);
+                updated.add(changed);
+            } else {
+                updated.add(it);
+            }
+        }
+        if (changed == null) return false;
+        saveList(ctx, updated);
+        scheduleAlarm(ctx, changed);
+        return true;
+    }
+
+    static void setAutoSwitchAll(Context ctx, boolean enabled) {
+        List<Item> list = loadAll(ctx);
+        if (list.isEmpty()) return;
+        List<Item> updated = new ArrayList<>(list.size());
+        for (Item it : list) {
+            updated.add(new Item(it.id, it.title, it.channel, it.triggerMs, it.timeLabel, enabled));
+        }
+        saveList(ctx, updated);
+        rescheduleAll(ctx);
     }
 
     static void remove(Context ctx, int id) {
@@ -152,6 +194,7 @@ final class ShowReminders {
                 o.put("channel", it.channel);
                 o.put("triggerMs", it.triggerMs);
                 o.put("timeLabel", it.timeLabel);
+                o.put("autoSwitch", it.autoSwitch);
                 arr.put(o);
             }
         } catch (Throwable ignored) {
@@ -165,25 +208,56 @@ final class ShowReminders {
     static void scheduleAlarm(Context ctx, Item it) {
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        Intent i = new Intent(ctx, ShowReminderReceiver.class);
-        i.setAction(ACTION_FIRE);
-        i.putExtra(EXTRA_ID, it.id);
-        i.putExtra(EXTRA_TITLE, it.title);
-        i.putExtra(EXTRA_CHANNEL, it.channel);
-        i.putExtra(EXTRA_TIME, it.timeLabel);
+        cancelAlarm(ctx, it.id);
 
+        long now = System.currentTimeMillis();
         int flags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getBroadcast(ctx, 2000 + (it.id % 5000), i, flags);
+
+        // 1. Pre-show alert ("Menjelang Tayang", default 5 minutes before start, configurable in Control Center)
+        int preMin = PopupDurations.preReminderMin(ctx);
+        if (preMin > 0) {
+            long preAt = it.triggerMs - (preMin * 60_000L);
+            if (preAt > now + 5_000L) {
+                Intent preIntent = new Intent(ctx, ShowReminderReceiver.class);
+                preIntent.setAction(ACTION_FIRE);
+                preIntent.putExtra(EXTRA_ID, it.id);
+                preIntent.putExtra(EXTRA_TITLE, it.title);
+                preIntent.putExtra(EXTRA_CHANNEL, it.channel);
+                preIntent.putExtra(EXTRA_TIME, it.timeLabel);
+                preIntent.putExtra(EXTRA_PRE_MINUTES, preMin);
+                preIntent.putExtra(EXTRA_AUTO_SWITCH, it.autoSwitch);
+                PendingIntent prePi = PendingIntent.getBroadcast(ctx, 12000 + (it.id % 5000), preIntent, flags);
+                scheduleExact(am, preAt, prePi);
+                Log.i(TAG, "Scheduled pre-alert (-" + preMin + "m) #" + it.id + " '" + it.title + "' auto=" + it.autoSwitch + " at " + new Date(preAt));
+            }
+        }
+
+        // 2. Main on-time alert ("Tayangan Dimulai Sekarang")
+        if (it.triggerMs > now - 15_000L) {
+            Intent i = new Intent(ctx, ShowReminderReceiver.class);
+            i.setAction(ACTION_FIRE);
+            i.putExtra(EXTRA_ID, it.id);
+            i.putExtra(EXTRA_TITLE, it.title);
+            i.putExtra(EXTRA_CHANNEL, it.channel);
+            i.putExtra(EXTRA_TIME, it.timeLabel);
+            i.putExtra(EXTRA_PRE_MINUTES, 0);
+            i.putExtra(EXTRA_AUTO_SWITCH, it.autoSwitch);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, 2000 + (it.id % 5000), i, flags);
+            scheduleExact(am, it.triggerMs, pi);
+            Log.i(TAG, "Scheduled reminder #" + it.id + " '" + it.title + "' (" + it.channel + ", auto=" + it.autoSwitch + ") at " + new Date(it.triggerMs));
+        }
+    }
+
+    private static void scheduleExact(AlarmManager am, long triggerMs, PendingIntent pi) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, it.triggerMs, pi);
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi);
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, it.triggerMs, pi);
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi);
             } else {
-                am.setExact(AlarmManager.RTC_WAKEUP, it.triggerMs, pi);
+                am.setExact(AlarmManager.RTC_WAKEUP, triggerMs, pi);
             }
-            Log.i(TAG, "Scheduled reminder #" + it.id + " '" + it.title + "' (" + it.channel + ") at " + new Date(it.triggerMs));
         } catch (Throwable t) {
             Log.w(TAG, "scheduleAlarm error: " + t);
         }
@@ -192,22 +266,45 @@ final class ShowReminders {
     private static void cancelAlarm(Context ctx, int id) {
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        Intent i = new Intent(ctx, ShowReminderReceiver.class);
-        i.setAction(ACTION_FIRE);
         int flags = PendingIntent.FLAG_NO_CREATE
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getBroadcast(ctx, 2000 + (id % 5000), i, flags);
-        if (pi != null) {
-            am.cancel(pi);
-            pi.cancel();
+        int[] reqCodes = {2000 + (id % 5000), 12000 + (id % 5000)};
+        for (int rc : reqCodes) {
+            Intent i = new Intent(ctx, ShowReminderReceiver.class);
+            i.setAction(ACTION_FIRE);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, rc, i, flags);
+            if (pi != null) {
+                am.cancel(pi);
+                pi.cancel();
+            }
         }
     }
 
     /** Natural-language parser for Indonesian TV reminder phrases. */
     static Item parseNatural(String raw) {
+        return parseNatural(raw, true);
+    }
+
+    static Item parseNatural(String raw, boolean defaultAutoSwitch) {
         if (raw == null) return null;
         String text = raw.trim().replaceAll("\\s+", " ");
         if (text.isEmpty()) return null;
+
+        boolean autoSwitch = defaultAutoSwitch;
+        String lowRaw = text.toLowerCase(Locale.ROOT);
+        if (lowRaw.contains("jangan pindah") || lowRaw.contains("tanpa pindah")
+                || lowRaw.contains("popup saja") || lowRaw.contains("notif saja")
+                || lowRaw.contains("hanya pengingat")) {
+            autoSwitch = false;
+            text = text.replaceAll("(?i)\\b(jangan\\s+pindah(?:\\s+channel)?|tanpa\\s+pindah(?:\\s+channel)?|popup\\s+saja|notif\\s+saja|hanya\\s+pengingat)\\b", " ")
+                    .replaceAll("\\s+", " ").trim();
+        } else if (lowRaw.contains("otomatis pindah") || lowRaw.contains("auto pindah")
+                || lowRaw.contains("langsung pindah") || lowRaw.contains("pindah otomatis")
+                || lowRaw.contains("ganti otomatis")) {
+            autoSwitch = true;
+            text = text.replaceAll("(?i)\\b(otomatis\\s+pindah(?:\\s+channel)?|auto\\s+pindah(?:\\s+channel)?|langsung\\s+pindah(?:\\s+channel)?|pindah\\s+otomatis|ganti\\s+otomatis)\\b", " ")
+                    .replaceAll("\\s+", " ").trim();
+        }
 
         Calendar now = Calendar.getInstance();
         Calendar target = (Calendar) now.clone();
@@ -326,7 +423,7 @@ final class ShowReminders {
 
         String timeLabel = new SimpleDateFormat("HH:mm", Locale.ROOT).format(target.getTime());
         int id = (int) ((System.currentTimeMillis() / 100L) & 0x7FFFFF);
-        return new Item(id, title, channel, target.getTimeInMillis(), timeLabel);
+        return new Item(id, title, channel, target.getTimeInMillis(), timeLabel, autoSwitch && !channel.isEmpty());
     }
 
     static String dayLabel(long triggerMs) {

@@ -109,6 +109,7 @@ public class InputKeyService extends AccessibilityService {
         RemoteKeys.release(this);
         if (gamepads != null) gamepads.stop();
         if (consumeVolumeKeys) VolumeKeys.stop();
+        if (HomeKeyService.running == null) HomeKeyService.removeMouseCursor();
         super.onDestroy();
     }
 

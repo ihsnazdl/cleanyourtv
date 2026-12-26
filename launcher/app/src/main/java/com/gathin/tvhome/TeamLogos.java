@@ -45,14 +45,25 @@ final class TeamLogos {
         LEAGUE_LOGOS.put("serie a", "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/12.png");
         LEAGUE_LOGOS.put("la liga", "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/15.png");
         LEAGUE_LOGOS.put("bundesliga", "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/10.png");
+        LEAGUE_LOGOS.put("ligue 1", "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/9.png");
         LEAGUE_LOGOS.put("eredivisie", "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/11.png");
+        LEAGUE_LOGOS.put("fa cup", "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/40.png");
+        LEAGUE_LOGOS.put("mls", "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/19.png");
         LEAGUE_LOGOS.put("liga 2", "https://r2.thesportsdb.com/images/media/league/badge/hcox0f1794174577.png");
         LEAGUE_LOGOS.put("timnas", "https://r2.thesportsdb.com/images/media/team/badge/hkg0st1656933330.png");
-        LEAGUE_LOGOS.put("nba", "https://r2.thesportsdb.com/images/media/league/badge/frdjqy1536585083.png");
+        LEAGUE_LOGOS.put("nba", "https://a.espncdn.com/i/teamlogos/leagues/500/nba.png");
         LEAGUE_LOGOS.put("motogp", "https://r2.thesportsdb.com/images/media/league/badge/gg3c201768486075.png");
-        LEAGUE_LOGOS.put("formula 1", "https://r2.thesportsdb.com/images/media/league/badge/g8cofl1513623681.png");
+        LEAGUE_LOGOS.put("formula 1", "https://a.espncdn.com/i/teamlogos/leagues/500/f1.png");
+        LEAGUE_LOGOS.put("f1", "https://a.espncdn.com/i/teamlogos/leagues/500/f1.png");
+        LEAGUE_LOGOS.put("ufc", "https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png");
+        LEAGUE_LOGOS.put("mma", "https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png");
     }
 
+    private static final Map<String, String> DYNAMIC_CRESTS = new ConcurrentHashMap<>();
+    static {
+        DYNAMIC_CRESTS.put("malut_united", "https://assets.ileague.id/uploads/images/logo/95/h/50/1819851379.png");
+        DYNAMIC_CRESTS.put("java_united", "https://assets.ileague.id/uploads/images/logo/95/h/50/1819851379.png");
+    }
     private static final Map<String, String> ALIASES = new HashMap<>();
     static {
         ALIASES.put("leeds", "Leeds United");
@@ -108,11 +119,30 @@ final class TeamLogos {
             view.setVisibility(android.view.View.VISIBLE);
             return;
         }
+        if (lower.contains("badminton") || lower.contains("bwf") || lower.contains("thomas") || lower.contains("uber") || lower.contains("sudirman")) {
+            view.setTag("res_bwf_official");
+            view.setImageResource(R.drawable.ic_league_bwf);
+            view.setVisibility(android.view.View.VISIBLE);
+            return;
+        }
+        if (lower.contains("volley") || lower.contains("vnl") || lower.contains("proliga") || lower.contains("avc") || lower.contains("fivb")) {
+            view.setTag("res_volley");
+            view.setImageResource(R.drawable.ic_sport_volley);
+            view.setVisibility(android.view.View.VISIBLE);
+            return;
+        }
+        if (lower.contains("tennis") || lower.contains("atp") || lower.contains("wta") || lower.contains("wimbledon") || lower.contains("open")) {
+            view.setTag("res_tennis");
+            view.setImageResource(R.drawable.ic_sport_tennis);
+            view.setVisibility(android.view.View.VISIBLE);
+            return;
+        }
         String url = leagueLogoUrl(leagueName);
         if (url == null) {
-            view.setTag(null);
-            view.setImageBitmap(null);
-            view.setVisibility(android.view.View.GONE);
+            // Always show a crisp sport trophy icon fallback for any other sport/event
+            view.setTag("res_trophy");
+            view.setImageResource(R.drawable.ic_trophy);
+            view.setVisibility(android.view.View.VISIBLE);
             return;
         }
         String key = "league_" + normaliseKey(leagueName);
@@ -159,6 +189,14 @@ final class TeamLogos {
         return null;
     }
 
+    static void registerCrestUrl(String teamName, String url) {
+        if (teamName == null || url == null || teamName.trim().isEmpty() || !url.startsWith("http")) return;
+        String k = normaliseKey(teamName.trim());
+        if (!k.isEmpty()) {
+            DYNAMIC_CRESTS.put(k, url);
+        }
+    }
+
     void bind(ImageView view, String rawTeamName) {
         if (view == null) return;
         String team = rawTeamName == null ? "" : rawTeamName.trim();
@@ -175,6 +213,7 @@ final class TeamLogos {
         }
         // Show clean monogram badge immediately so the layout is crisp while crest downloads.
         view.setImageBitmap(monogramBadge(team));
+        if (DYNAMIC_CRESTS.containsKey(key)) notFound.remove(key);
         if (notFound.contains(key) || !inFlight.add(key) || io.isShutdown()) return;
 
         io.execute(() -> {
@@ -238,6 +277,12 @@ final class TeamLogos {
     }
 
     private Bitmap fetchRemote(String rawTeam) {
+        String key = normaliseKey(rawTeam);
+        String dynUrl = DYNAMIC_CRESTS.get(key);
+        if (dynUrl != null) {
+            Bitmap b = downloadPng(dynUrl);
+            if (b != null) return b;
+        }
         String lower = rawTeam.toLowerCase(Locale.ROOT).trim();
         String query = ALIASES.containsKey(lower) ? ALIASES.get(lower) : rawTeam;
 
@@ -311,7 +356,7 @@ final class TeamLogos {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(6000);
-            conn.setRequestProperty("User-Agent", "CleanYourTV/1");
+            conn.setRequestProperty("User-Agent", "CleanYourTV/3.0 (https://github.com/ihsnazdl/cleanyourtv)");
             if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
             StringBuilder sb = new StringBuilder();
             try (BufferedReader r = new BufferedReader(
@@ -335,7 +380,7 @@ final class TeamLogos {
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(6000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "CleanYourTV/1");
+            conn.setRequestProperty("User-Agent", "CleanYourTV/3.0 (https://github.com/ihsnazdl/cleanyourtv)");
             if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (InputStream in = conn.getInputStream()) {

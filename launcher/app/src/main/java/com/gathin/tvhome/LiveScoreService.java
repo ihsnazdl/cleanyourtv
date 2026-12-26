@@ -177,15 +177,16 @@ public class LiveScoreService extends Service {
     }
 
     public static void showCustomBanner(Context ctx, String title, String body) {
-        showCustomBanner(ctx, title, body, 20);
+        showCustomBanner(ctx, title, body, PopupDurations.resolveBannerSec(ctx, title));
     }
 
     public static void showCustomBanner(Context ctx, String title, String body, int durationSeconds) {
+        int resolved = PopupDurations.resolveBannerSec(ctx, title);
         Intent i = new Intent(ctx, LiveScoreService.class);
         i.setAction(ACTION_SHOW_BANNER);
         i.putExtra(EXTRA_BANNER_TITLE, title);
         i.putExtra(EXTRA_BANNER_BODY, body);
-        i.putExtra(EXTRA_BANNER_SECONDS, durationSeconds);
+        i.putExtra(EXTRA_BANNER_SECONDS, resolved > 0 ? resolved : durationSeconds);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
             else ctx.startService(i);
@@ -429,7 +430,7 @@ public class LiveScoreService extends Service {
         removeViewNow();
         dismissing = false;
         main.removeCallbacks(tickTask);
-        secondsRemaining = POPUP_SECONDS;
+        secondsRemaining = PopupDurations.liveScoreSec(this);
 
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;

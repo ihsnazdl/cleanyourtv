@@ -78,11 +78,12 @@ public class MainActivity extends Activity {
             String pName = getIntent().getStringExtra(PrayerScheduler.EXTRA_PRAYER_NAME);
             String pTime = getIntent().getStringExtra(PrayerScheduler.EXTRA_PRAYER_TIME);
             String pPlace = getIntent().getStringExtra(PrayerScheduler.EXTRA_PLACE);
+            int dur = getIntent().getIntExtra(PrayerOverlayService.EXTRA_DURATION_SECONDS, -1);
             PrayerOverlayService.show(this,
                     pName != null ? pName : "Asr",
                     pTime != null ? pTime : "15:48",
                     pPlace != null ? pPlace : getString(R.string.place),
-                    true);
+                    true, dur);
             finish();
             return;
         }

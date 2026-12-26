@@ -62,8 +62,11 @@ public final class WeatherForecastActivity extends Activity {
     private TextView heroTemp;
     private TextView heroCond;
     private TextView heroMeta;
+    private TextView heroAqiBadge;
+    private TextView heroAqiMeta;
     private TextView heroSun;
     private TextView statusLabel;
+    private HorizontalScrollView hourlyScroll;
     private LinearLayout hourlyRow;
     private LinearLayout dailyRow;
     private TextView btnLocation;
@@ -87,6 +90,8 @@ public final class WeatherForecastActivity extends Activity {
     }
 
     private static final class ForecastData {
+        String sourceName = "Open-Meteo";
+        String curCondText = "";
         int curTemp;
         int feelsLike;
         int humidity;
@@ -95,6 +100,7 @@ public final class WeatherForecastActivity extends Activity {
         boolean isDay;
         String sunrise = "";
         String sunset = "";
+        KeylessWeatherClient.AqiData aqi;
         final List<HourItem> hours = new ArrayList<>();
         final List<DayItem> days = new ArrayList<>();
     }
@@ -122,6 +128,8 @@ public final class WeatherForecastActivity extends Activity {
     private void buildUi() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setClipChildren(true);
+        root.setClipToPadding(true);
         root.setPadding(dp(44), dp(22), dp(44), dp(20));
         applyBackdrop(0, true);
 
@@ -129,6 +137,8 @@ public final class WeatherForecastActivity extends Activity {
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setClipChildren(false);
+        topBar.setClipToPadding(false);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.bottomMargin = dp(10);
@@ -136,14 +146,20 @@ public final class WeatherForecastActivity extends Activity {
 
         LinearLayout titleWrap = new LinearLayout(this);
         titleWrap.setOrientation(LinearLayout.VERTICAL);
-        titleWrap.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams twlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        twlp.rightMargin = dp(14);
+        titleWrap.setLayoutParams(twlp);
 
         DeviceLocation.Info loc = DeviceLocation.get(this);
         eyebrowLabel = tv("PRAKIRAAN CUACA · " + loc.modeLabel().toUpperCase(Locale.ROOT), 10.5f, 600, 0xCCFFFFFF);
-        eyebrowLabel.setLetterSpacing(0.16f);
+        eyebrowLabel.setLetterSpacing(0.10f);
+        eyebrowLabel.setSingleLine(true);
+        eyebrowLabel.setEllipsize(TextUtils.TruncateAt.END);
         titleWrap.addView(eyebrowLabel);
 
         cityLabel = tv(loc.displayPlace(), 21f, 600, Color.WHITE);
+        cityLabel.setSingleLine(true);
+        cityLabel.setEllipsize(TextUtils.TruncateAt.END);
         cityLabel.setPadding(0, dp(2), 0, 0);
         titleWrap.addView(cityLabel);
         topBar.addView(titleWrap);
@@ -158,7 +174,17 @@ public final class WeatherForecastActivity extends Activity {
         llp.rightMargin = dp(8);
         topBar.addView(btnLocation, llp);
 
-        btnRefresh = makeActionPill("↻ Muat Ulang", this::loadForecast);
+        TextView btnSource = makeActionPill("Sumber Cuaca", this::showWeatherSourceDialog);
+        LinearLayout.LayoutParams akp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        akp.rightMargin = dp(8);
+        topBar.addView(btnSource, akp);
+
+        btnRefresh = makeActionPill("↻ Muat Ulang", () -> {
+            AccuWeatherClient.clearCache(this);
+            KeylessWeatherClient.clearCache(this);
+            loadForecast();
+        });
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp.rightMargin = dp(8);
@@ -202,6 +228,24 @@ public final class WeatherForecastActivity extends Activity {
         heroMid.addView(heroMeta);
         heroCard.addView(heroMid);
 
+        // AQI (Kualitas Udara) compact panel inside Hero card
+        LinearLayout aqiCol = new LinearLayout(this);
+        aqiCol.setOrientation(LinearLayout.VERTICAL);
+        aqiCol.setGravity(Gravity.END);
+        aqiCol.setPadding(dp(12), 0, dp(18), 0);
+        heroAqiBadge = tv("AQI --", 13.5f, 700, 0xFF4ADE80);
+        heroAqiBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        GradientDrawable aqiBg = new GradientDrawable();
+        aqiBg.setCornerRadius(dp(99));
+        aqiBg.setColor(0x224ADE80);
+        aqiBg.setStroke(dp(1), 0x664ADE80);
+        heroAqiBadge.setBackground(aqiBg);
+        aqiCol.addView(heroAqiBadge);
+        heroAqiMeta = tv("Memuat AQI...", 10.5f, 500, 0xCCFFFFFF);
+        heroAqiMeta.setPadding(0, dp(4), 0, 0);
+        aqiCol.addView(heroAqiMeta);
+        heroCard.addView(aqiCol);
+
         heroSun = tv("Terbit --:--\nTerbenam --:--", 12f, 500, 0xE6FFFFFF);
         heroSun.setGravity(Gravity.END);
         heroSun.setLineSpacing(dp(4), 1f);
@@ -214,33 +258,39 @@ public final class WeatherForecastActivity extends Activity {
         hTitle.setPadding(dp(4), 0, 0, dp(8));
         root.addView(hTitle);
 
-        HorizontalScrollView hsv = new HorizontalScrollView(this);
-        hsv.setHorizontalScrollBarEnabled(false);
-        hsv.setClipToPadding(false);
-        hsv.setClipChildren(false);
+        hourlyScroll = new HorizontalScrollView(this);
+        hourlyScroll.setHorizontalScrollBarEnabled(false);
+        hourlyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hourlyScroll.setClipToPadding(true);
+        hourlyScroll.setClipChildren(true);
+        hourlyScroll.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        hourlyScroll.setClipToOutline(true);
+        hourlyScroll.setHorizontalFadingEdgeEnabled(true);
+        hourlyScroll.setFadingEdgeLength(dp(48));
         LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        svlp.bottomMargin = dp(12);
-        hsv.setLayoutParams(svlp);
+        svlp.bottomMargin = dp(10);
+        hourlyScroll.setLayoutParams(svlp);
 
         hourlyRow = new LinearLayout(this);
         hourlyRow.setOrientation(LinearLayout.HORIZONTAL);
         hourlyRow.setClipChildren(false);
         hourlyRow.setClipToPadding(false);
-        hourlyRow.setPadding(dp(2), dp(4), dp(2), dp(4));
-        hsv.addView(hourlyRow);
-        root.addView(hsv);
+        hourlyRow.setPadding(dp(6), dp(10), dp(6), dp(10));
+        hourlyScroll.addView(hourlyRow);
+        root.addView(hourlyScroll);
 
         // 4. 5-Day Forecast Header + 5 Equal Light Liquid Glass Cards
         TextView dTitle = tv("PRAKIRAAN 5 HARI KE DEPAN", 10.5f, 600, 0xD9FFFFFF);
         dTitle.setLetterSpacing(0.14f);
-        dTitle.setPadding(dp(4), 0, 0, dp(8));
+        dTitle.setPadding(dp(4), 0, 0, dp(6));
         root.addView(dTitle);
 
         dailyRow = new LinearLayout(this);
         dailyRow.setOrientation(LinearLayout.HORIZONTAL);
         dailyRow.setClipChildren(false);
         dailyRow.setClipToPadding(false);
+        dailyRow.setPadding(0, dp(8), 0, dp(8));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         dailyRow.setLayoutParams(dlp);
@@ -265,6 +315,69 @@ public final class WeatherForecastActivity extends Activity {
         root.setBackground(gd);
     }
 
+    private void showWeatherSourceDialog() {
+        String cur = KeylessWeatherClient.getSource(this);
+        String[][] opts = {
+                {KeylessWeatherClient.SRC_AUTO, "Otomatis (BMKG Resmi + MET Norway · Tanpa Key)"},
+                {KeylessWeatherClient.SRC_BMKG, "BMKG Resmi Indonesia (Tanpa API Key)"},
+                {KeylessWeatherClient.SRC_METNO, "MET Norway / Yr.no Global (Tanpa API Key)"},
+                {KeylessWeatherClient.SRC_OPENMETEO, "Open-Meteo (Tanpa API Key)"},
+                {KeylessWeatherClient.SRC_ACCUWEATHER, "AccuWeather (Opsional · Pakai API Key)"}
+        };
+        String[] labels = new String[opts.length];
+        for (int i = 0; i < opts.length; i++) {
+            labels[i] = (opts[i][0].equals(cur) ? "✓  " : "    ") + opts[i][1];
+        }
+        android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_list_item_1, labels) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView t = (TextView) super.getView(position, convertView, parent);
+                t.setTypeface(font(500));
+                t.setTextColor(Color.WHITE);
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                return t;
+            }
+        };
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Pilih Sumber Cuaca")
+                .setAdapter(ad, (d, which) -> {
+                    String pick = opts[which][0];
+                    if (KeylessWeatherClient.SRC_ACCUWEATHER.equals(pick) && !AccuWeatherClient.hasApiKey(this)) {
+                        KeylessWeatherClient.setSource(this, pick);
+                        showAccuWeatherKeyDialog();
+                        return;
+                    }
+                    KeylessWeatherClient.setSource(this, pick);
+                    loadForecast();
+                })
+                .setNeutralButton("Atur Key AccuWeather", (d, w) -> showAccuWeatherKeyDialog())
+                .setNegativeButton("Tutup", null)
+                .show();
+    }
+
+    private void showAccuWeatherKeyDialog() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Masukkan API Key gratis dari developer.accuweather.com");
+        String cur = AccuWeatherClient.getApiKey(this);
+        if (!cur.isEmpty()) input.setText(cur);
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("AccuWeather API Key (Privat Lokal)")
+                .setMessage("AccuWeather mewajibkan API Key gratis (50 req/hari) dari developer.accuweather.com. Jika kosong atau error, otomatis fallback ke Open-Meteo.")
+                .setView(input)
+                .setPositiveButton("Simpan", (d, w) -> {
+                    AccuWeatherClient.setApiKey(this, input.getText().toString());
+                    loadForecast();
+                })
+                .setNeutralButton("Hapus Key", (d, w) -> {
+                    AccuWeatherClient.setApiKey(this, "");
+                    loadForecast();
+                })
+                .setNegativeButton("Tutup", null)
+                .show();
+    }
+
     private void loadForecast() {
         DeviceLocation.Info loc = DeviceLocation.get(this);
         if (eyebrowLabel != null) {
@@ -275,24 +388,196 @@ public final class WeatherForecastActivity extends Activity {
         }
         statusLabel.setText("Memperbarui...");
         new Thread(() -> {
-            ForecastData data = fetch(loc.lat, loc.lon);
+            ForecastData data = null;
+            String src = KeylessWeatherClient.getSource(this);
+            if ((KeylessWeatherClient.SRC_ACCUWEATHER.equals(src) || KeylessWeatherClient.SRC_AUTO.equals(src))
+                    && AccuWeatherClient.hasApiKey(this)) {
+                data = fetchAccuWeather(loc.lat, loc.lon, loc.city);
+            }
+            if (data == null && (KeylessWeatherClient.SRC_BMKG.equals(src) || KeylessWeatherClient.SRC_AUTO.equals(src))) {
+                KeylessWeatherClient.Snapshot bmkg = KeylessWeatherClient.fetchBmkg(loc.city);
+                if (bmkg != null) {
+                    data = fromKeylessSnapshot(bmkg);
+                    // Enrich BMKG's 3-day window to 5 days using keyless MET Norway or Open-Meteo if needed
+                    if (data.days.size() < 5) {
+                        ForecastData extra = fetch(loc.lat, loc.lon);
+                        if (extra != null) {
+                            if (data.sunrise.isEmpty()) data.sunrise = extra.sunrise;
+                            if (data.sunset.isEmpty()) data.sunset = extra.sunset;
+                            for (int i = data.days.size(); i < extra.days.size(); i++) {
+                                data.days.add(extra.days.get(i));
+                            }
+                        }
+                    }
+                }
+            }
+            if (data == null && (KeylessWeatherClient.SRC_METNO.equals(src) || KeylessWeatherClient.SRC_AUTO.equals(src))) {
+                KeylessWeatherClient.Snapshot met = KeylessWeatherClient.fetchMetNorway(loc.lat, loc.lon, loc.city);
+                if (met != null) {
+                    data = fromKeylessSnapshot(met);
+                    if (data.sunrise.isEmpty()) {
+                        data.sunrise = "06:15";
+                        data.sunset = "18:20";
+                    }
+                }
+            }
+            if (data == null) {
+                data = fetch(loc.lat, loc.lon);
+            }
+            if (data != null) {
+                data.aqi = KeylessWeatherClient.fetchAqiCached(this, loc.lat, loc.lon);
+            }
+            final ForecastData finalData = data;
             main.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                if (data == null) {
+                if (finalData == null) {
                     statusLabel.setText("Gagal memuat cuaca · Periksa Wi-Fi");
                     return;
                 }
-                bindData(data);
+                bindData(finalData);
             });
         }, "tvhome-weather-5d").start();
     }
 
+    private static ForecastData fromKeylessSnapshot(KeylessWeatherClient.Snapshot snap) {
+        ForecastData out = new ForecastData();
+        out.sourceName = snap.sourceName;
+        out.curTemp = snap.tempC;
+        out.feelsLike = snap.feelsLikeC;
+        out.humidity = Math.max(0, snap.humidity);
+        out.windKmh = Math.max(0, snap.windKmh);
+        out.curCode = snap.wmoCode;
+        out.curCondText = snap.condText;
+        out.isDay = snap.isDay;
+        for (KeylessWeatherClient.Slot sl : snap.hours) {
+            HourItem h = new HourItem();
+            h.time = sl.time;
+            h.temp = sl.tempC;
+            h.rainPct = sl.rainPct;
+            h.code = sl.wmoCode;
+            out.hours.add(h);
+        }
+        for (KeylessWeatherClient.Day dy : snap.days) {
+            DayItem d = new DayItem();
+            d.dayName = dy.dayName;
+            d.dateShort = dy.dateShort;
+            d.code = dy.wmoCode;
+            d.minT = dy.minT;
+            d.maxT = dy.maxT;
+            d.rainPct = dy.rainPct;
+            out.days.add(d);
+        }
+        return out;
+    }
+
+    private ForecastData fetchAccuWeather(double lat, double lon, String city) {
+        try {
+            AccuWeatherClient.Current cur = AccuWeatherClient.fetchCurrent(this, lat, lon, city);
+            JSONObject dailyRoot = AccuWeatherClient.fetchDaily5Json(this, lat, lon);
+            if (cur == null && dailyRoot == null) return null;
+            ForecastData out = new ForecastData();
+            out.sourceName = "AccuWeather";
+            if (cur != null) {
+                out.curTemp = cur.tempC;
+                out.feelsLike = cur.feelsLikeC;
+                out.humidity = Math.max(0, cur.humidity);
+                out.windKmh = cur.windKmh;
+                out.curCode = cur.wmoCode;
+                out.curCondText = cur.textId;
+                out.isDay = cur.isDay;
+            }
+            JSONArray hourly = AccuWeatherClient.fetchHourly12Json(this, lat, lon);
+            if (hourly != null) {
+                for (int i = 0; i < Math.min(10, hourly.length()); i++) {
+                    JSONObject h = hourly.optJSONObject(i);
+                    if (h == null) continue;
+                    HourItem it = new HourItem();
+                    String dt = h.optString("DateTime", "");
+                    it.time = dt.length() >= 16 ? dt.substring(11, 16) : dt;
+                    JSONObject tObj = h.optJSONObject("Temperature");
+                    it.temp = tObj != null ? (int) Math.round(tObj.optDouble("Value", 0)) : 0;
+                    it.rainPct = h.optInt("PrecipitationProbability", 0);
+                    it.code = AccuWeatherClient.mapAccuIconToWmo(h.optInt("WeatherIcon", 7));
+                    out.hours.add(it);
+                }
+            }
+            if (dailyRoot != null) {
+                JSONArray arr = dailyRoot.optJSONArray("DailyForecasts");
+                SimpleDateFormat inFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+                SimpleDateFormat outFmt = new SimpleDateFormat("dd MMM", new Locale("id", "ID"));
+                if (arr != null) {
+                    for (int i = 0; i < Math.min(5, arr.length()); i++) {
+                        JSONObject dObj = arr.optJSONObject(i);
+                        if (dObj == null) continue;
+                        if (i == 0) {
+                            JSONObject sun = dObj.optJSONObject("Sun");
+                            if (sun != null) {
+                                String sr = sun.optString("Rise", "");
+                                String ss = sun.optString("Set", "");
+                                out.sunrise = sr.length() >= 16 ? sr.substring(11, 16) : "";
+                                out.sunset = ss.length() >= 16 ? ss.substring(11, 16) : "";
+                            }
+                        }
+                        DayItem item = new DayItem();
+                        String ds = dObj.optString("Date", "");
+                        String ymd = ds.length() >= 10 ? ds.substring(0, 10) : ds;
+                        try {
+                            Date parsed = inFmt.parse(ymd);
+                            if (parsed != null) {
+                                Calendar cal = Calendar.getInstance();
+                                cal.setTime(parsed);
+                                item.dayName = DAYS_ID[cal.get(Calendar.DAY_OF_WEEK)];
+                                item.dateShort = outFmt.format(parsed);
+                            }
+                        } catch (Throwable ignored) {
+                            item.dayName = ymd;
+                            item.dateShort = "";
+                        }
+                        JSONObject temp = dObj.optJSONObject("Temperature");
+                        JSONObject minObj = temp != null ? temp.optJSONObject("Minimum") : null;
+                        JSONObject maxObj = temp != null ? temp.optJSONObject("Maximum") : null;
+                        item.minT = minObj != null ? (int) Math.round(minObj.optDouble("Value", 0)) : 0;
+                        item.maxT = maxObj != null ? (int) Math.round(maxObj.optDouble("Value", 0)) : 0;
+                        JSONObject dayPart = dObj.optJSONObject("Day");
+                        item.code = AccuWeatherClient.mapAccuIconToWmo(dayPart != null ? dayPart.optInt("Icon", 7) : 7);
+                        item.rainPct = dayPart != null ? dayPart.optInt("PrecipitationProbability", 0) : 0;
+                        out.days.add(item);
+                    }
+                }
+            }
+            return out;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private void bindData(ForecastData d) {
+        DeviceLocation.Info loc = DeviceLocation.get(this);
+        if (eyebrowLabel != null) {
+            eyebrowLabel.setText("PRAKIRAAN CUACA · " + d.sourceName.toUpperCase(Locale.ROOT)
+                    + " · " + loc.modeLabel().toUpperCase(Locale.ROOT));
+        }
         applyBackdrop(d.curCode, d.isDay);
         applyWeatherIcon(heroIcon, d.curCode);
         heroTemp.setText(d.curTemp + "°C");
-        heroCond.setText(weatherLabelId(d.curCode));
+        heroCond.setText(d.curCondText != null && !d.curCondText.isEmpty() ? d.curCondText : weatherLabelId(d.curCode));
         heroMeta.setText("Terasa " + d.feelsLike + "°C  ·  Kelembapan " + d.humidity + "%  ·  Angin " + d.windKmh + " km/j");
+        if (heroAqiBadge != null && heroAqiMeta != null) {
+            if (d.aqi != null && d.aqi.usAqi >= 0) {
+                int col = KeylessWeatherClient.aqiColor(d.aqi.usAqi);
+                heroAqiBadge.setText("AQI " + d.aqi.usAqi + " · " + KeylessWeatherClient.aqiCategoryId(d.aqi.usAqi));
+                heroAqiBadge.setTextColor(col);
+                GradientDrawable ab = new GradientDrawable();
+                ab.setCornerRadius(dp(99));
+                ab.setColor((col & 0x00FFFFFF) | 0x22000000);
+                ab.setStroke(dp(1), (col & 0x00FFFFFF) | 0x66000000);
+                heroAqiBadge.setBackground(ab);
+                heroAqiMeta.setText(String.format(Locale.US, "PM2.5 %.1f · PM10 %.1f µg/m³", d.aqi.pm25, d.aqi.pm10));
+            } else {
+                heroAqiBadge.setText("AQI --");
+                heroAqiMeta.setText("Kualitas udara belum tersedia");
+            }
+        }
         heroSun.setText("Terbit  " + d.sunrise + " WIB\nTerbenam  " + d.sunset + " WIB");
         String nowStr = new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date());
         statusLabel.setText("Diperbarui " + nowStr + " WIB");
@@ -309,8 +594,14 @@ public final class WeatherForecastActivity extends Activity {
             card.setClickable(true);
             card.setOnFocusChangeListener((v, f) -> {
                 v.invalidate();
-                float s = f ? 1.05f : 1f;
+                float s = f ? 1.04f : 1f;
                 v.animate().scaleX(s).scaleY(s).setDuration(120).start();
+                if (f && hourlyScroll != null) {
+                    hourlyScroll.post(() -> {
+                        int tx = v.getLeft() - (hourlyScroll.getWidth() - v.getWidth()) / 2;
+                        hourlyScroll.smoothScrollTo(Math.max(0, tx), 0);
+                    });
+                }
             });
 
             TextView tTime = tv(i == 0 ? "Sekarang" : h.time, 11f, 600, i == 0 ? 0xFF7DD3FC : 0xD9FFFFFF);

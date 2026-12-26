@@ -55,11 +55,13 @@ final class ControlCenter {
         void testLiveScore();
         void showWebRemoteInfo();
         void openTvGuide();
+        void openShowReminders();
         void openPrayerApp();
         void previewPrayerPopup();
         void openSleepTimer();
         void startScreensaver();
         void toggleAmbientMusic();
+        void openPopupDurations();
         void openTvSettings();
         void openLauncherMenu();
         void onClosed();
@@ -80,6 +82,8 @@ final class ControlCenter {
     private TextView liveScoreSub;
     private TextView remoteSub;
     private TextView prayerSub;
+    private TextView reminderSub;
+    private TextView popupDurSub;
     private View firstTile;
     private boolean open;
     private final java.util.Map<View, Integer> savedDescFocus = new java.util.IdentityHashMap<>();
@@ -207,6 +211,14 @@ final class ControlCenter {
             String ps = actions.nextPrayerStatus();
             prayerSub.setText(ps == null || ps.isEmpty() ? "Tahan OK: Tes Popup" : ps);
         }
+        if (reminderSub != null) {
+            int n = ShowReminders.loadAll(ctx).size();
+            String autoTag = PopupDurations.autoSwitchChannel(ctx) ? " · Auto-TV" : "";
+            reminderSub.setText(n > 0 ? (n + " aktif" + autoTag) : ("Atur jadwal" + autoTag));
+        }
+        if (popupDurSub != null) {
+            popupDurSub.setText(PopupDurations.summary(ctx));
+        }
     }
 
     private void buildView() {
@@ -231,7 +243,9 @@ final class ControlCenter {
 
         LinearLayout content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(12), dp(18), dp(11));
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
+        content.setPadding(dp(16), dp(10), dp(16), dp(8));
 
         // 1. Header
         LinearLayout headerTop = new LinearLayout(ctx);
@@ -242,7 +256,7 @@ final class ControlCenter {
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView eyebrow = label("CONTROL CENTER", 9.5f, 500, 0x99FFFFFF);
+        TextView eyebrow = label("CONTROL CENTER", 9f, 500, 0x99FFFFFF);
         eyebrow.setLetterSpacing(0.16f);
         titleCol.addView(eyebrow);
 
@@ -250,9 +264,9 @@ final class ControlCenter {
         clk.setFormat12Hour("h:mm");
         clk.setFormat24Hour("HH:mm");
         clk.setTextColor(Color.WHITE);
-        clk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
+        clk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
         clk.setIncludeFontPadding(false);
-        clk.setTypeface(font(300));
+        clk.setTypeface(font(600));
         titleCol.addView(clk);
         headerTop.addView(titleCol);
 
@@ -271,11 +285,11 @@ final class ControlCenter {
         weatherLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
         weatherLine.setFocusable(true);
         weatherLine.setClickable(true);
-        weatherLine.setPadding(dp(10), dp(5), dp(10), dp(5));
+        weatherLine.setPadding(dp(10), dp(4), dp(10), dp(4));
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wlp.topMargin = dp(4);
-        wlp.bottomMargin = dp(8);
+        wlp.topMargin = dp(3);
+        wlp.bottomMargin = dp(5);
         weatherLine.setLayoutParams(wlp);
         styleWeatherPill(false);
         weatherLine.setOnFocusChangeListener((v, focused) -> {
@@ -331,6 +345,15 @@ final class ControlCenter {
         prayerSub = prayerTile.findViewWithTag("sub");
         content.addView(makeRow(tvGuideTile, prayerTile));
 
+        // 5b. Grid Row 5: Pengingat TV (moved from top bar) + Durasi Semua Popup
+        View reminderTile = makeTile(R.drawable.ic_bell, "Pengingat TV", "Atur jadwal", 0xFFC084FC,
+                true, () -> { close(); actions.openShowReminders(); }, null);
+        reminderSub = reminderTile.findViewWithTag("sub");
+        View popupDurTile = makeTile(R.drawable.ic_timer, "Durasi Popup", PopupDurations.summary(ctx), 0xFF38BDF8,
+                false, () -> { close(); actions.openPopupDurations(); }, null);
+        popupDurSub = popupDurTile.findViewWithTag("sub");
+        content.addView(makeRow(reminderTile, popupDurTile));
+
         View spacer = new View(ctx);
         content.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
@@ -346,12 +369,13 @@ final class ControlCenter {
                 () -> { close(); actions.openLauncherMenu(); });
         content.addView(makeRow4(sleepPill, dreamPill, tvSettings, launcherMenu));
 
-        // Explicit D-pad focus graph across 4x2 tiles + 4 bottom pills
+        // Explicit D-pad focus graph across 5x2 tiles + 4 bottom pills
         View[][] grid = {
                 {wifiTile, btTile},
                 {storageTile, boostTile},
                 {liveScoreTile, remoteTile},
-                {tvGuideTile, prayerTile}
+                {tvGuideTile, prayerTile},
+                {reminderTile, popupDurTile}
         };
         weatherLine.setId(View.generateViewId());
         for (View[] r : grid) for (View cell : r) cell.setId(View.generateViewId());
@@ -372,28 +396,29 @@ final class ControlCenter {
                 if (r + 1 < grid.length) {
                     cell.setNextFocusDownId(grid[r + 1][c].getId());
                 } else {
-                    cell.setNextFocusDownId(c == 0 ? sleepPill.getId() : launcherMenu.getId());
+                    cell.setNextFocusDownId(c == 0 ? sleepPill.getId() : tvSettings.getId());
                 }
                 cell.setNextFocusLeftId(c == 1 ? grid[r][0].getId() : cell.getId());
                 cell.setNextFocusRightId(c == 0 ? grid[r][1].getId() : cell.getId());
             }
         }
-        sleepPill.setNextFocusUpId(tvGuideTile.getId());
+
+        sleepPill.setNextFocusUpId(reminderTile.getId());
         sleepPill.setNextFocusDownId(sleepPill.getId());
         sleepPill.setNextFocusLeftId(sleepPill.getId());
         sleepPill.setNextFocusRightId(dreamPill.getId());
 
-        dreamPill.setNextFocusUpId(tvGuideTile.getId());
+        dreamPill.setNextFocusUpId(reminderTile.getId());
         dreamPill.setNextFocusDownId(dreamPill.getId());
         dreamPill.setNextFocusLeftId(sleepPill.getId());
         dreamPill.setNextFocusRightId(tvSettings.getId());
 
-        tvSettings.setNextFocusUpId(prayerTile.getId());
+        tvSettings.setNextFocusUpId(popupDurTile.getId());
         tvSettings.setNextFocusDownId(tvSettings.getId());
         tvSettings.setNextFocusLeftId(dreamPill.getId());
         tvSettings.setNextFocusRightId(launcherMenu.getId());
 
-        launcherMenu.setNextFocusUpId(prayerTile.getId());
+        launcherMenu.setNextFocusUpId(popupDurTile.getId());
         launcherMenu.setNextFocusDownId(launcherMenu.getId());
         launcherMenu.setNextFocusLeftId(tvSettings.getId());
         launcherMenu.setNextFocusRightId(launcherMenu.getId());
@@ -419,9 +444,11 @@ final class ControlCenter {
     private LinearLayout makeRow(View left, View right) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(5.5f);
+        rlp.bottomMargin = dp(4.5f);
         row.setLayoutParams(rlp);
 
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -437,6 +464,8 @@ final class ControlCenter {
     private LinearLayout makeRow4(View a, View b, View c, View d) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp.bottomMargin = dp(4);
@@ -478,14 +507,14 @@ final class ControlCenter {
                           boolean isLeftCol, Runnable onClick, Runnable onLongClick) {
         LinearLayout tile = new LinearLayout(ctx);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(12), dp(8), dp(12), dp(8));
+        tile.setPadding(dp(11), dp(6), dp(11), dp(6));
         tile.setFocusable(true);
         tile.setClickable(true);
 
         FrameLayout iconWrap = new FrameLayout(ctx);
-        int ibox = dp(26);
+        int ibox = dp(22);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ibox, ibox);
-        ilp.bottomMargin = dp(5);
+        ilp.bottomMargin = dp(3);
         iconWrap.setLayoutParams(ilp);
         GradientDrawable ibg = new GradientDrawable();
         ibg.setShape(GradientDrawable.OVAL);
@@ -495,7 +524,7 @@ final class ControlCenter {
         ImageView iv = new ImageView(ctx);
         iv.setImageResource(iconRes);
         iv.setImageTintList(ColorStateList.valueOf(accentColor));
-        iconWrap.addView(iv, new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
+        iconWrap.addView(iv, new FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER));
         tile.addView(iconWrap);
 
         TextView tvTitle = label(title, 12.5f, 600, Color.WHITE);
@@ -513,7 +542,7 @@ final class ControlCenter {
 
         tile.setOnFocusChangeListener((v, focused) -> {
             applyTileStyle(tile, tvTitle, tvSub, iv, iconWrap, accentColor, focused);
-            v.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f).setDuration(130).start();
+            v.animate().scaleX(focused ? 1.025f : 1f).scaleY(focused ? 1.025f : 1f).setDuration(130).start();
         });
         tile.setOnClickListener(v -> {
             if (onClick != null) onClick.run();
@@ -540,7 +569,7 @@ final class ControlCenter {
         LinearLayout pill = new LinearLayout(ctx);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(8), dp(9), dp(8), dp(9));
+        pill.setPadding(dp(7), dp(7), dp(7), dp(7));
         pill.setFocusable(true);
         pill.setClickable(true);
 
@@ -558,7 +587,7 @@ final class ControlCenter {
         applyPillStyle(pill, tv, iv, false);
         pill.setOnFocusChangeListener((v, focused) -> {
             applyPillStyle(pill, tv, iv, focused);
-            v.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f).setDuration(130).start();
+            v.animate().scaleX(focused ? 1.025f : 1f).scaleY(focused ? 1.025f : 1f).setDuration(130).start();
         });
         pill.setOnClickListener(v -> {
             if (onClick != null) onClick.run();

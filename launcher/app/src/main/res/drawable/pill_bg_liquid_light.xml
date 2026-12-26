@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Focused: luminous frosted-white liquid glass capsule -->
+    <item android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#FCFFFFFF"
+                        android:endColor="#EAEAF3FF" />
+                    <stroke android:width="1.5dp" android:color="#FFFFFFFF" />
+                    <corners android:radius="21dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+
+    <!-- Active toggle state (e.g. reorder mode) -->
+    <item android:state_activated="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#666EC1FF" />
+            <stroke android:width="1.5dp" android:color="#FF93D5FF" />
+            <corners android:radius="21dp" />
+        </shape>
+    </item>
+
+    <!-- Rest: bright translucent Light Liquid Glass with upper specular sheen + frosted glass rim -->
+    <item>
+        <layer-list>
+            <!-- Translucent frosted white body -->
+            <item>
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#48FFFFFF"
+                        android:centerColor="#26FFFFFF"
+                        android:endColor="#32FFFFFF" />
+                    <corners android:radius="21dp" />
+                </shape>
+            </item>
+            <!-- Upper curved specular highlight sheen -->
+            <item android:bottom="16dp" android:left="2dp" android:right="2dp" android:top="1dp">
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#42FFFFFF"
+                        android:endColor="#00FFFFFF" />
+                    <corners android:radius="20dp" />
+                </shape>
+            </item>
+            <!-- Crisp bright glass rim -->
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@android:color/transparent" />
+                    <stroke android:width="1.15dp" android:color="#78FFFFFF" />
+                    <corners android:radius="21dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>

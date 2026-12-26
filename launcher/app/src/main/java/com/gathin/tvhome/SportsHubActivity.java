@@ -43,8 +43,10 @@ import java.util.concurrent.Executors;
 public class SportsHubActivity extends Activity {
     // {sportPath, leagueSlug, displayName}
     private static final String[][] LEAGUES = {
+            {"timnas", "timnas_id", "Timnas Indonesia"},
             {"soccer", "idn.1", "BRI Super League"},
             {"soccer", "fifa.worldq.afc", "WCQ Asia"},
+            {"soccer", "aff.championship", "Piala AFF"},
             {"soccer", "afc.champions", "AFC Champions"},
             {"soccer", "eng.1", "Premier League"},
             {"soccer", "esp.1", "La Liga"},
@@ -121,6 +123,8 @@ public class SportsHubActivity extends Activity {
 
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
+        root.setClipChildren(true);
+        root.setClipToPadding(true);
         root.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF0A1424, 0xFF06080E, 0xFF101D2B}
@@ -128,6 +132,8 @@ public class SportsHubActivity extends Activity {
 
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setClipChildren(true);
+        outer.setClipToPadding(true);
         outer.setPadding(dp(44), dp(22), dp(44), dp(22));
 
         // Header Row
@@ -143,13 +149,21 @@ public class SportsHubActivity extends Activity {
         tblp.bottomMargin = dp(10);
         outer.addView(titleBar, tblp);
 
-        // Horizontally Scrollable League Tabs
+        // Horizontally Scrollable League Tabs (strictly clipped to bounds so fade never bleeds past margin)
         tabScroll = new HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
-        tabScroll.setClipToPadding(false);
+        tabScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        tabScroll.setClipChildren(true);
+        tabScroll.setClipToPadding(true);
+        tabScroll.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        tabScroll.setClipToOutline(true);
+        tabScroll.setHorizontalFadingEdgeEnabled(true);
+        tabScroll.setFadingEdgeLength(dp(44));
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setPadding(dp(2), dp(2), dp(2), dp(2));
+        tabRow.setClipChildren(false);
+        tabRow.setClipToPadding(false);
+        tabRow.setPadding(dp(6), dp(8), dp(6), dp(8));
         for (int i = 0; i < LEAGUES.length; i++) {
             final int idx = i;
             TextView tab = label(LEAGUES[i][2], 12f, 600, Color.WHITE);
@@ -299,8 +313,15 @@ public class SportsHubActivity extends Activity {
         pendingFetch = () -> {
             if (seq != loadSeq || net.isShutdown()) return;
             net.execute(() -> {
-                List<Row> rows = fetchStandings(sport, slug, isBasket);
-                List<MatchItem> matches = fetchScores(sport, slug);
+                List<Row> rows;
+                List<MatchItem> matches;
+                if ("timnas".equals(sport)) {
+                    rows = fetchTimnasStandings();
+                    matches = fetchTimnasScores();
+                } else {
+                    rows = fetchStandings(sport, slug, isBasket);
+                    matches = fetchScores(sport, slug);
+                }
                 if (!rows.isEmpty() || !matches.isEmpty()) {
                     cache.put(cacheKey, new LeagueData(rows, matches));
                 }
@@ -398,9 +419,15 @@ public class SportsHubActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(8), dp(header ? 5 : 6), dp(8), dp(header ? 7 : 6));
         if (!header) {
+            boolean isIndonesia = team != null && team.toLowerCase(Locale.ROOT).contains("indonesia");
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(8));
-            bg.setColor(zone > 0 ? 0x184ADE80 : (zone < 0 ? 0x18F87171 : 0x0CFFFFFF));
+            if (isIndonesia) {
+                bg.setColor(0x36EF4444);
+                bg.setStroke(dp(1), 0x88FCA5A5);
+            } else {
+                bg.setColor(zone > 0 ? 0x184ADE80 : (zone < 0 ? 0x18F87171 : 0x0CFFFFFF));
+            }
             row.setBackground(bg);
         }
         int c = header ? 0x99FFFFFF : Color.WHITE;
@@ -438,6 +465,62 @@ public class SportsHubActivity extends Activity {
         lp.bottomMargin = dp(4);
         row.setLayoutParams(lp);
         return row;
+    }
+
+    private static List<Row> fetchTimnasStandings() {
+        List<Row> out = new ArrayList<>();
+        appendIndonesiaGroup("KUALIFIKASI PIALA DUNIA AFC", "fifa.worldq.afc", out);
+        appendIndonesiaGroup("PIALA AFF / ASEAN CUP", "aff.championship", out);
+        return out;
+    }
+
+    private static void appendIndonesiaGroup(String titlePrefix, String slug, List<Row> out) {
+        try {
+            String body = httpGet("https://site.api.espn.com/apis/v2/sports/soccer/" + slug + "/standings");
+            if (body == null) return;
+            JSONObject root = new JSONObject(body);
+            JSONArray children = root.optJSONArray("children");
+            if (children == null) return;
+            for (int ci = 0; ci < children.length(); ci++) {
+                JSONObject ch = children.optJSONObject(ci);
+                if (ch == null) continue;
+                JSONObject stObj = ch.optJSONObject("standings");
+                JSONArray entries = stObj != null ? stObj.optJSONArray("entries") : null;
+                if (entries == null) continue;
+                boolean hasId = false;
+                for (int i = 0; i < entries.length(); i++) {
+                    JSONObject e = entries.optJSONObject(i);
+                    JSONObject team = e != null ? e.optJSONObject("team") : null;
+                    String dn = team != null ? team.optString("displayName", "") : "";
+                    if (dn.toLowerCase(Locale.ROOT).contains("indonesia")) {
+                        hasId = true;
+                        break;
+                    }
+                }
+                if (hasId) {
+                    Row hdr = new Row();
+                    String gName = ch.optString("name", "").trim();
+                    hdr.sectionHeader = titlePrefix + (gName.isEmpty() ? "" : "  ·  " + gName);
+                    out.add(hdr);
+                    parseEntries(entries, false, out);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static List<MatchItem> fetchTimnasScores() {
+        List<MatchItem> prioritized = new ArrayList<>();
+        List<MatchItem> others = new ArrayList<>();
+        for (String slug : new String[]{"fifa.worldq.afc", "aff.championship"}) {
+            List<MatchItem> list = fetchScores("soccer", slug);
+            for (MatchItem m : list) {
+                String joined = (m.home + " " + m.away).toLowerCase(Locale.ROOT);
+                if (joined.contains("indonesia")) prioritized.add(m);
+                else others.add(m);
+            }
+        }
+        prioritized.addAll(others);
+        return prioritized;
     }
 
     private static List<Row> fetchStandings(String sport, String slug, boolean isBasket) {

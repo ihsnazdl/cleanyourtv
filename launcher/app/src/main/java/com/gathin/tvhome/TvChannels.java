@@ -51,7 +51,10 @@ final class TvChannels {
     private static final Uri EPG_PROGRAMS_URI = Uri.parse("content://android.media.tv/program");
     private static final Uri WATCH_NEXT_URI = Uri.parse("content://android.media.tv/watch_next_program");
     private static final int MAX_PROGRAMS_PER_CHANNEL = 12;
+    private static final int MAX_SPARKLE_RECENT = 20;
     private static final int MAX_CHANNELS = 16;
+    private static final String PREF_SPARKLE_HISTORY = "sparkle_recent_history";
+    private static final String KEY_SPARKLE_HISTORY_JSON = "items_v1";
 
     private static final Set<String> BLOCKED_PKGS = new HashSet<>(Arrays.asList(
             "com.tcl.browser",
@@ -149,6 +152,7 @@ final class TvChannels {
     private volatile ChannelRow pinnedRow;
     private volatile ChannelRow watchNextRow;
     private volatile List<ChannelRow> rows = Collections.emptyList();
+    private volatile int logoEpoch = 0;
     private android.database.ContentObserver observer;
     private boolean observing;
     private Runnable onAutoRefresh;
@@ -156,7 +160,10 @@ final class TvChannels {
     TvChannels(Context ctx, Handler handler) {
         this.appContext = ctx.getApplicationContext();
         this.mainHandler = handler;
-        this.channelLogos = new TvChannelLogos(ctx, handler);
+        this.channelLogos = new TvChannelLogos(ctx, handler, () -> {
+            logoEpoch++;
+            if (onAutoRefresh != null) mainHandler.post(onAutoRefresh);
+        });
         this.liveEpg = new LiveEpg(ctx, handler, () -> {
             if (onAutoRefresh != null) load(onAutoRefresh);
         });
@@ -425,10 +432,13 @@ final class TvChannels {
                 int cmp = Integer.compare(b.weight, a.weight);
                 return cmp != 0 ? cmp : Long.compare(b.id, a.id);
             });
-            if (progs.size() > MAX_PROGRAMS_PER_CHANNEL) {
-                progs = new ArrayList<>(progs.subList(0, MAX_PROGRAMS_PER_CHANNEL));
-            }
             String pkg = entry.getValue()[0];
+            int limit = SPARKLE_PKG.equals(pkg) ? MAX_SPARKLE_RECENT : MAX_PROGRAMS_PER_CHANNEL;
+            if (SPARKLE_PKG.equals(pkg)) {
+                progs = mergeSparkleHistory(progs, limit);
+            } else if (progs.size() > limit) {
+                progs = new ArrayList<>(progs.subList(0, limit));
+            }
             String chName = entry.getValue()[1];
             String appName = appLabel(pm, pkg);
             String header;
@@ -456,6 +466,80 @@ final class TvChannels {
         }
         android.util.Log.i("TvHomePreview", "Channels loaded: " + summary);
         return out;
+    }
+
+    /**
+     * Keeps up to {@code limit} (20) Sparkle TV recent channels: live TvProvider items always
+     * come first in Sparkle's exact recency order, followed by previously watched Sparkle channels
+     * remembered in SharedPreferences so the row scales to 20 even if Sparkle caps TvProvider lower.
+     */
+    private List<Program> mergeSparkleHistory(List<Program> fresh, int limit) {
+        List<Program> merged = new ArrayList<>(limit);
+        Set<String> seen = new HashSet<>();
+        for (Program p : fresh) {
+            if (merged.size() >= limit) break;
+            String k = sparkleDedupKey(p.title, p.intentUri);
+            if (!k.isEmpty() && seen.add(k)) {
+                merged.add(p);
+            }
+        }
+        android.content.SharedPreferences prefs = appContext.getSharedPreferences(PREF_SPARKLE_HISTORY, Context.MODE_PRIVATE);
+        String saved = prefs.getString(KEY_SPARKLE_HISTORY_JSON, "");
+        if (merged.size() < limit && saved != null && !saved.isEmpty()) {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(saved);
+                for (int i = 0; i < arr.length() && merged.size() < limit; i++) {
+                    org.json.JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String title = o.optString("t", "");
+                    String intentUri = o.optString("i", "");
+                    String k = sparkleDedupKey(title, intentUri);
+                    if (k.isEmpty() || !seen.add(k)) continue;
+                    String epg = liveEpg.currentShow(title);
+                    merged.add(new Program(
+                            o.optLong("id", 0L),
+                            0,
+                            SPARKLE_PKG,
+                            title,
+                            epg,
+                            o.optString("p", ""),
+                            o.optString("th", ""),
+                            intentUri,
+                            o.optString("pv", "")
+                    ));
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            org.json.JSONArray out = new org.json.JSONArray();
+            for (Program p : merged) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("id", p.id);
+                o.put("t", p.title);
+                o.put("p", p.posterUri);
+                o.put("th", p.thumbnailUri);
+                o.put("i", p.intentUri);
+                o.put("pv", p.previewVideoUri);
+                out.put(o);
+            }
+            prefs.edit().putString(KEY_SPARKLE_HISTORY_JSON, out.toString()).apply();
+        } catch (Throwable ignored) {
+        }
+        android.util.Log.i("TvHomePreview", "Sparkle recent channels: raw=" + fresh.size() + " merged=" + merged.size());
+        ChannelAutoTuner.rememberSparkleChannels(appContext, fresh);
+        ChannelAutoTuner.rememberSparkleChannels(appContext, merged);
+        return merged;
+    }
+
+    private static String sparkleDedupKey(String title, String intentUri) {
+        if (title != null && !title.trim().isEmpty()) {
+            return "t:" + title.trim().toLowerCase(java.util.Locale.ROOT);
+        }
+        if (intentUri != null && !intentUri.trim().isEmpty()) {
+            return "i:" + intentUri.trim();
+        }
+        return "";
     }
 
     private static Map<Long, String> queryCurrentEpg(ContentResolver cr) {
@@ -709,6 +793,41 @@ final class TvChannels {
         Toast.makeText(ctx, p.title.isEmpty() ? p.pkg : p.title, Toast.LENGTH_SHORT).show();
     }
 
+    static final class SafeFocusLayoutManager extends LinearLayoutManager {
+        private final int safeEdgePx;
+
+        SafeFocusLayoutManager(Context ctx, int safeEdgePx) {
+            super(ctx, HORIZONTAL, false);
+            this.safeEdgePx = safeEdgePx;
+        }
+
+        @Override
+        public boolean requestChildRectangleOnScreen(@NonNull RecyclerView parent, @NonNull View child,
+                                                   @NonNull android.graphics.Rect rect, boolean immediate,
+                                                   boolean focusedChildVisible) {
+            android.graphics.Rect padded = new android.graphics.Rect(
+                    rect.left - safeEdgePx, rect.top, rect.right + safeEdgePx, rect.bottom);
+            return super.requestChildRectangleOnScreen(parent, child, padded, immediate, focusedChildVisible);
+        }
+    }
+
+    static final class EdgeSpaceDecoration extends RecyclerView.ItemDecoration {
+        private final int edgePx;
+
+        EdgeSpaceDecoration(int edgePx) {
+            this.edgePx = edgePx;
+        }
+
+        @Override
+        public void getItemOffsets(@NonNull android.graphics.Rect outRect, @NonNull View view,
+                                   @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+            int pos = parent.getChildAdapterPosition(view);
+            if (pos == RecyclerView.NO_POSITION) return;
+            if (pos == 0) outRect.left = edgePx;
+            if (pos == state.getItemCount() - 1) outRect.right = edgePx;
+        }
+    }
+
     static final class RowHolder extends RecyclerView.ViewHolder {
         private static final RecyclerView.RecycledViewPool SHARED_POOL = new RecyclerView.RecycledViewPool();
         static {
@@ -723,13 +842,17 @@ final class TvChannels {
             super(root);
             title = root.findViewById(R.id.channelTitle);
             list = root.findViewById(R.id.channelList);
-            LinearLayoutManager lm = new LinearLayoutManager(root.getContext(), LinearLayoutManager.HORIZONTAL, false);
+            float d = root.getResources().getDisplayMetrics().density;
+            SafeFocusLayoutManager lm = new SafeFocusLayoutManager(root.getContext(), Math.round(74 * d));
             lm.setInitialPrefetchItemCount(5);
             list.setLayoutManager(lm);
             list.setHasFixedSize(true);
             list.setRecycledViewPool(SHARED_POOL);
             list.setItemViewCacheSize(4);
             list.setItemAnimator(null);
+            list.setHorizontalFadingEdgeEnabled(true);
+            list.setFadingEdgeLength(Math.round(64 * d));
+            list.addItemDecoration(new EdgeSpaceDecoration(Math.round(66 * d)));
             adapter = new ProgramAdapter(channels, nav);
             list.setAdapter(adapter);
         }
@@ -746,6 +869,7 @@ final class TvChannels {
         private final int layoutRes;
         private List<Program> items = Collections.emptyList();
         private int channelIndex;
+        private int boundLogoEpoch = -1;
 
         ProgramAdapter(TvChannels channels, RowNavListener nav) {
             this(channels, nav, R.layout.item_channel_program);
@@ -758,9 +882,11 @@ final class TvChannels {
         }
 
         void setData(List<Program> items, int channelIndex) {
-            if (this.channelIndex == channelIndex && samePrograms(this.items, items)) return;
+            int ep = channels.logoEpoch;
+            if (this.channelIndex == channelIndex && this.boundLogoEpoch == ep && samePrograms(this.items, items)) return;
             this.items = items;
             this.channelIndex = channelIndex;
+            this.boundLogoEpoch = ep;
             notifyDataSetChanged();
         }
 
@@ -806,7 +932,7 @@ final class TvChannels {
                 return false;
             });
             h.card.setOnFocusChangeListener((v, focused) -> {
-                float scale = focused ? 1.07f : 1.0f;
+                float scale = focused ? 1.055f : 1.0f;
                 v.animate().scaleX(scale).scaleY(scale).setDuration(140).start();
                 v.setTranslationZ(focused ? 8f : 0f);
                 h.title.setTextColor(focused ? 0xFFFFFFFF : 0xB3FFFFFF);

@@ -9,11 +9,42 @@ public class PrayerReceiver extends BroadcastReceiver {
     private static final String TAG = "PrayerReceiver";
     public static final String ACTION_PREVIEW_ALARM = "com.majnioui.tv.prayer.ACTION_PREVIEW_ALARM";
     public static final String ACTION_SET_LOCATION = "com.majnioui.tv.prayer.ACTION_SET_LOCATION";
+    public static final String ACTION_SET_DURATION = "com.majnioui.tv.prayer.ACTION_SET_DURATION";
+    public static final String ACTION_SYNC_TIMES = "com.majnioui.tv.prayer.ACTION_SYNC_TIMES";
 
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent != null ? intent.getAction() : null;
         Log.i(TAG, "onReceive: " + action);
+
+        if (ACTION_SET_DURATION.equals(action)) {
+            int sec = intent.getIntExtra(PrayerOverlayService.EXTRA_DURATION_SECONDS, -1);
+            if (sec > 0) PrayerOverlayService.setDurationSec(context, sec);
+            return;
+        }
+
+        if (ACTION_SYNC_TIMES.equals(action)) {
+            String day = intent.getStringExtra("date");
+            String place = intent.getStringExtra("place");
+            String[] times = intent.getStringArrayExtra("times");
+            int[] minutes = intent.getIntArrayExtra("minutes");
+            String imsak = intent.getStringExtra("imsak");
+            int imsakMin = intent.getIntExtra("imsak_min", -1);
+            String hijri = intent.getStringExtra("hijri");
+            if (day != null && times != null && times.length == PrayerScheduler.NAMES.length
+                    && minutes != null && minutes.length == PrayerScheduler.NAMES.length) {
+                String cleanPlace = (place != null && !place.trim().isEmpty())
+                        ? place.trim() : PrayerScheduler.place(context);
+                Log.i(TAG, "Synced Kemenag prayer times for " + day + " (" + cleanPlace + "): Asr=" + times[3] + ", Maghrib=" + times[4]);
+                PrayerScheduler.markSyncedKemenagDate(context, day);
+                PrayerScheduler.saveTimingsAndSchedule(context, day, PrayerScheduler.NAMES, times, minutes,
+                        cleanPlace, imsak, imsakMin);
+                if (hijri != null && !hijri.trim().isEmpty()) {
+                    PrayerScheduler.saveHijri(context, hijri.trim());
+                }
+            }
+            return;
+        }
 
         if (ACTION_SET_LOCATION.equals(action)) {
             double lat = intent.getDoubleExtra("lat", Double.NaN);
@@ -30,7 +61,8 @@ public class PrayerReceiver extends BroadcastReceiver {
             String name = intent.getStringExtra(PrayerScheduler.EXTRA_PRAYER_NAME);
             String time = intent.getStringExtra(PrayerScheduler.EXTRA_PRAYER_TIME);
             String place = intent.getStringExtra(PrayerScheduler.EXTRA_PLACE);
-            PrayerOverlayService.show(context, name, time, place, true);
+            int dur = intent.getIntExtra(PrayerOverlayService.EXTRA_DURATION_SECONDS, -1);
+            PrayerOverlayService.show(context, name, time, place, true, dur);
             return;
         }
 

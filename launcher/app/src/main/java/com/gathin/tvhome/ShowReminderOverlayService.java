@@ -79,11 +79,21 @@ public class ShowReminderOverlayService extends Service {
     };
 
     public static void show(Context ctx, String title, String channel, String time, boolean silent) {
+        show(ctx, title, channel, time, silent, 0, false);
+    }
+
+    public static void show(Context ctx, String title, String channel, String time, boolean silent, int preMinutes) {
+        show(ctx, title, channel, time, silent, preMinutes, false);
+    }
+
+    public static void show(Context ctx, String title, String channel, String time, boolean silent, int preMinutes, boolean autoSwitch) {
         Intent i = new Intent(ctx, ShowReminderOverlayService.class);
         i.putExtra(ShowReminders.EXTRA_TITLE, title == null ? "Tayangan TV" : title);
         i.putExtra(ShowReminders.EXTRA_CHANNEL, channel == null ? "" : channel);
         i.putExtra(ShowReminders.EXTRA_TIME, time == null ? "" : time);
         i.putExtra(ShowReminders.EXTRA_SILENT, silent);
+        i.putExtra(ShowReminders.EXTRA_PRE_MINUTES, preMinutes);
+        i.putExtra(ShowReminders.EXTRA_AUTO_SWITCH, autoSwitch);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ctx.startForegroundService(i);
         } else {
@@ -102,22 +112,45 @@ public class ShowReminderOverlayService extends Service {
         String channel = intent != null ? intent.getStringExtra(ShowReminders.EXTRA_CHANNEL) : "";
         String time = intent != null ? intent.getStringExtra(ShowReminders.EXTRA_TIME) : "";
         boolean silent = intent != null && intent.getBooleanExtra(ShowReminders.EXTRA_SILENT, false);
+        int preMinutes = intent != null ? intent.getIntExtra(ShowReminders.EXTRA_PRE_MINUTES, 0) : 0;
+        boolean autoSwitch = intent != null && intent.getBooleanExtra(ShowReminders.EXTRA_AUTO_SWITCH, false);
         if (title == null || title.isEmpty()) title = "Tayangan TV";
         if (channel == null) channel = "";
         if (time == null) time = "";
 
         startForeground(NOTIFICATION_ID, buildNotification(title, channel, time, silent));
 
+        // On-time show alert with Auto-Switch enabled: tune directly to channel/app after short visual lead-in
+        final String tuneTarget = channel;
+        final boolean shouldAutoTune = (preMinutes <= 0) && autoSwitch && !tuneTarget.isEmpty();
+        if (shouldAutoTune) {
+            handler.postDelayed(() -> {
+                ChannelAutoTuner.TuneResult res = ChannelAutoTuner.tune(ShowReminderOverlayService.this, tuneTarget);
+                Log.i(TAG, "Auto-switch result for '" + tuneTarget + "': ok=" + res.ok + " exact=" + res.exactChannel + " msg=" + res.message);
+                if (!res.ok || !res.exactChannel) {
+                    Toast.makeText(getApplicationContext(), res.message, Toast.LENGTH_LONG).show();
+                }
+            }, 900L);
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             Log.w(TAG, "SYSTEM_ALERT_WINDOW not granted to tvhome");
-            String msg = "Pengingat TV: " + title + (channel.isEmpty() ? "" : " di " + channel);
+            String msg = (preMinutes > 0 ? preMinutes + " menit lagi: " : "Dimulai sekarang: ")
+                    + title + (channel.isEmpty() ? "" : " di " + channel);
             handler.post(() -> Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_LONG).show());
-            stopForeground(true);
-            stopSelf();
+            if (shouldAutoTune) {
+                handler.postDelayed(() -> {
+                    stopForeground(true);
+                    stopSelf();
+                }, 1400L);
+            } else {
+                stopForeground(true);
+                stopSelf();
+            }
             return START_NOT_STICKY;
         }
 
-        showGlassPopup(title, channel, time);
+        showGlassPopup(title, channel, time, preMinutes, autoSwitch);
         return START_NOT_STICKY;
     }
 
@@ -155,11 +188,12 @@ public class ShowReminderOverlayService extends Service {
                 .build();
     }
 
-    private void showGlassPopup(String title, String channel, String time) {
+    private void showGlassPopup(String title, String channel, String time, int preMinutes, boolean autoSwitch) {
         removeViewNow();
         dismissing = false;
         handler.removeCallbacks(tickRunnable);
-        secondsRemaining = DURATION_SECONDS;
+        final int totalSec = PopupDurations.reminderSec(this);
+        secondsRemaining = totalSec;
 
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) {
@@ -227,14 +261,24 @@ public class ShowReminderOverlayService extends Service {
         eyebrowRow.setOrientation(LinearLayout.HORIZONTAL);
         eyebrowRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        String eyebrowText = channel.isEmpty()
-                ? "PENGINGAT TAYANGAN TV"
-                : ("PENGINGAT TAYANGAN · " + channel).toUpperCase(Locale.ROOT);
+        String eyebrowText;
+        int eyebrowColor;
+        if (preMinutes > 0) {
+            eyebrowText = channel.isEmpty()
+                    ? ("SEGERA TAYANG · " + preMinutes + " MENIT LAGI")
+                    : ("SEGERA TAYANG · " + preMinutes + " MNT LAGI · " + channel).toUpperCase(Locale.ROOT);
+            eyebrowColor = 0xFFFBBF24;
+        } else {
+            eyebrowText = channel.isEmpty()
+                    ? "TAYANGAN DIMULAI SEKARANG"
+                    : ("DIMULAI SEKARANG · " + channel).toUpperCase(Locale.ROOT);
+            eyebrowColor = 0xFF7DD3FC;
+        }
         TextView eyebrow = new TextView(this);
         eyebrow.setText(eyebrowText);
         eyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         eyebrow.setLetterSpacing(0.09f);
-        eyebrow.setTextColor(0x9EFFFFFF);
+        eyebrow.setTextColor(eyebrowColor);
         eyebrow.setTypeface(fontMedium);
         eyebrow.setSingleLine(true);
         eyebrow.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -282,7 +326,25 @@ public class ShowReminderOverlayService extends Service {
         }
 
         TextView subView = new TextView(this);
-        subView.setText(channel.isEmpty() ? "Waktunya menonton acara ini" : "Segera tayang di " + channel);
+        String subTxt;
+        if (preMinutes > 0) {
+            if (!channel.isEmpty() && autoSwitch) {
+                subTxt = "Auto-pindah ke " + channel + " dalam " + preMinutes + " mnt";
+            } else {
+                subTxt = channel.isEmpty()
+                        ? "Bersiap, tayang " + preMinutes + " menit lagi"
+                        : "Segera tayang di " + channel + " (" + preMinutes + " mnt lagi)";
+            }
+        } else {
+            if (!channel.isEmpty() && autoSwitch) {
+                subTxt = "Pindah otomatis ke " + channel + "...";
+            } else {
+                subTxt = channel.isEmpty()
+                        ? "Waktunya menonton acara ini sekarang!"
+                        : "Sedang dimulai di " + channel;
+            }
+        }
+        subView.setText(subTxt);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         subView.setTextColor(0xC2FFFFFF);
         subView.setTypeface(fontRegular);
@@ -357,7 +419,7 @@ public class ShowReminderOverlayService extends Service {
 
         progressFill.setPivotX(0f);
         progressAnim = ValueAnimator.ofFloat(1f, 0f);
-        progressAnim.setDuration(DURATION_SECONDS * 1000L);
+        progressAnim.setDuration(totalSec * 1000L);
         progressAnim.setInterpolator(new LinearInterpolator());
         progressAnim.addUpdateListener(a -> progressFill.setScaleX((float) a.getAnimatedValue()));
         progressAnim.start();

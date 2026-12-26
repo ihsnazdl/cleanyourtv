@@ -29,6 +29,35 @@
         android:layout_height="match_parent"
         android:importantForAccessibility="no" />
 
+    <!-- Cinematic content backdrop for the focused app (movies/shows/videos/stadium/mosque; NOT icons).
+         Two layers allow silky crossfades between apps; fades out for Sparkle TV or gradient-fallback apps. -->
+    <ImageView
+        android:id="@+id/appBackdropPrev"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:alpha="0"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
+    <ImageView
+        android:id="@+id/appBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:alpha="0"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
+    <View
+        android:id="@+id/appBackdropScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_app_backdrop_scrim"
+        android:alpha="0"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
     <!-- Cinematic top shelf (cinematic_home): the focused dock app's artwork, a few pixels across and
          stretched over the screen, which softens it like a blur without the cost of one. Hidden otherwise. -->
     <ImageView
@@ -56,21 +85,48 @@
         android:visibility="gone"
         android:importantForAccessibility="no" />
 
-    <!-- Race-weekend panel (a theme's race_calendar, see RaceWeekend): in the free space under the clock,
-         shown only from shortly before a weekend's first session until the race is over. Updated once a
-         minute with the clock, never animated. -->
+    <!-- Horizontal 3-widget carousel (Sports · Jadwal Sholat / Now Playing · Katalog Film TMDB).
+         Swipe Left/Right across all 3 Liquid Glass cards smoothly with D-pad. -->
+    <HorizontalScrollView
+        android:id="@+id/widgetShelf"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_marginTop="110dp"
+        android:paddingTop="0dp"
+        android:paddingBottom="0dp"
+        android:clipToPadding="true"
+        android:clipChildren="false"
+        android:scrollbars="none"
+        android:fadingEdge="horizontal"
+        android:requiresFadingEdge="horizontal"
+        android:fadingEdgeLength="72dp"
+        android:focusable="false">
+
+        <LinearLayout
+            android:id="@+id/widgetRow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="58dp"
+            android:paddingEnd="58dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:orientation="horizontal"
+            android:gravity="top"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+    <!-- Widget 1: Sports / Game Day panel -->
     <com.gathin.tvhome.LiquidGlassWidgetLayout
         android:id="@+id/racePanel"
-        android:layout_width="442dp"
-        android:layout_height="wrap_content"
-        android:minHeight="124dp"
-        android:layout_gravity="top|left"
-        android:layout_marginStart="58dp"
-        android:layout_marginTop="118dp"
+        android:layout_width="414dp"
+        android:layout_height="128dp"
+        android:minHeight="128dp"
+        android:layout_marginEnd="16dp"
         android:paddingStart="18dp"
         android:paddingEnd="18dp"
-        android:paddingTop="11dp"
-        android:paddingBottom="11dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
         android:gravity="center_vertical"
         android:orientation="vertical"
         android:focusable="true"
@@ -173,7 +229,7 @@
             android:id="@+id/raceMatchup"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:visibility="gone">
@@ -187,8 +243,8 @@
 
                 <ImageView
                     android:id="@+id/raceHomeLogo"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
                     android:scaleType="fitCenter"
                     android:importantForAccessibility="no" />
 
@@ -196,7 +252,7 @@
                     android:id="@+id/raceHomeName"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="3dp"
                     android:gravity="center"
                     android:singleLine="true"
                     android:ellipsize="end"
@@ -255,8 +311,8 @@
 
                 <ImageView
                     android:id="@+id/raceAwayLogo"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
                     android:scaleType="fitCenter"
                     android:importantForAccessibility="no" />
 
@@ -264,7 +320,7 @@
                     android:id="@+id/raceAwayName"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="3dp"
                     android:gravity="center"
                     android:singleLine="true"
                     android:ellipsize="end"
@@ -274,127 +330,42 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- game_day: one dot per turn when the panel rotates between games (and the F1 weekend). -->
+        <!-- game_day: pager dots + manual flip hint ("OK Buka · Tahan: Ganti"). -->
         <LinearLayout
-            android:id="@+id/racePager"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
-            android:visibility="gone" />
-    </com.gathin.tvhome.LiquidGlassWidgetLayout>
+            android:gravity="center_vertical">
 
-    <!-- Prayer Times panel (right side, mirroring racePanel on the left): reads from the Prayer Times
-         add-on's read-only ContentProvider so the launcher stays offline. -->
-    <com.gathin.tvhome.LiquidGlassWidgetLayout
-        android:id="@+id/prayerPanel"
-        android:layout_width="376dp"
-        android:layout_height="wrap_content"
-        android:minHeight="124dp"
-        android:layout_gravity="top|right"
-        android:layout_marginEnd="58dp"
-        android:layout_marginTop="118dp"
-        android:paddingStart="18dp"
-        android:paddingEnd="18dp"
-        android:paddingTop="11dp"
-        android:paddingBottom="11dp"
-        android:gravity="center_vertical|end"
-        android:orientation="vertical"
-        android:focusable="true"
-        android:clickable="true"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical|end">
+            <LinearLayout
+                android:id="@+id/racePager"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:visibility="gone" />
 
             <TextView
-                android:id="@+id/prayerKicker"
+                android:id="@+id/raceHint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:singleLine="true"
-                android:textColor="#D9FFFFFF"
-                android:shadowColor="#66000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
-                android:textSize="11sp"
-                android:fontFamily="@string/font_medium"
-                android:letterSpacing="0.18"
-                android:textAllCaps="true" />
-
-            <View
-                android:id="@+id/prayerBar"
-                android:layout_width="3dp"
-                android:layout_height="12dp"
-                android:layout_marginStart="10dp"
-                android:background="#FF2BB673" />
+                android:text="OK Buka · Tahan: Ganti"
+                android:textColor="#80FFFFFF"
+                android:textSize="9.5sp"
+                android:fontFamily="@string/font_regular" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/prayerHeadline"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:singleLine="true"
-            android:textColor="#FFFFFFFF"
-            android:shadowColor="#66000000"
-            android:shadowDy="1"
-            android:shadowRadius="4"
-            android:textSize="24sp"
-            android:fontFamily="@string/font_regular"
-            android:letterSpacing="-0.01"
-            android:includeFontPadding="false" />
-
-        <TextView
-            android:id="@+id/prayerCountdown"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:singleLine="true"
-            android:textColor="#FF2BB673"
-            android:textSize="11.5sp"
-            android:fontFamily="@string/font_medium"
-            android:letterSpacing="0.06" />
-
-        <TextView
-            android:id="@+id/prayerRow1"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:singleLine="true"
-            android:textColor="#CCFFFFFF"
-            android:shadowColor="#55000000"
-            android:shadowDy="1"
-            android:shadowRadius="2"
-            android:textSize="10.5sp"
-            android:fontFamily="@string/font_medium"
-            android:letterSpacing="0.04" />
-
-        <TextView
-            android:id="@+id/prayerRow2"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:singleLine="true"
-            android:textColor="#CCFFFFFF"
-            android:shadowColor="#55000000"
-            android:shadowDy="1"
-            android:shadowRadius="2"
-            android:textSize="10.5sp"
-            android:fontFamily="@string/font_medium"
-            android:letterSpacing="0.04" />
     </com.gathin.tvhome.LiquidGlassWidgetLayout>
 
-    <!-- Light Liquid Glass Now Playing card with Prev / Play-Pause / Next / Synced Lyrics / Open controls. -->
+    <!-- Widget 2 (Dedicated Now Playing slot — appears smoothly beside Game Day without hiding Prayer Times!) -->
     <com.gathin.tvhome.LiquidGlassWidgetLayout
         android:id="@+id/nowPlayingCard"
-        android:layout_width="376dp"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|right"
-        android:layout_marginEnd="58dp"
-        android:layout_marginTop="118dp"
+        android:layout_width="384dp"
+        android:layout_height="128dp"
+        android:minHeight="128dp"
+        android:layout_marginEnd="16dp"
+        android:gravity="center_vertical"
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
         android:paddingTop="7dp"
@@ -604,6 +575,659 @@
         </LinearLayout>
     </com.gathin.tvhome.LiquidGlassWidgetLayout>
 
+    <!-- Widget 3: Dedicated Prayer Times panel (Kemenag RI · 2 slides: Jadwal + Arabic, & Ayat Pilihan) -->
+    <com.gathin.tvhome.LiquidGlassWidgetLayout
+        android:id="@+id/prayerPanel"
+        android:layout_width="384dp"
+        android:layout_height="128dp"
+        android:minHeight="128dp"
+        android:layout_marginEnd="16dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:focusable="true"
+        android:clickable="true"
+        android:visibility="gone">
+
+        <!-- Slide 1: Next prayer with Arabic name, countdown, and 6 daily times -->
+        <LinearLayout
+            android:id="@+id/prayerScheduleGroup"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical|end"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical|end">
+
+                <TextView
+                    android:id="@+id/prayerKicker"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxWidth="330dp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textColor="#D9FFFFFF"
+                    android:shadowColor="#66000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:textSize="9.5sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.12"
+                    android:textAllCaps="true" />
+
+                <View
+                    android:id="@+id/prayerBar"
+                    android:layout_width="3dp"
+                    android:layout_height="11dp"
+                    android:layout_marginStart="9dp"
+                    android:background="#FF2BB673" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/prayerHeadline"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="#FFFFFFFF"
+                android:shadowColor="#66000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textSize="22sp"
+                android:fontFamily="@string/font_regular"
+                android:letterSpacing="-0.01"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/prayerCountdown"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:singleLine="true"
+                android:textColor="#FF2BB673"
+                android:textSize="11sp"
+                android:fontFamily="@string/font_medium"
+                android:letterSpacing="0.06" />
+
+            <TextView
+                android:id="@+id/prayerRow1"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:singleLine="true"
+                android:textColor="#CCFFFFFF"
+                android:shadowColor="#55000000"
+                android:shadowDy="1"
+                android:shadowRadius="2"
+                android:textSize="10sp"
+                android:fontFamily="@string/font_medium"
+                android:letterSpacing="0.03" />
+
+            <TextView
+                android:id="@+id/prayerRow2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:singleLine="true"
+                android:textColor="#CCFFFFFF"
+                android:shadowColor="#55000000"
+                android:shadowDy="1"
+                android:shadowRadius="2"
+                android:textSize="10sp"
+                android:fontFamily="@string/font_medium"
+                android:letterSpacing="0.03" />
+        </LinearLayout>
+
+        <!-- Slide 2: Short Qur'anic verse (Arabic) + Indonesian translation -->
+        <LinearLayout
+            android:id="@+id/prayerAyahGroup"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical|end"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical|end">
+
+                <TextView
+                    android:id="@+id/prayerAyahKicker"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxWidth="330dp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textColor="#D9FFFFFF"
+                    android:shadowColor="#66000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:textSize="9.5sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.11"
+                    android:textAllCaps="true" />
+
+                <View
+                    android:id="@+id/prayerAyahBar"
+                    android:layout_width="3dp"
+                    android:layout_height="11dp"
+                    android:layout_marginStart="9dp"
+                    android:background="#FF4ADE80" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/prayerAyahArabic"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="right"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:lineSpacingExtra="1dp"
+                android:textColor="#FFFFFFFF"
+                android:shadowColor="#88000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textSize="16.5sp"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/prayerAyahTranslation"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="right"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:lineSpacingExtra="1dp"
+                android:textColor="#D9FFFFFF"
+                android:shadowColor="#66000000"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:textSize="10.5sp"
+                android:fontFamily="@string/font_regular" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:id="@+id/prayerPager"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="horizontal" />
+
+            <TextView
+                android:id="@+id/prayerHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="OK Buka · Tahan: Ganti"
+                android:textColor="#80FFFFFF"
+                android:textSize="9.5sp"
+                android:fontFamily="@string/font_regular" />
+        </LinearLayout>
+    </com.gathin.tvhome.LiquidGlassWidgetLayout>
+
+    <!-- Widget 4: Dedicated Katalog Film & Series (TMDB Indonesia) with 16:9 landscape poster (portrait fallback) -->
+    <com.gathin.tvhome.LiquidGlassWidgetLayout
+        android:id="@+id/moviePanel"
+        android:layout_width="414dp"
+        android:layout_height="128dp"
+        android:minHeight="128dp"
+        android:layout_marginEnd="16dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:focusable="true"
+        android:clickable="true"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/movieWidgetPoster"
+            android:layout_width="148dp"
+            android:layout_height="84dp"
+            android:layout_marginEnd="13dp"
+            android:scaleType="centerCrop"
+            android:background="#26FFFFFF"
+            android:importantForAccessibility="no" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="102dp"
+            android:orientation="vertical"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <View
+                    android:id="@+id/movieBar"
+                    android:layout_width="3dp"
+                    android:layout_height="11dp"
+                    android:layout_marginEnd="7dp"
+                    android:background="#FFF472B6" />
+
+                <TextView
+                    android:id="@+id/movieKicker"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="KATALOG FILM  ·  TMDB ID"
+                    android:textColor="#D9FFFFFF"
+                    android:shadowColor="#66000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:textSize="10sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.12"
+                    android:textAllCaps="true" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/movieWidgetTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:textColor="#FFFFFFFF"
+                android:shadowColor="#66000000"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:textSize="15.5sp"
+                android:fontFamily="@string/font_medium" />
+
+            <TextView
+                android:id="@+id/movieWidgetMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="#FFFBBF24"
+                android:textSize="11sp"
+                android:fontFamily="@string/font_medium" />
+
+            <TextView
+                android:id="@+id/movieWidgetWatch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="#FF4ADE80"
+                android:textSize="10.5sp"
+                android:fontFamily="@string/font_regular" />
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <LinearLayout
+                    android:id="@+id/moviePager"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/movieHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:text="OK Buka · Tahan: Ganti"
+                    android:textColor="#80FFFFFF"
+                    android:textSize="9.5sp"
+                    android:fontFamily="@string/font_regular" />
+            </LinearLayout>
+        </LinearLayout>
+    </com.gathin.tvhome.LiquidGlassWidgetLayout>
+
+    <!-- Widget 5 (End): TV Monitor with Donut/Pie Chart + Proportional Mini Bar Charts -->
+    <com.gathin.tvhome.LiquidGlassWidgetLayout
+        android:id="@+id/monitorPanel"
+        android:layout_width="414dp"
+        android:layout_height="128dp"
+        android:minHeight="128dp"
+        android:paddingStart="15dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:focusable="true"
+        android:clickable="true"
+        android:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <View
+                android:id="@+id/monitorBar"
+                android:layout_width="3dp"
+                android:layout_height="11dp"
+                android:layout_marginEnd="7dp"
+                android:background="#FF38BDF8" />
+
+            <TextView
+                android:id="@+id/monitorKicker"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:text="SCREEN TIME  ·  HARI INI"
+                android:textColor="#D9FFFFFF"
+                android:textSize="9.5sp"
+                android:fontFamily="@string/font_medium"
+                android:letterSpacing="0.13"
+                android:textAllCaps="true" />
+
+            <TextView
+                android:id="@+id/monitorTotal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="--"
+                android:textColor="#FF7DD3FC"
+                android:textSize="12.5sp"
+                android:fontFamily="@string/font_medium"
+                android:fontFeatureSettings="tnum" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="3dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <com.gathin.tvhome.MonitorChartView
+                android:id="@+id/monitorChart"
+                android:layout_width="74dp"
+                android:layout_height="74dp"
+                android:layout_marginEnd="12dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/monitorEmptyText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:text="Memuat statistik TV..."
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="11.5sp"
+                    android:fontFamily="@string/font_regular"
+                    android:visibility="gone" />
+
+                <!-- Bar row 1 -->
+                <LinearLayout
+                    android:id="@+id/monitorItem1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <View
+                            android:id="@+id/monitorDot1"
+                            android:layout_width="6dp"
+                            android:layout_height="6dp"
+                            android:layout_marginEnd="6dp" />
+
+                        <TextView
+                            android:id="@+id/monitorRow1"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:ellipsize="end"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="10.5sp"
+                            android:fontFamily="@string/font_medium" />
+
+                        <TextView
+                            android:id="@+id/monitorVal1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:singleLine="true"
+                            android:textColor="#D9FFFFFF"
+                            android:textSize="10sp"
+                            android:fontFamily="@string/font_medium"
+                            android:fontFeatureSettings="tnum" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/monitorTrack1"
+                        android:layout_width="match_parent"
+                        android:layout_height="3.5dp"
+                        android:layout_marginTop="2dp"
+                        android:orientation="horizontal">
+
+                        <View
+                            android:id="@+id/monitorFill1"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1" />
+
+                        <View
+                            android:id="@+id/monitorRem1"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Bar row 2 -->
+                <LinearLayout
+                    android:id="@+id/monitorItem2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <View
+                            android:id="@+id/monitorDot2"
+                            android:layout_width="6dp"
+                            android:layout_height="6dp"
+                            android:layout_marginEnd="6dp" />
+
+                        <TextView
+                            android:id="@+id/monitorRow2"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:ellipsize="end"
+                            android:textColor="#E6FFFFFF"
+                            android:textSize="10.5sp"
+                            android:fontFamily="@string/font_medium" />
+
+                        <TextView
+                            android:id="@+id/monitorVal2"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:singleLine="true"
+                            android:textColor="#CCFFFFFF"
+                            android:textSize="10sp"
+                            android:fontFamily="@string/font_medium"
+                            android:fontFeatureSettings="tnum" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/monitorTrack2"
+                        android:layout_width="match_parent"
+                        android:layout_height="3.5dp"
+                        android:layout_marginTop="2dp"
+                        android:orientation="horizontal">
+
+                        <View
+                            android:id="@+id/monitorFill2"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1" />
+
+                        <View
+                            android:id="@+id/monitorRem2"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Bar row 3 -->
+                <LinearLayout
+                    android:id="@+id/monitorItem3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <View
+                            android:id="@+id/monitorDot3"
+                            android:layout_width="6dp"
+                            android:layout_height="6dp"
+                            android:layout_marginEnd="6dp" />
+
+                        <TextView
+                            android:id="@+id/monitorRow3"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:ellipsize="end"
+                            android:textColor="#CCFFFFFF"
+                            android:textSize="10.5sp"
+                            android:fontFamily="@string/font_regular" />
+
+                        <TextView
+                            android:id="@+id/monitorVal3"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:singleLine="true"
+                            android:textColor="#B3FFFFFF"
+                            android:textSize="10sp"
+                            android:fontFamily="@string/font_regular"
+                            android:fontFeatureSettings="tnum" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/monitorTrack3"
+                        android:layout_width="match_parent"
+                        android:layout_height="3.5dp"
+                        android:layout_marginTop="2dp"
+                        android:orientation="horizontal">
+
+                        <View
+                            android:id="@+id/monitorFill3"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1" />
+
+                        <View
+                            android:id="@+id/monitorRem3"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:id="@+id/monitorPager"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="horizontal" />
+
+            <TextView
+                android:id="@+id/monitorHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="OK Detail · Tahan: Ganti"
+                android:textColor="#80FFFFFF"
+                android:textSize="9.5sp"
+                android:fontFamily="@string/font_regular" />
+        </LinearLayout>
+    </com.gathin.tvhome.LiquidGlassWidgetLayout>
+
+        </LinearLayout>
+    </HorizontalScrollView>
+
     <!-- Compact 1-line prayer reminder shown cleanly below Now Playing while media is active. -->
     <LinearLayout
         android:id="@+id/prayerCompact"
@@ -642,9 +1266,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_marginStart="56dp"
-        android:layout_marginEnd="56dp"
-        android:layout_marginBottom="170dp"
+        android:layout_marginStart="0dp"
+        android:layout_marginEnd="0dp"
+        android:layout_marginBottom="146dp"
         android:orientation="vertical"
         android:clipChildren="false"
         android:clipToPadding="false"
@@ -654,7 +1278,7 @@
             android:id="@+id/sparkleShelfTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="64dp"
             android:layout_marginBottom="2dp"
             android:singleLine="true"
             android:textColor="#CCFFFFFF"
@@ -666,11 +1290,16 @@
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/sparkleShelfList"
             android:layout_width="match_parent"
-            android:layout_height="96dp"
+            android:layout_height="104dp"
             android:clipChildren="false"
-            android:clipToPadding="false"
-            android:paddingStart="4dp"
-            android:paddingEnd="12dp"
+            android:clipToPadding="true"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:fadingEdge="horizontal"
+            android:requiresFadingEdge="horizontal"
+            android:fadingEdgeLength="56dp"
             android:overScrollMode="never"
             android:descendantFocusability="afterDescendants" />
     </LinearLayout>
@@ -722,8 +1351,6 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingStart="56dp"
-        android:paddingEnd="56dp"
         android:paddingTop="26dp"
         android:clipChildren="false"
         android:clipToPadding="false">
@@ -732,6 +1359,8 @@
         <RelativeLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingStart="56dp"
+            android:paddingEnd="56dp"
             android:clipChildren="false"
             android:clipToPadding="false">
 
@@ -741,7 +1370,7 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentStart="true"
                 android:layout_toStartOf="@+id/topButtons"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="10dp"
                 android:orientation="vertical">
 
                 <!-- The header texts use gravity left, not start: the launcher lays out left to right
@@ -765,7 +1394,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:baselineAligned="true">
+                    android:gravity="center_vertical"
+                    android:baselineAligned="false">
 
                     <TextClock
                         android:id="@+id/clock"
@@ -775,8 +1405,9 @@
                         android:format24Hour="HH:mm"
                         android:textColor="#FFFFFFFF"
                         android:textSize="52sp"
-                        android:fontFamily="@string/font_light"
-                        android:letterSpacing="-0.04"
+                        android:fontFamily="@string/font_medium"
+                        android:textStyle="bold"
+                        android:letterSpacing="-0.03"
                         android:fontFeatureSettings="tnum"
                         android:includeFontPadding="false" />
 
@@ -798,26 +1429,23 @@
                     <View
                         android:id="@+id/clockDivider"
                         android:layout_width="1dp"
-                        android:layout_height="26dp"
-                        android:layout_gravity="bottom"
+                        android:layout_height="32dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="16dp"
-                        android:layout_marginBottom="8dp"
-                        android:background="#33FFFFFF" />
+                        android:background="#66FFFFFF" />
 
                     <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="bottom"
-                        android:layout_marginBottom="9dp"
+                        android:layout_gravity="center_vertical"
                         android:orientation="vertical">
 
                         <!-- Shamsi date ("27 Mehr 1405"), shown when shamsi_date is on. -->
                         <TextView
                             android:id="@+id/shamsiDate"
                             android:gravity="left"
-                            android:layout_width="match_parent"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:singleLine="true"
                             android:ellipsize="end"
@@ -831,7 +1459,7 @@
                         <TextClock
                             android:id="@+id/date"
                             android:gravity="left"
-                            android:layout_width="match_parent"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:singleLine="@bool/date_single_line"
                             android:maxLines="2"
@@ -849,7 +1477,7 @@
                         <TextView
                             android:id="@+id/lunarDate"
                             android:gravity="left"
-                            android:layout_width="match_parent"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:singleLine="true"
@@ -861,6 +1489,34 @@
                             android:textAllCaps="true"
                             android:visibility="gone" />
                     </LinearLayout>
+
+                    <View
+                        android:id="@+id/weatherDivider"
+                        android:layout_width="1dp"
+                        android:layout_height="32dp"
+                        android:layout_gravity="center_vertical"
+                        android:layout_marginStart="11dp"
+                        android:layout_marginEnd="11dp"
+                        android:background="#66FFFFFF"
+                        android:visibility="gone" />
+
+                    <!-- Current weather + AQI positioned cleanly beside the date in the top header. -->
+                    <TextView
+                        android:id="@+id/weatherHeader"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_vertical"
+                        android:gravity="left|center_vertical"
+                        android:maxLines="2"
+                        android:lineSpacingExtra="4dp"
+                        android:ellipsize="end"
+                        android:textColor="#D9FFFFFF"
+                        android:textSize="12sp"
+                        android:fontFamily="@string/font_medium"
+                        android:letterSpacing="0.03"
+                        android:focusable="false"
+                        android:visibility="gone" />
                 </LinearLayout>
 
             </LinearLayout>
@@ -879,24 +1535,6 @@
                 android:ellipsize="end"
                 android:textColor="#D9FFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@string/font_medium"
-                android:letterSpacing="0.04"
-                android:focusable="false"
-                android:visibility="gone" />
-
-            <!-- Current weather line aligned symmetrically on the same row as stats on the left. -->
-            <TextView
-                android:id="@+id/weatherHeader"
-                android:layout_width="wrap_content"
-                android:layout_below="@id/leftBlock"
-                android:layout_alignEnd="@id/topButtons"
-                android:gravity="end|center_vertical"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:textColor="#D9FFFFFF"
-                android:textSize="13sp"
                 android:fontFamily="@string/font_medium"
                 android:letterSpacing="0.04"
                 android:focusable="false"
@@ -985,13 +1623,6 @@
                     android:nextFocusDown="@+id/grid" />
 
                 <TextView
-                    android:id="@+id/btnSettings"
-                    style="@style/TopButton"
-                    android:text="@string/settings"
-                    android:drawableStart="@drawable/ic_settings"
-                    android:nextFocusDown="@+id/grid" />
-
-                <TextView
                     android:id="@+id/btnGemini"
                     style="@style/TopButtonIcon"
                     android:singleLine="true"
@@ -1003,8 +1634,8 @@
                     android:id="@+id/btnReminder"
                     style="@style/TopButtonIcon"
                     android:singleLine="true"
-                    android:contentDescription="Pengingat TV"
-                    android:drawableStart="@drawable/ic_bell"
+                    android:contentDescription="Aplikasi Terakhir"
+                    android:drawableStart="@drawable/ic_recent_apps"
                     android:nextFocusDown="@+id/grid" />
 
                 <TextView
@@ -1013,6 +1644,14 @@
                     android:singleLine="true"
                     android:contentDescription="Control Center"
                     android:drawableStart="@drawable/ic_control_center"
+                    android:nextFocusDown="@+id/grid" />
+
+                <TextView
+                    android:id="@+id/btnSettings"
+                    style="@style/TopButtonIcon"
+                    android:singleLine="true"
+                    android:contentDescription="Setelan Android"
+                    android:drawableStart="@drawable/ic_settings"
                     android:nextFocusDown="@+id/grid" />
             </LinearLayout>
         </RelativeLayout>
@@ -1030,8 +1669,8 @@
                 android:layout_height="match_parent"
                 android:paddingTop="10dp"
                 android:paddingBottom="40dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="66dp"
+                android:paddingEnd="66dp"
                 android:clipToPadding="false"
                 android:clipChildren="false"
                 android:overScrollMode="never"
