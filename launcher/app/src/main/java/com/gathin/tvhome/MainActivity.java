@@ -4233,8 +4233,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (firstRow == null) firstRow = row;
             }
             sv.addView(list);
+            int maxListH = Math.min(Math.round(330 * density), Math.round(apps.size() * 52 * density));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    ViewGroup.LayoutParams.MATCH_PARENT, maxListH);
             box.addView(sv, slp);
             if (firstRow != null) firstRow.post(firstRow::requestFocus);
         }
