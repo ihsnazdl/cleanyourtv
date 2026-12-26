@@ -180,7 +180,7 @@ public class MovieHubActivity extends Activity {
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setClipChildren(true);
         outer.setClipToPadding(true);
-        outer.setPadding(dp(40), dp(22), dp(40), dp(18));
+        outer.setPadding(dp(40), dp(20), dp(40), dp(4));
 
         // Top Bar: Title + Search + API Key
         LinearLayout top = new LinearLayout(this);
@@ -279,10 +279,10 @@ public class MovieHubActivity extends Activity {
         grid.setItemViewCacheSize(15);
         grid.setOverScrollMode(View.OVER_SCROLL_NEVER);
         grid.setClipChildren(true);
-        grid.setClipToPadding(true);
+        grid.setClipToPadding(false);
         grid.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
         grid.setClipToOutline(true);
-        grid.setPadding(dp(10), dp(12), dp(10), dp(24));
+        grid.setPadding(dp(12), dp(12), dp(12), dp(20));
         adapter = new PosterAdapter();
         grid.setAdapter(adapter);
         grid.setLayoutParams(new LinearLayout.LayoutParams(
@@ -947,7 +947,7 @@ public class MovieHubActivity extends Activity {
             card.setPadding(dp(6), dp(6), dp(6), dp(8));
             RecyclerView.LayoutParams rlp = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.setMargins(dp(5), dp(5), dp(5), dp(8));
+            rlp.setMargins(dp(5), dp(5), dp(5), dp(10));
             card.setLayoutParams(rlp);
 
             FrameLayout posterBox = new FrameLayout(parent.getContext());
@@ -993,7 +993,7 @@ public class MovieHubActivity extends Activity {
             styleCard(card, false);
             card.setOnFocusChangeListener((v, hasFocus) -> {
                 styleCard(card, hasFocus);
-                float sc = hasFocus ? 1.05f : 1.0f;
+                float sc = hasFocus ? 1.04f : 1.0f;
                 v.animate().scaleX(sc).scaleY(sc).setDuration(110).start();
                 if (hasFocus) v.bringToFront();
             });
@@ -1008,8 +1008,8 @@ public class MovieHubActivity extends Activity {
             TmdbCatalog.Item it = items.get(pos);
             h.itemView.animate().cancel();
             boolean focused = h.itemView.hasFocus();
-            h.itemView.setScaleX(focused ? 1.05f : 1.0f);
-            h.itemView.setScaleY(focused ? 1.05f : 1.0f);
+            h.itemView.setScaleX(focused ? 1.04f : 1.0f);
+            h.itemView.setScaleY(focused ? 1.04f : 1.0f);
             styleCard(h.itemView, focused);
             h.title.setText(it.title);
             if (hasNonLatin(it.title)) {
