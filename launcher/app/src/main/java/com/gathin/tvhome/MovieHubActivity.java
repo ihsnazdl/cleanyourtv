@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -19,6 +20,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -89,7 +91,7 @@ public class MovieHubActivity extends Activity {
     private HorizontalScrollView tabScroll;
     private ObjectAnimator tabScrollAnim;
     private final DecelerateInterpolator easeOut = new DecelerateInterpolator(1.6f);
-    private final List<TextView> tabViews = new ArrayList<>();
+    private final List<View> tabViews = new ArrayList<>();
     private TextView statusText;
     private RecyclerView grid;
     private PosterAdapter adapter;
@@ -237,29 +239,70 @@ public class MovieHubActivity extends Activity {
         for (int i = 0; i < TmdbCatalog.CATEGORIES.length; i++) {
             final int idx = i;
             final String catId = TmdbCatalog.CATEGORIES[i][0];
+            final String catLabel = TmdbCatalog.CATEGORIES[i][1];
             final int brandColor = TmdbCatalog.appTabColor(catId);
-            String tabLabel = brandColor != 0 ? "●  " + TmdbCatalog.CATEGORIES[i][1] : TmdbCatalog.CATEGORIES[i][1];
-            TextView tv = label(tabLabel, 12.5f, brandColor != 0 ? 600 : 500, 0xD8FFFFFF);
-            tv.setTag(brandColor);
-            tv.setPadding(dp(16), dp(8), dp(16), dp(8));
-            tv.setFocusable(true);
-            tv.setClickable(true);
+            final int[] provLogos = providerLogoResFor(catId);
+            final View tabView;
+
+            if (provLogos.length > 0) {
+                LinearLayout pill = new LinearLayout(this);
+                pill.setOrientation(LinearLayout.HORIZONTAL);
+                pill.setGravity(Gravity.CENTER_VERTICAL);
+                pill.setPadding(dp(10), dp(6), dp(14), dp(6));
+                pill.setFocusable(true);
+                pill.setClickable(true);
+                pill.setTag(brandColor);
+
+                float logoRadius = dp(5);
+                for (int li = 0; li < provLogos.length; li++) {
+                    ImageView iv = new ImageView(this);
+                    iv.setImageResource(provLogos[li]);
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    iv.setOutlineProvider(new ViewOutlineProvider() {
+                        @Override
+                        public void getOutline(View view, Outline outline) {
+                            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), logoRadius);
+                        }
+                    });
+                    iv.setClipToOutline(true);
+                    if (provLogos[li] == R.drawable.ic_prov_prime || provLogos[li] == R.drawable.ic_prov_wetv) {
+                        iv.setBackgroundColor(Color.WHITE);
+                    }
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(20), dp(20));
+                    ilp.setMarginEnd(li + 1 < provLogos.length ? dp(4) : dp(8));
+                    pill.addView(iv, ilp);
+                }
+
+                TextView labelTv = label(catLabel, 12.5f, 600, 0xE6FFFFFF);
+                labelTv.setSingleLine(true);
+                labelTv.setTag("tab_label");
+                pill.addView(labelTv);
+                tabView = pill;
+            } else {
+                TextView tv = label(catLabel, 12.5f, 500, 0xD8FFFFFF);
+                tv.setTag(brandColor);
+                tv.setPadding(dp(16), dp(8), dp(16), dp(8));
+                tv.setFocusable(true);
+                tv.setClickable(true);
+                tabView = tv;
+            }
+
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(dp(8));
-            tv.setLayoutParams(lp);
-            styleTab(tv, i == 0, false);
+            tabView.setLayoutParams(lp);
+            styleTab(tabView, i == 0, false);
 
-            tv.setOnFocusChangeListener((v, hasFocus) -> {
-                styleTab(tv, idx == activeTab, hasFocus);
+            tabView.setOnFocusChangeListener((v, hasFocus) -> {
+                styleTab(tabView, idx == activeTab, hasFocus);
                 if (hasFocus) {
-                    smoothScrollH(tabScroll, tv);
+                    smoothScrollH(tabScroll, tabView);
                     if (idx != activeTab) selectTab(idx, false);
                 }
             });
-            tv.setOnClickListener(v -> selectTab(idx, true));
-            tabViews.add(tv);
-            tabRow.addView(tv);
+            tabView.setOnClickListener(v -> selectTab(idx, true));
+            tabViews.add(tabView);
+            tabRow.addView(tabView);
         }
         tabScroll.addView(tabRow);
         outer.addView(tabScroll);
@@ -302,7 +345,7 @@ public class MovieHubActivity extends Activity {
         });
         grid.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        for (TextView tv : tabViews) {
+        for (View tv : tabViews) {
             tv.setNextFocusDownId(grid.getId());
         }
         outer.addView(grid);
@@ -1103,29 +1146,46 @@ public class MovieHubActivity extends Activity {
         return bg;
     }
 
-    private void styleTab(TextView tv, boolean active, boolean focused) {
-        int brand = (tv.getTag() instanceof Integer) ? (Integer) tv.getTag() : 0;
+    private static int[] providerLogoResFor(String catId) {
+        if (catId == null) return new int[0];
+        switch (catId) {
+            case "app_netflix": return new int[]{R.drawable.ic_prov_netflix};
+            case "app_vidio": return new int[]{R.drawable.ic_prov_vidio};
+            case "app_viu": return new int[]{R.drawable.ic_prov_viu};
+            case "app_max": return new int[]{R.drawable.ic_prov_hbomax};
+            case "app_disney": return new int[]{R.drawable.ic_prov_disney};
+            case "app_prime": return new int[]{R.drawable.ic_prov_prime};
+            case "app_appletv": return new int[]{R.drawable.ic_prov_appletv};
+            case "app_catchplay": return new int[]{R.drawable.ic_prov_catchplay};
+            case "app_wetv_iqiyi": return new int[]{R.drawable.ic_prov_wetv, R.drawable.ic_prov_iqiyi};
+            default: return new int[0];
+        }
+    }
+
+    private void styleTab(View v, boolean active, boolean focused) {
+        int brand = (v.getTag() instanceof Integer) ? (Integer) v.getTag() : 0;
+        TextView tv = (v instanceof TextView) ? (TextView) v : v.findViewWithTag("tab_label");
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
         if (focused) {
             bg.setColor(Color.WHITE);
             if (brand != 0) bg.setStroke(dp(2), brand);
-            tv.setTextColor(0xFF0A0F1A);
+            if (tv != null) tv.setTextColor(0xFF0A0F1A);
         } else if (active) {
             int base = brand != 0 ? brand : 0xFF38BDF8;
             bg.setColor((base & 0x00FFFFFF) | 0x44000000);
             bg.setStroke(dp(1), (base & 0x00FFFFFF) | 0xAA000000);
-            tv.setTextColor(Color.WHITE);
+            if (tv != null) tv.setTextColor(Color.WHITE);
         } else if (brand != 0) {
             bg.setColor((brand & 0x00FFFFFF) | 0x22000000);
             bg.setStroke(dp(1), (brand & 0x00FFFFFF) | 0x66000000);
-            tv.setTextColor(0xE6FFFFFF);
+            if (tv != null) tv.setTextColor(0xE6FFFFFF);
         } else {
             bg.setColor(0x18FFFFFF);
             bg.setStroke(dp(1), 0x26FFFFFF);
-            tv.setTextColor(0xCCFFFFFF);
+            if (tv != null) tv.setTextColor(0xCCFFFFFF);
         }
-        tv.setBackground(bg);
+        v.setBackground(bg);
     }
 
     private TextView makeActionPill(String text, int bgColor, Runnable onClick) {
