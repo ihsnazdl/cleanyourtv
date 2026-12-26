@@ -14,6 +14,8 @@ import android.view.View;
  * One instance floats over the grid and is moved with spring animations between tiles.
  */
 public class GlassView extends View {
+    /** Extra space around the glass slab for the wide, smoothly-diffused outer focus bloom. */
+    static final float GLOW_INSET_DP = 16f;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint specular = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -24,8 +26,8 @@ public class GlassView extends View {
     private float radius;
     /** Glow colour as 0xRRGGBB: white normally, a festival's accent (diya gold) while a festive skin is on. */
     private int glowRgb = 0xFFFFFF;
-    /** Glow strength: the white glow stays faint, a coloured one needs more alpha to read as warm light. */
-    private int glowAlpha = 0x30;
+    /** Glow strength: lush, smoothly-diffused outer bloom on focused apps & channels. */
+    private int glowAlpha = 0x58;
     /** glass_style rim or halo: no sheen and no fill, only the crisp rim (and, for halo, a lighter outer glow). */
     private boolean flat;
     private boolean halo;
@@ -48,11 +50,11 @@ public class GlassView extends View {
     void setAccent(int argb) {
         if (argb == 0) {
             glowRgb = 0xFFFFFF;
-            glowAlpha = 0x30;
-            rim.setColor(0xCCFFFFFF);
+            glowAlpha = 0x58;
+            rim.setColor(0xDDFFFFFF);
         } else {
             glowRgb = argb & 0xFFFFFF;
-            glowAlpha = 0x70;
+            glowAlpha = 0x9C;
             // The rim is the accent lifted towards white, so the edge still reads as glass, not paint.
             int r = (((glowRgb >> 16) & 0xFF) + 255 * 2) / 3, g = (((glowRgb >> 8) & 0xFF) + 255 * 2) / 3,
                     b = ((glowRgb & 0xFF) + 255 * 2) / 3;
@@ -83,21 +85,21 @@ public class GlassView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        float inset = 6f * density;   // room for the glow
+        float inset = GLOW_INSET_DP * density;   // wide room for the diffused outer bloom
         rect.set(inset, inset, getWidth() - inset, getHeight() - inset);
 
-        // Outer glow: thin rings across the inset, each a little fainter, so it fades out smoothly. Three wide
-        // strokes left visible bands once the glow took an app's colour at a stronger alpha. The hardware layer
-        // caches the result, so the rings cost one draw, not one per frame of the spring.
+        // Wide diffused outer glow: 20 smooth rings with quadratic falloff cached on the hardware layer,
+        // so the lush bloom costs ONE GPU texture blit per spring frame.
         if (!flat || halo) {
-            int rings = 12;
+            int rings = 20;
             float step = inset / rings;
             int alpha = flat ? glowAlpha / 2 : glowAlpha;
-            glow.setStrokeWidth(step + 0.5f);
+            glow.setStrokeWidth(step + 0.8f);
             for (int i = 0; i < rings; i++) {
                 float o = step * (i + 0.5f);
                 float t = 1f - (float) i / rings;
-                glow.setColor(Math.round(alpha * t) << 24 | glowRgb);
+                int a = Math.round(alpha * t * t);
+                glow.setColor((a << 24) | glowRgb);
                 canvas.drawRoundRect(rect.left - o, rect.top - o, rect.right + o, rect.bottom + o, radius + o, radius + o, glow);
             }
         }

@@ -63,7 +63,11 @@ public class SportsHubActivity extends Activity {
             {"soccer", "eng.fa", "FA Cup"},
             {"soccer", "ksa.1", "Saudi Pro League"},
             {"soccer", "usa.1", "MLS"},
-            {"basketball", "nba", "NBA Basket"}
+            {"basketball", "nba", "NBA Basket"},
+            {"bwf", "bwf", "BWF Badminton"},
+            {"volley", "volley", "Voli (Proliga/VNL)"},
+            {"tennis", "atp", "Tenis ATP"},
+            {"f1", "f1", "Formula 1"}
     };
 
     private static final class Row {
@@ -298,10 +302,15 @@ public class SportsHubActivity extends Activity {
         final String name = LEAGUES[idx][2];
         final String cacheKey = sport + "/" + slug;
         final boolean isBasket = "basketball".equals(sport);
-        standingsTitle.setText("ileague".equals(sport)
-                ? ("KLASEMEN RESMI · " + name.toUpperCase(Locale.ROOT) + " (ILEAGUE.ID)")
-                : ("KLASEMEN · " + name.toUpperCase(Locale.ROOT)));
-        scoresTitle.setText("SKOR & JADWAL · " + name.toUpperCase(Locale.ROOT));
+        if ("bwf".equals(sport) || "volley".equals(sport) || "tennis".equals(sport) || "f1".equals(sport)) {
+            standingsTitle.setText("INFO & JADWAL · " + name.toUpperCase(Locale.ROOT));
+            scoresTitle.setText("LIVE & TERBARU · " + name.toUpperCase(Locale.ROOT));
+        } else {
+            standingsTitle.setText("ileague".equals(sport)
+                    ? ("KLASEMEN RESMI · " + name.toUpperCase(Locale.ROOT) + " (ILEAGUE.ID)")
+                    : ("KLASEMEN · " + name.toUpperCase(Locale.ROOT)));
+            scoresTitle.setText("SKOR & JADWAL · " + name.toUpperCase(Locale.ROOT));
+        }
 
         tableHeaderHost.removeAllViews();
         if (isBasket) {
@@ -373,6 +382,18 @@ public class SportsHubActivity extends Activity {
                     if (ILeagueClient.SLUG_BRI.equals(slug) && matches.isEmpty()) {
                         matches = fetchScores("soccer", "idn.1");
                     }
+                } else if ("bwf".equals(sport)) {
+                    rows = new ArrayList<>();
+                    matches = fetchBwfScores();
+                } else if ("volley".equals(sport)) {
+                    rows = new ArrayList<>();
+                    matches = fetchFlashscoreSimple(12, "Voli");
+                } else if ("tennis".equals(sport)) {
+                    rows = new ArrayList<>();
+                    matches = fetchScores("tennis", "atp");
+                } else if ("f1".equals(sport)) {
+                    rows = new ArrayList<>();
+                    matches = fetchScores("racing", "f1");
                 } else {
                     rows = fetchStandings(sport, slug, isBasket);
                     matches = fetchScores(sport, slug);
@@ -391,6 +412,68 @@ public class SportsHubActivity extends Activity {
         };
         if (immediate) pendingFetch.run();
         else main.postDelayed(pendingFetch, 260L);
+    }
+
+    private List<MatchItem> fetchBwfScores() {
+        List<MatchItem> out = fetchFlashscoreSimple(21, "BWF Badminton");
+        try {
+            List<GameDay.Turn> turns = new BwfWorldTour(this).upcomingTurns(System.currentTimeMillis(), 10);
+            if (turns != null) {
+                for (GameDay.Turn t : turns) {
+                    MatchItem mi = new MatchItem();
+                    mi.status = t.calendar == null || t.calendar.isEmpty() ? "BWF World Tour" : t.calendar;
+                    mi.home = t.topLine;
+                    mi.away = t.word == null || t.word.isEmpty() ? "BWF" : t.word;
+                    mi.score = t.startMs <= System.currentTimeMillis() ? "LIVE" : "Segera";
+                    mi.state = t.startMs <= System.currentTimeMillis() ? "in" : "pre";
+                    out.add(mi);
+                    if (out.size() >= 18) break;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private List<MatchItem> fetchFlashscoreSimple(int sportId, String fallbackLabel) {
+        List<MatchItem> out = new ArrayList<>();
+        try {
+            String url = "https://global.flashscore.ninja/2/x/feed/f_" + sportId + "_0_7_en_1";
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(7000);
+            conn.setRequestProperty("x-fsign", "SW9D1eZo");
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            if (conn.getResponseCode() != 200) return out;
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            char[] buf = new char[4096];
+            int n;
+            while ((n = br.read(buf)) > 0) sb.append(buf, 0, n);
+            br.close();
+            conn.disconnect();
+            String league = fallbackLabel;
+            for (String chunk : sb.toString().split("~")) {
+                String home = "", away = "", hs = "", as = "", ab = "";
+                for (String kv : chunk.split("¬")) {
+                    if (kv.startsWith("ZA÷")) league = kv.substring(3).trim();
+                    else if (kv.startsWith("AE÷")) home = kv.substring(3).trim();
+                    else if (kv.startsWith("AF÷")) away = kv.substring(3).trim();
+                    else if (kv.startsWith("AG÷")) hs = kv.substring(3).trim();
+                    else if (kv.startsWith("AH÷")) as = kv.substring(3).trim();
+                    else if (kv.startsWith("AB÷")) ab = kv.substring(3).trim();
+                }
+                if (home.isEmpty() || away.isEmpty()) continue;
+                MatchItem mi = new MatchItem();
+                mi.status = league;
+                mi.home = home;
+                mi.away = away;
+                mi.score = (!hs.isEmpty() && !as.isEmpty()) ? (hs + " - " + as) : ("2".equals(ab) ? "LIVE" : "VS");
+                mi.state = "2".equals(ab) ? "in" : ("3".equals(ab) ? "post" : "pre");
+                out.add(mi);
+                if (out.size() >= 20) break;
+            }
+        } catch (Throwable ignored) {}
+        return out;
     }
 
     private void renderStandings(List<Row> rows, String leagueName) {

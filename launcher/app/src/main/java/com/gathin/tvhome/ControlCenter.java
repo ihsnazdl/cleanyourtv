@@ -62,6 +62,8 @@ final class ControlCenter {
         void startScreensaver();
         void toggleAmbientMusic();
         void openPopupDurations();
+        String channelSourcesSummary();
+        void openChannelSources();
         void openTvSettings();
         void openLauncherMenu();
         void onClosed();
@@ -84,6 +86,7 @@ final class ControlCenter {
     private TextView prayerSub;
     private TextView reminderSub;
     private TextView popupDurSub;
+    private TextView channelSourcesSub;
     private View firstTile;
     private boolean open;
     private final java.util.Map<View, Integer> savedDescFocus = new java.util.IdentityHashMap<>();
@@ -218,6 +221,10 @@ final class ControlCenter {
         }
         if (popupDurSub != null) {
             popupDurSub.setText(PopupDurations.summary(ctx));
+        }
+        if (channelSourcesSub != null) {
+            String cs = actions.channelSourcesSummary();
+            channelSourcesSub.setText(cs == null || cs.isEmpty() ? "Atur" : cs + "  ›");
         }
     }
 
@@ -354,6 +361,48 @@ final class ControlCenter {
         popupDurSub = popupDurTile.findViewWithTag("sub");
         content.addView(makeRow(reminderTile, popupDurTile));
 
+        // 5c. Compact full-width toggle row: Channel Beranda (Enable/Disable channel apps)
+        LinearLayout chRow = new LinearLayout(ctx);
+        chRow.setOrientation(LinearLayout.HORIZONTAL);
+        chRow.setGravity(Gravity.CENTER_VERTICAL);
+        chRow.setPadding(dp(12), 0, dp(12), 0);
+        chRow.setFocusable(true);
+        chRow.setClickable(true);
+        chRow.setId(View.generateViewId());
+        GradientDrawable chIdle = new GradientDrawable();
+        chIdle.setCornerRadius(dp(12));
+        chIdle.setColor(0x1EFFFFFF);
+        chIdle.setStroke(dp(1), 0x36FFFFFF);
+        GradientDrawable chFocus = new GradientDrawable();
+        chFocus.setCornerRadius(dp(12));
+        chFocus.setColor(0xEBFFFFFF);
+        chRow.setBackground(chIdle);
+        ImageView chIcon = new ImageView(ctx);
+        chIcon.setImageResource(R.drawable.ic_recent_apps);
+        chIcon.setColorFilter(0xFF7DD3FC);
+        LinearLayout.LayoutParams chilp = new LinearLayout.LayoutParams(dp(15), dp(15));
+        chilp.rightMargin = dp(8);
+        chRow.addView(chIcon, chilp);
+        TextView chTitle = label("Channel Beranda", 11.5f, 600, Color.WHITE);
+        chTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        chRow.addView(chTitle);
+        channelSourcesSub = label("Atur", 10f, 600, 0xCC7DD3FC);
+        channelSourcesSub.setSingleLine(true);
+        chRow.addView(channelSourcesSub);
+        chRow.setOnFocusChangeListener((v, f) -> {
+            chRow.setBackground(f ? chFocus : chIdle);
+            chTitle.setTextColor(f ? 0xFF0A0F1A : Color.WHITE);
+            channelSourcesSub.setTextColor(f ? 0xFF0369A1 : 0xCC7DD3FC);
+            chIcon.setColorFilter(f ? 0xFF0284C7 : 0xFF7DD3FC);
+            v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
+        });
+        chRow.setOnClickListener(v -> { close(); actions.openChannelSources(); });
+        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+        chLp.topMargin = dp(5);
+        chLp.bottomMargin = dp(4);
+        content.addView(chRow, chLp);
+
         View spacer = new View(ctx);
         content.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
@@ -396,29 +445,34 @@ final class ControlCenter {
                 if (r + 1 < grid.length) {
                     cell.setNextFocusDownId(grid[r + 1][c].getId());
                 } else {
-                    cell.setNextFocusDownId(c == 0 ? sleepPill.getId() : tvSettings.getId());
+                    cell.setNextFocusDownId(chRow.getId());
                 }
                 cell.setNextFocusLeftId(c == 1 ? grid[r][0].getId() : cell.getId());
                 cell.setNextFocusRightId(c == 0 ? grid[r][1].getId() : cell.getId());
             }
         }
 
-        sleepPill.setNextFocusUpId(reminderTile.getId());
+        chRow.setNextFocusUpId(reminderTile.getId());
+        chRow.setNextFocusDownId(sleepPill.getId());
+        chRow.setNextFocusLeftId(chRow.getId());
+        chRow.setNextFocusRightId(chRow.getId());
+
+        sleepPill.setNextFocusUpId(chRow.getId());
         sleepPill.setNextFocusDownId(sleepPill.getId());
         sleepPill.setNextFocusLeftId(sleepPill.getId());
         sleepPill.setNextFocusRightId(dreamPill.getId());
 
-        dreamPill.setNextFocusUpId(reminderTile.getId());
+        dreamPill.setNextFocusUpId(chRow.getId());
         dreamPill.setNextFocusDownId(dreamPill.getId());
         dreamPill.setNextFocusLeftId(sleepPill.getId());
         dreamPill.setNextFocusRightId(tvSettings.getId());
 
-        tvSettings.setNextFocusUpId(popupDurTile.getId());
+        tvSettings.setNextFocusUpId(chRow.getId());
         tvSettings.setNextFocusDownId(tvSettings.getId());
         tvSettings.setNextFocusLeftId(dreamPill.getId());
         tvSettings.setNextFocusRightId(launcherMenu.getId());
 
-        launcherMenu.setNextFocusUpId(popupDurTile.getId());
+        launcherMenu.setNextFocusUpId(chRow.getId());
         launcherMenu.setNextFocusDownId(launcherMenu.getId());
         launcherMenu.setNextFocusLeftId(tvSettings.getId());
         launcherMenu.setNextFocusRightId(launcherMenu.getId());

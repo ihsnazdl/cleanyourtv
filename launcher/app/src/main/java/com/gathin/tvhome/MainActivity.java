@@ -1735,6 +1735,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     if (controlCenter != null) controlCenter.refreshDynamicInfo();
                 }), 180L);
             }
+            @Override public String channelSourcesSummary() {
+                return TvChannels.enabledSummary(MainActivity.this);
+            }
+            @Override public void openChannelSources() {
+                handler.postDelayed(MainActivity.this::showChannelSourcesDialog, 180L);
+            }
             @Override public void openTvSettings() { open(systemIntent(Settings.ACTION_SETTINGS)); }
             @Override public void openLauncherMenu() {
                 handler.postDelayed(MainActivity.this::showSettingsMenu, 210L);
@@ -2972,7 +2978,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         Rect r = tileRect;
         r.set(0, 0, card.getWidth(), card.getHeight());
         root.offsetDescendantRectToMyCoords(card, r);
-        float pad = 6f * density;        // matches GlassView's glow inset
+        float pad = GlassView.GLOW_INSET_DP * density;        // matches GlassView's wide glow inset
         float scale = adapter.focusScale();
         float w = card.getWidth() * scale + 2 * pad;
         float h = card.getHeight() * scale + 2 * pad;
@@ -3051,7 +3057,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
         View card = vh == null ? null : vh.itemView.findViewById(R.id.card);
         if (card == null || card.getWidth() <= 0 || !card.isFocused()) return;
-        float pad = 6f * density;
+        float pad = GlassView.GLOW_INSET_DP * density;
         float scale = adapter.focusScale();
         int w = (int) (card.getWidth() * scale + 2 * pad);
         int h = (int) (card.getHeight() * scale + 2 * pad);
@@ -4058,6 +4064,213 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         });
     }
 
+    private void showChannelGlowOn(int channelIndex, View card) {
+        if (glass == null || root == null || card == null || card.getWidth() <= 0) return;
+        Rect r = tileRect;
+        r.set(0, 0, card.getWidth(), card.getHeight());
+        root.offsetDescendantRectToMyCoords(card, r);
+        float pad = GlassView.GLOW_INSET_DP * density;
+        float scale = 1.055f;
+        float w = card.getWidth() * scale + 2 * pad;
+        float h = card.getHeight() * scale + 2 * pad;
+        float x = r.exactCenterX() - w / 2f;
+        float y = r.exactCenterY() - h / 2f;
+        ViewGroup.LayoutParams lp = glass.getLayoutParams();
+        if (lp.width != (int) w || lp.height != (int) h || card.getWidth() != glassCardW) {
+            lp.width = (int) w;
+            lp.height = (int) h;
+            glass.setLayoutParams(lp);
+            glass.setRadius(14f * density * scale);
+        }
+        glassCardW = card.getWidth();
+        glassTargetX = x;
+        glassTargetY = y;
+        int accent = channelIndex == -1 ? 0xFF38BDF8 : 0xFF60A5FA;
+        if (accent != glassAccent) {
+            glassAccent = accent;
+            glass.setAccent(accent);
+        }
+        if (!glassShown) {
+            springX.cancel();
+            springY.cancel();
+            glass.setTranslationX(x);
+            glass.setTranslationY(y);
+            if (animations && !reducedMotion) glass.animate().alpha(1f).setDuration(150).start();
+            else glass.setAlpha(1f);
+            glassShown = true;
+        } else if (!animations) {
+            springX.cancel();
+            springY.cancel();
+            glass.setTranslationX(x);
+            glass.setTranslationY(y);
+        } else {
+            springX.animateToFinalPosition(x - glassScrollShiftX);
+            springY.animateToFinalPosition(y - glassScrollShift);
+        }
+    }
+
+    private void showChannelSourcesDialog() {
+        List<TvChannels.ChannelAppOption> apps = TvChannels.discoverChannelApps(this);
+        android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xCC040810));
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        FrameLayout outer = new FrameLayout(this);
+        outer.setOnClickListener(v -> dlg.dismiss());
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Math.round(24 * density), Math.round(20 * density), Math.round(24 * density), Math.round(18 * density));
+        box.setClickable(true);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xF8101E2E, 0xF80A101D});
+        bg.setCornerRadius(20 * density);
+        bg.setStroke(Math.round(density), 0x48FFFFFF);
+        box.setBackground(bg);
+
+        android.graphics.Typeface gsfReg = null;
+        try { gsfReg = getResources().getFont(R.font.google_sans_flex); } catch (Throwable ignored) {}
+        final android.graphics.Typeface gsfMed = (gsfReg != null && Build.VERSION.SDK_INT >= 28) ? android.graphics.Typeface.create(gsfReg, 600, false) : android.graphics.Typeface.DEFAULT_BOLD;
+        final android.graphics.Typeface gsfBold = (gsfReg != null && Build.VERSION.SDK_INT >= 28) ? android.graphics.Typeface.create(gsfReg, 700, false) : android.graphics.Typeface.DEFAULT_BOLD;
+        final android.graphics.Typeface gsfBody = gsfReg != null ? gsfReg : android.graphics.Typeface.DEFAULT;
+
+        TextView kicker = new TextView(this);
+        kicker.setText("SUMBER CHANNEL BERANDA");
+        kicker.setTextSize(10f);
+        kicker.setTextColor(0xFF7DD3FC);
+        kicker.setTypeface(gsfMed);
+        box.addView(kicker);
+
+        TextView hdr = new TextView(this);
+        hdr.setText("Aktifkan / Nonaktifkan Aplikasi Channel");
+        hdr.setTextSize(17.5f);
+        hdr.setTextColor(Color.WHITE);
+        hdr.setPadding(0, Math.round(3 * density), 0, Math.round(12 * density));
+        hdr.setTypeface(gsfBold);
+        box.addView(hdr);
+
+        if (apps.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Belum ada aplikasi yang mempublikasikan channel di TV ini.");
+            empty.setTextSize(13f);
+            empty.setTextColor(0xB8FFFFFF);
+            empty.setPadding(0, Math.round(8 * density), 0, Math.round(14 * density));
+            empty.setTypeface(gsfBody);
+            box.addView(empty);
+        } else {
+            android.widget.ScrollView sv = new android.widget.ScrollView(this);
+            sv.setVerticalScrollBarEnabled(false);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            View firstRow = null;
+            for (TvChannels.ChannelAppOption opt : apps) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Math.round(14 * density), Math.round(11 * density), Math.round(14 * density), Math.round(11 * density));
+                row.setFocusable(true);
+                row.setClickable(true);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = Math.round(7 * density);
+                row.setLayoutParams(rlp);
+
+                TextView nameTv = new TextView(this);
+                nameTv.setText(opt.label);
+                nameTv.setTextSize(13.5f);
+                nameTv.setTextColor(Color.WHITE);
+                nameTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                nameTv.setTypeface(gsfMed);
+                row.addView(nameTv);
+
+                TextView stateTv = new TextView(this);
+                stateTv.setTextSize(10.5f);
+                stateTv.setPadding(Math.round(10 * density), Math.round(4 * density), Math.round(10 * density), Math.round(4 * density));
+                stateTv.setTypeface(gsfBold);
+                row.addView(stateTv);
+
+                GradientDrawable idleBg = new GradientDrawable();
+                idleBg.setCornerRadius(12 * density);
+                idleBg.setColor(0x20FFFFFF);
+                idleBg.setStroke(Math.round(density), 0x35FFFFFF);
+                GradientDrawable focBg = new GradientDrawable();
+                focBg.setCornerRadius(12 * density);
+                focBg.setColor(0xF5FFFFFF);
+                row.setBackground(idleBg);
+
+                Runnable syncBadge = () -> {
+                    GradientDrawable bdg = new GradientDrawable();
+                    bdg.setCornerRadius(99 * density);
+                    if (opt.enabled) {
+                        bdg.setColor(0xFF22C55E);
+                        stateTv.setText("AKTIF");
+                        stateTv.setTextColor(0xFF052E16);
+                    } else {
+                        bdg.setColor(0xFF475569);
+                        stateTv.setText("NONAKTIF");
+                        stateTv.setTextColor(0xE6FFFFFF);
+                    }
+                    stateTv.setBackground(bdg);
+                };
+                syncBadge.run();
+
+                row.setOnFocusChangeListener((v, f) -> {
+                    row.setBackground(f ? focBg : idleBg);
+                    nameTv.setTextColor(f ? 0xFF0A0D14 : Color.WHITE);
+                    v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
+                });
+                row.setOnClickListener(v -> {
+                    opt.enabled = !opt.enabled;
+                    TvChannels.setPkgEnabled(this, opt.pkg, opt.enabled);
+                    syncBadge.run();
+                    if (tvChannels != null) tvChannels.load(this::applyChannels);
+                    if (controlCenter != null) controlCenter.refreshDynamicInfo();
+                });
+                list.addView(row);
+                if (firstRow == null) firstRow = row;
+            }
+            sv.addView(list);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            box.addView(sv, slp);
+            if (firstRow != null) firstRow.post(firstRow::requestFocus);
+        }
+
+        TextView done = new TextView(this);
+        done.setText("Selesai");
+        done.setGravity(Gravity.CENTER);
+        done.setTextSize(13.5f);
+        done.setTextColor(Color.WHITE);
+        done.setFocusable(true);
+        done.setClickable(true);
+        done.setPadding(Math.round(16 * density), Math.round(11 * density), Math.round(16 * density), Math.round(11 * density));
+        done.setTypeface(gsfBold);
+        GradientDrawable dIdle = new GradientDrawable();
+        dIdle.setCornerRadius(12 * density);
+        dIdle.setColor(0x2E38BDF8);
+        dIdle.setStroke(Math.round(density), 0x607DD3FC);
+        GradientDrawable dFoc = new GradientDrawable();
+        dFoc.setCornerRadius(12 * density);
+        dFoc.setColor(0xF5FFFFFF);
+        done.setBackground(dIdle);
+        done.setOnFocusChangeListener((v, f) -> {
+            done.setBackground(f ? dFoc : dIdle);
+            done.setTextColor(f ? 0xFF0A0D14 : Color.WHITE);
+        });
+        done.setOnClickListener(v -> dlg.dismiss());
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = Math.round(8 * density);
+        box.addView(done, dlp);
+
+        outer.addView(box, new FrameLayout.LayoutParams(Math.round(480 * density), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dlg.setContentView(outer);
+        dlg.show();
+    }
+
     private void openControlCenter() {
         if (controlCenter != null) {
             hideGlass();
@@ -4386,7 +4599,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         @Override
         public void onProgramFocused(int channelIndex, View card) {
-            hideGlass();
+            if (card != null && card.getWidth() > 0) {
+                showChannelGlowOn(channelIndex, card);
+            } else {
+                hideGlass();
+            }
             if (channelIndex == -1 && card != null) {
                 wakeSparkleShelfAndScheduleDim(true);
                 Object tag = card.getTag(R.id.programCard);

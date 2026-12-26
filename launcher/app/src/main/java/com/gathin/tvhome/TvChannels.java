@@ -55,6 +55,81 @@ final class TvChannels {
     private static final int MAX_CHANNELS = 16;
     private static final String PREF_SPARKLE_HISTORY = "sparkle_recent_history";
     private static final String KEY_SPARKLE_HISTORY_JSON = "items_v1";
+    private static final String PREF_CHANNEL_SOURCES = "channel_sources_prefs";
+    private static final String KEY_DISABLED_PKGS = "disabled_channel_pkgs";
+
+    static final class ChannelAppOption {
+        final String pkg;
+        final String label;
+        boolean enabled;
+
+        ChannelAppOption(String pkg, String label, boolean enabled) {
+            this.pkg = pkg;
+            this.label = label;
+            this.enabled = enabled;
+        }
+    }
+
+    static boolean isPkgEnabled(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        Set<String> disabled = ctx.getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE)
+                .getStringSet(KEY_DISABLED_PKGS, Collections.emptySet());
+        return disabled == null || !disabled.contains(pkg);
+    }
+
+    static void setPkgEnabled(Context ctx, String pkg, boolean enabled) {
+        if (pkg == null || pkg.isEmpty()) return;
+        android.content.SharedPreferences sp = ctx.getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE);
+        Set<String> next = new HashSet<>();
+        Set<String> cur = sp.getStringSet(KEY_DISABLED_PKGS, null);
+        if (cur != null) next.addAll(cur);
+        if (enabled) next.remove(pkg);
+        else next.add(pkg);
+        sp.edit().putStringSet(KEY_DISABLED_PKGS, next).apply();
+    }
+
+    /** Discovers every installed app that publishes Home preview channels, with current ON/OFF state. */
+    static List<ChannelAppOption> discoverChannelApps(Context ctx) {
+        Map<String, String> found = new LinkedHashMap<>();
+        PackageManager pm = ctx.getPackageManager();
+        try (Cursor c = ctx.getContentResolver().query(CHANNELS_URI,
+                new String[]{"package_name", "type"}, null, null, null)) {
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String type = safe(c, "type");
+                    if (!"TYPE_PREVIEW".equals(type)) continue;
+                    String pkg = safe(c, "package_name");
+                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg) || found.containsKey(pkg)) continue;
+                    String lbl = pkg;
+                    try {
+                        lbl = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+                    } catch (Throwable ignored) {}
+                    found.put(pkg, lbl);
+                }
+            }
+        } catch (Throwable ignored) {}
+        List<ChannelAppOption> out = new ArrayList<>();
+        for (Map.Entry<String, String> e : found.entrySet()) {
+            out.add(new ChannelAppOption(e.getKey(), e.getValue(), isPkgEnabled(ctx, e.getKey())));
+        }
+        Collections.sort(out, (a, b) -> {
+            int ia = PREFERRED_ORDER.indexOf(a.pkg);
+            int ib = PREFERRED_ORDER.indexOf(b.pkg);
+            if (ia >= 0 && ib >= 0) return Integer.compare(ia, ib);
+            if (ia >= 0) return -1;
+            if (ib >= 0) return 1;
+            return a.label.compareToIgnoreCase(b.label);
+        });
+        return out;
+    }
+
+    static String enabledSummary(Context ctx) {
+        List<ChannelAppOption> apps = discoverChannelApps(ctx);
+        if (apps.isEmpty()) return "Tidak ada";
+        int on = 0;
+        for (ChannelAppOption a : apps) if (a.enabled) on++;
+        return on + "/" + apps.size() + " aktif";
+    }
 
     private static final Set<String> BLOCKED_PKGS = new HashSet<>(Arrays.asList(
             "com.tcl.browser",
@@ -290,7 +365,7 @@ final class TvChannels {
             if (c != null) {
                 while (c.moveToNext()) {
                     String pkg = safe(c, "package_name");
-                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg)) continue;
+                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg) || !isPkgEnabled(appContext, pkg)) continue;
                     String title = safe(c, "title");
                     String ep = safe(c, "episode_title");
                     if (!ep.isEmpty() && !ep.equalsIgnoreCase(title)) {
@@ -345,7 +420,7 @@ final class TvChannels {
                     String type = safe(c, "type");
                     if (!"TYPE_PREVIEW".equals(type)) continue;
                     String pkg = safe(c, "package_name");
-                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg)) continue;
+                    if (pkg.isEmpty() || BLOCKED_PKGS.contains(pkg) || !isPkgEnabled(appContext, pkg)) continue;
                     int browsable = safeInt(c, "browsable");
                     if (browsable == 0 && !PREFERRED_ORDER.contains(pkg)) continue;
                     long id = safeLong(c, "_id");

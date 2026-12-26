@@ -58,6 +58,7 @@ final class LiveMatchScores {
     private static final String KEY_FS_SOCCER = "__fs_soccer__";
     private static final String KEY_FS_BASKET = "__fs_basket__";
     private static final String KEY_FS_BADMINTON = "__fs_badminton__";
+    private static final String KEY_FS_VOLLEY = "__fs_volley__";
     private static final String KEY_ESPN_ALL_SOCCER = "soccer/all";
     private static final String KEY_BBC_SOCCER = "__bbc_soccer__";
 
@@ -120,6 +121,20 @@ final class LiveMatchScores {
                 if (bsk.isEmpty()) bsk = fetchEspnScoreboard("basketball/nba", "NBA");
                 if (!bsk.isEmpty()) {
                     byLeague.put(KEY_FS_BASKET, bsk);
+                    changed = true;
+                }
+            } catch (Throwable ignored) {}
+            try {
+                List<LiveScore> bdm = fetchFlashscore(21);
+                if (!bdm.isEmpty()) {
+                    byLeague.put(KEY_FS_BADMINTON, bdm);
+                    changed = true;
+                }
+            } catch (Throwable ignored) {}
+            try {
+                List<LiveScore> vly = fetchFlashscore(12);
+                if (!vly.isEmpty()) {
+                    byLeague.put(KEY_FS_VOLLEY, vly);
                     changed = true;
                 }
             } catch (Throwable ignored) {}
@@ -193,6 +208,7 @@ final class LiveMatchScores {
         collectPopularLive(byLeague.get(KEY_FS_SOCCER), candidates);
         collectPopularLive(byLeague.get(KEY_FS_BASKET), candidates);
         collectPopularLive(byLeague.get(KEY_FS_BADMINTON), candidates);
+        collectPopularLive(byLeague.get(KEY_FS_VOLLEY), candidates);
         collectPopularLive(byLeague.get(KEY_BBC_SOCCER), candidates);
         collectPopularLive(byLeague.get("basketball/nba"), candidates);
         collectPopularLive(byLeague.get(KEY_ESPN_ALL_SOCCER), candidates);
@@ -229,7 +245,8 @@ final class LiveMatchScores {
     private static void collectPopularLive(List<LiveScore> src, List<LiveScore> dst) {
         if (src == null) return;
         for (LiveScore sc : src) {
-            if (sc.inProgress && sc.priority >= 60) {
+            // Strict >= 80 whitelist prevents obscure foreign/youth leagues from appearing in Game Day widget.
+            if (sc.inProgress && sc.priority >= 80) {
                 dst.add(sc);
             }
         }
@@ -294,44 +311,94 @@ final class LiveMatchScores {
     private static int popularLeaguePriority(String rawLeague, int sportId) {
         if (rawLeague == null || rawLeague.isEmpty()) return 0;
         String l = rawLeague.toLowerCase(Locale.ROOT);
-        if (l.contains("indonesia") && (l.contains("super league") || l.contains("liga 1") || l.contains("liga 2") || l.contains("championship"))) return 100;
-        if (l.contains("bri super") || l.contains("pegadaian")) return 100;
-        if (l.contains("thai") && l.contains("liga 1")) return 55;
-        if (l.contains("asean") || l.contains("aff") || l.contains("sea games") || l.contains("afc champions") || l.contains("world cup")) return 96;
-        if (l.contains("champions league") && !l.contains("women") && !l.contains("youth")) return 95;
-        if (l.contains("inggris") && l.contains("liga primer")) return 92;
-        if (l.contains("premier league") && (l.contains("england") || l.contains("inggris") || !l.contains("bangladesh"))) return 94;
-        if (l.contains("nba") && !l.contains("g league")) return 93;
-        if (l.contains("la liga") || l.contains("laliga")) return 90;
-        if (l.contains("serie a") && (l.contains("italy") || l.contains("italia"))) return 89;
-        if (l.contains("bundesliga") && (l.contains("germany") || l.contains("jerman"))) return 88;
-        if (l.contains("europa league") || l.contains("conference league")) return 86;
-        if (l.contains("ligue 1") && (l.contains("france") || l.contains("prancis"))) return 85;
-        if (l.contains("eredivisie") || l.contains("fa cup") || l.contains("efl cup") || l.contains("carabao")) return 82;
-        if (l.contains("saudi") || l.contains("mls") || l.contains("copa del rey") || l.contains("coppa italia")) return 76;
-        if (l.contains("euroleague") || l.contains("ibl") || sportId == 21) return 75;
-        if (l.contains("a-league") || l.contains("j1 league") || l.contains("k league") || l.contains("championship") && l.contains("england")) return 65;
+        // Reject youth/women/reserve/amateur/friendly noise unless a major senior cup
+        if (l.contains("u17") || l.contains("u18") || l.contains("u19") || l.contains("u20")
+                || l.contains("u21") || l.contains("u23") || l.contains("youth") || l.contains("junior")
+                || l.contains("reserve") || l.contains("cadangan") || l.contains("wanita")
+                || l.contains("women") || l.contains("putri") || l.contains("futsal")
+                || l.contains("beach") || l.contains("pantai") || l.contains("esoccer")) {
+            return 0;
+        }
+        // Volleyball (sport=12): only top-tier leagues/events
+        if (sportId == 12) {
+            if (l.contains("proliga") || l.contains("vnl") || l.contains("nations league")
+                    || l.contains("world championship") || l.contains("kejuaraan dunia")
+                    || l.contains("livoli") || l.contains("avc")) return 83;
+            return 0;
+        }
+        // Badminton (sport=21): only major BWF / World Tour / Indonesia events
+        if (sportId == 21) {
+            if (l.contains("bwf") || l.contains("world tour") || l.contains("super 1000")
+                    || l.contains("super 750") || l.contains("super 500") || l.contains("super 300")
+                    || l.contains("indonesia") || l.contains("all england") || l.contains("thomas")
+                    || l.contains("uber") || l.contains("sudirman") || l.contains("world championship")
+                    || l.contains("finals")) return 84;
+            return 0;
+        }
+        // Basketball (sport=3): NBA & IBL Indonesia only
+        if (sportId == 3) {
+            if (l.contains("nba") && !l.contains("g league") && !l.contains("summer") && !l.contains("wnba")) return 93;
+            if (l.contains("ibl") && l.contains("indonesia")) return 90;
+            if (l.contains("euroleague")) return 80;
+            return 0;
+        }
+        // Football (sport=1): STRICT country-qualified whitelist of genuinely popular competitions
+        if (l.contains("bri super") || l.contains("pegadaian") || l.contains("i.league cup")
+                || (l.contains("indonesia") && (l.contains("super league") || l.contains("liga 1")
+                || l.contains("liga 2") || l.contains("championship")))) return 100;
+        if (l.contains("world cup") || l.contains("piala dunia") || l.contains("asean")
+                || l.contains("aff") || l.contains("sea games") || l.contains("afc champions")
+                || l.contains("asian cup") || l.contains("piala asia")) return 96;
+        if (l.contains("champions league") && (l.contains("uefa") || l.contains("eropa") || l.contains("europe"))) return 95;
+        if ((l.contains("england") || l.contains("inggris"))
+                && (l.contains("premier league") || l.contains("liga primer"))) return 94;
+        if ((l.contains("spain") || l.contains("spanyol"))
+                && (l.contains("laliga") || l.contains("la liga"))
+                && !l.contains("hypermotion") && !l.contains("2")) return 91;
+        if ((l.contains("italy") || l.contains("italia"))
+                && l.contains("serie a")) return 90;
+        if ((l.contains("germany") || l.contains("jerman"))
+                && l.contains("bundesliga") && !l.contains("2.")) return 89;
+        if (l.contains("europa league") || l.contains("conference league")) return 87;
+        if ((l.contains("france") || l.contains("prancis"))
+                && l.contains("ligue 1")) return 86;
+        if ((l.contains("netherlands") || l.contains("belanda"))
+                && l.contains("eredivisie")) return 82;
+        if ((l.contains("england") || l.contains("inggris"))
+                && (l.contains("fa cup") || l.contains("efl cup") || l.contains("carabao"))) return 82;
+        if ((l.contains("saudi") || l.contains("arab saudi"))
+                && (l.contains("professional") || l.contains("profesional") || l.contains("pro league"))) return 81;
+        if ((l.contains("usa") || l.contains("amerika")) && l.contains("mls")) return 80;
+        if ((l.contains("spain") || l.contains("spanyol")) && l.contains("copa del rey")) return 80;
+        if ((l.contains("italy") || l.contains("italia")) && l.contains("coppa italia")) return 80;
         return 0;
     }
 
     private static String friendlyLeagueLabel(String za, int sportId) {
         if (za == null || za.trim().isEmpty()) {
-            return sportId == 3 ? "NBA" : (sportId == 21 ? "BWF Badminton" : "Sepak Bola");
+            return sportId == 3 ? "NBA" : (sportId == 21 ? "BWF Badminton" : (sportId == 12 ? "Voli" : "Sepak Bola"));
         }
         String clean = za.trim();
         String low = clean.toLowerCase(Locale.ROOT);
+        if (low.contains("i.league cup")) return "I.League Cup";
         if (low.contains("indonesia") && (low.contains("super league") || low.contains("liga 1"))) return "BRI Super League";
         if (low.contains("indonesia") && (low.contains("championship") || low.contains("liga 2"))) return "Pegadaian Championship";
         if ((low.contains("premier league") || low.contains("liga primer")) && (low.contains("england") || low.contains("inggris"))) return "Premier League";
-        if (low.contains("la liga") || low.contains("laliga")) return "La Liga";
+        if ((low.contains("la liga") || low.contains("laliga")) && (low.contains("spain") || low.contains("spanyol"))) return "La Liga";
         if (low.contains("serie a") && (low.contains("italy") || low.contains("italia"))) return "Serie A";
         if (low.contains("bundesliga") && (low.contains("germany") || low.contains("jerman"))) return "Bundesliga";
         if (low.contains("ligue 1") && (low.contains("france") || low.contains("prancis"))) return "Ligue 1";
         if (low.contains("champions league")) return low.contains("afc") ? "AFC Champions League" : "Champions League";
         if (low.contains("europa league")) return "Europa League";
+        if (low.contains("conference league")) return "Conference League";
+        if (low.contains("saudi") || low.contains("arab saudi")) return "Saudi Pro League";
+        if (low.contains("usa") && low.contains("mls")) return "MLS";
         if (low.contains("nba")) return "NBA";
         if (low.contains("eredivisie")) return "Eredivisie";
-        if (low.contains("a-league")) return "A-League";
+        if (sportId == 21 && !low.contains("bwf")) {
+            int colon = clean.indexOf(':');
+            return "BWF " + (colon > 0 ? clean.substring(colon + 1).trim() : clean);
+        }
         int colon = clean.indexOf(':');
         if (colon > 0 && colon + 1 < clean.length()) {
             return clean.substring(colon + 1).trim();
