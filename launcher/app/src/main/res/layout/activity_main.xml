@@ -1688,13 +1688,41 @@
                     android:drawableStart="@drawable/ic_recent_apps"
                     android:nextFocusDown="@+id/grid" />
 
-                <TextView
-                    android:id="@+id/btnControlCenter"
-                    style="@style/TopButtonIcon"
-                    android:singleLine="true"
-                    android:contentDescription="Control Center"
-                    android:drawableStart="@drawable/ic_control_center"
-                    android:nextFocusDown="@+id/grid" />
+                <FrameLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="10dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false">
+
+                    <TextView
+                        android:id="@+id/btnControlCenter"
+                        style="@style/TopButtonIcon"
+                        android:layout_marginStart="0dp"
+                        android:singleLine="true"
+                        android:contentDescription="Control Center"
+                        android:drawableStart="@drawable/ic_control_center"
+                        android:nextFocusDown="@+id/grid" />
+
+                    <TextView
+                        android:id="@+id/controlCenterBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="18dp"
+                        android:minWidth="18dp"
+                        android:layout_gravity="top|end"
+                        android:translationX="4dp"
+                        android:translationY="-4dp"
+                        android:paddingStart="5dp"
+                        android:paddingEnd="5dp"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="10sp"
+                        android:fontFamily="@string/font_medium"
+                        android:background="@drawable/notif_badge_bg"
+                        android:elevation="8dp"
+                        android:visibility="gone" />
+                </FrameLayout>
 
                 <TextView
                     android:id="@+id/btnSettings"

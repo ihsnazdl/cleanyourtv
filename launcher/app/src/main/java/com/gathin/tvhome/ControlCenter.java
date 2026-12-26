@@ -145,9 +145,13 @@ final class ControlCenter {
                 .start();
 
         if (activeTab == 1 && tabNotifBtn != null) {
+            tabNotifBtn.requestFocus();
             tabNotifBtn.post(tabNotifBtn::requestFocus);
+            tabNotifBtn.postDelayed(() -> { if (open && activeTab == 1) tabNotifBtn.requestFocus(); }, 90L);
         } else if (firstTile != null) {
+            firstTile.requestFocus();
             firstTile.post(firstTile::requestFocus);
+            firstTile.postDelayed(() -> { if (open && activeTab == 0) firstTile.requestFocus(); }, 90L);
         }
     }
 
@@ -187,6 +191,8 @@ final class ControlCenter {
                     vg.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
                 }
             }
+            View cur = host.findFocus();
+            if (cur != null) cur.clearFocus();
         } else {
             for (java.util.Map.Entry<View, Integer> e : savedDescFocus.entrySet()) {
                 if (e.getKey() instanceof ViewGroup) {
@@ -281,7 +287,10 @@ final class ControlCenter {
         if (controlPage == null || notifPage == null) return;
         View inView = next == 0 ? controlPage : notifPage;
         View outView = next == 0 ? notifPage : controlPage;
-        if (next == 1) refreshNotificationsUi();
+        if (next == 1) {
+            AppNotificationStore.markAllRead(ctx);
+            refreshNotificationsUi();
+        }
 
         inView.animate().cancel();
         outView.animate().cancel();
@@ -365,12 +374,25 @@ final class ControlCenter {
         }
 
         android.content.pm.PackageManager pm = ctx.getPackageManager();
+        View[] rowCards = new View[items.size()];
+        View[] rowXs = new View[items.size()];
         for (int i = 0; i < items.size(); i++) {
             final AppNotificationStore.Entry e = items.get(i);
+            final int idx = i;
+
+            // Non-focusable sibling wrapper so D-pad RIGHT smoothly moves focus from card -> circular X button!
+            LinearLayout rowWrap = new LinearLayout(ctx);
+            rowWrap.setOrientation(LinearLayout.HORIZONTAL);
+            rowWrap.setGravity(Gravity.CENTER_VERTICAL);
+            rowWrap.setFocusable(false);
+            rowWrap.setClipChildren(false);
+            rowWrap.setClipToPadding(false);
+
             LinearLayout card = new LinearLayout(ctx);
+            card.setId(View.generateViewId());
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setPadding(dp(10), dp(9), dp(8), dp(9));
+            card.setPadding(dp(10), dp(9), dp(10), dp(9));
             card.setFocusable(true);
             card.setClickable(true);
             GradientDrawable cIdle = new GradientDrawable();
@@ -388,7 +410,7 @@ final class ControlCenter {
             } catch (Throwable ignored) {
                 icon.setImageResource(R.drawable.ic_bell);
             }
-            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(26), dp(26));
             icLp.rightMargin = dp(9);
             card.addView(icon, icLp);
 
@@ -414,42 +436,51 @@ final class ControlCenter {
 
             if (!e.text.isEmpty()) {
                 TextView bodyTv = label(e.text, 10f, 400, 0xC8FFFFFF);
-                bodyTv.setMaxLines(2);
+                bodyTv.setMaxLines(3);
                 bodyTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 col.addView(bodyTv);
             }
             card.addView(col);
 
-            TextView dismissBtn = label("×", 14f, 600, 0xB8FFFFFF);
+            TextView dismissBtn = label("×", 15f, 600, 0xD8FFFFFF);
+            dismissBtn.setId(View.generateViewId());
             dismissBtn.setGravity(Gravity.CENTER);
             dismissBtn.setFocusable(true);
             dismissBtn.setClickable(true);
-            LinearLayout.LayoutParams xLp = new LinearLayout.LayoutParams(dp(24), dp(24));
-            xLp.leftMargin = dp(6);
             GradientDrawable xIdle = new GradientDrawable();
             xIdle.setShape(GradientDrawable.OVAL);
-            xIdle.setColor(0x22FFFFFF);
+            xIdle.setColor(0x28FFFFFF);
+            xIdle.setStroke(dp(1), 0x38FFFFFF);
             GradientDrawable xFocus = new GradientDrawable();
             xFocus.setShape(GradientDrawable.OVAL);
             xFocus.setColor(0xFFEF4444);
+            xFocus.setStroke(dp(1), 0xFFFFFFFF);
             dismissBtn.setBackground(xIdle);
             dismissBtn.setOnFocusChangeListener((v, f) -> {
                 dismissBtn.setBackground(f ? xFocus : xIdle);
                 dismissBtn.setTextColor(Color.WHITE);
-                v.animate().scaleX(f ? 1.12f : 1f).scaleY(f ? 1.12f : 1f).setDuration(100).start();
+                v.animate().scaleX(f ? 1.15f : 1f).scaleY(f ? 1.15f : 1f).setDuration(100).start();
             });
             dismissBtn.setOnClickListener(v -> {
                 AppNotificationStore.dismiss(ctx, e);
                 refreshNotificationsUi();
+                if (notifList != null && notifList.getChildCount() > 0) {
+                    int focusIdx = Math.min(idx, notifList.getChildCount() - 1);
+                    View targetRow = notifList.getChildAt(focusIdx);
+                    if (targetRow instanceof ViewGroup && ((ViewGroup) targetRow).getChildCount() > 0) {
+                        ((ViewGroup) targetRow).getChildAt(0).requestFocus();
+                        return;
+                    }
+                }
                 if (tabNotifBtn != null) tabNotifBtn.requestFocus();
             });
             dismissBtn.setOnKeyListener((v, kc, ev) -> {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) { card.requestFocus(); return true; }
                 if (kc == KeyEvent.KEYCODE_BACK) { close(); return true; }
                 return false;
             });
-            card.addView(dismissBtn, xLp);
 
             final TextView bodyRef = col.getChildCount() > 2 ? (TextView) col.getChildAt(2) : null;
             card.setOnFocusChangeListener((v, f) -> {
@@ -471,6 +502,7 @@ final class ControlCenter {
             });
             card.setOnKeyListener((v, kc, ev) -> {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) { dismissBtn.requestFocus(); return true; }
                 if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
                     switchTab(0, true);
                     if (tabControlBtn != null) tabControlBtn.requestFocus();
@@ -480,10 +512,32 @@ final class ControlCenter {
                 return false;
             });
 
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+            rowWrap.addView(card, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams xLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            xLp.leftMargin = dp(7);
+            rowWrap.addView(dismissBtn, xLp);
+
+            LinearLayout.LayoutParams rwlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            clp.bottomMargin = dp(6);
-            notifList.addView(card, clp);
+            rwlp.bottomMargin = dp(7);
+            notifList.addView(rowWrap, rwlp);
+            rowCards[i] = card;
+            rowXs[i] = dismissBtn;
+        }
+        int clearId = notifClearBtn.getId() != View.NO_ID ? notifClearBtn.getId() : View.generateViewId();
+        notifClearBtn.setId(clearId);
+        int tabId = tabNotifBtn != null ? tabNotifBtn.getId() : View.NO_ID;
+        for (int i = 0; i < items.size(); i++) {
+            rowCards[i].setNextFocusRightId(rowXs[i].getId());
+            rowXs[i].setNextFocusLeftId(rowCards[i].getId());
+            rowXs[i].setNextFocusRightId(rowXs[i].getId());
+            rowCards[i].setNextFocusUpId(i > 0 ? rowCards[i - 1].getId() : tabId);
+            rowXs[i].setNextFocusUpId(i > 0 ? rowXs[i - 1].getId() : tabId);
+            rowCards[i].setNextFocusDownId(i + 1 < items.size() ? rowCards[i + 1].getId() : clearId);
+            rowXs[i].setNextFocusDownId(i + 1 < items.size() ? rowXs[i + 1].getId() : clearId);
+        }
+        if (items.size() > 0) {
+            notifClearBtn.setNextFocusUpId(rowCards[items.size() - 1].getId());
         }
     }
 
@@ -493,6 +547,8 @@ final class ControlCenter {
         scrim.setElevation(dp(40));
         scrim.setTranslationZ(dp(40));
         scrim.setClickable(true);
+        scrim.setFocusable(false);
+        scrim.setFocusableInTouchMode(false);
         scrim.setOnClickListener(v -> close());
         scrim.setVisibility(View.GONE);
 
@@ -506,6 +562,7 @@ final class ControlCenter {
         });
         drawer.setClipToOutline(true);
         drawer.setClickable(true);
+        drawer.setFocusable(false);
 
         LinearLayout content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -583,8 +640,14 @@ final class ControlCenter {
             if (f && activeTab != 1) switchTab(1, true);
             else updateTabStyles();
         });
-        tabControlBtn.setOnClickListener(v -> switchTab(0, true));
-        tabNotifBtn.setOnClickListener(v -> switchTab(1, true));
+        tabControlBtn.setOnClickListener(v -> {
+            switchTab(0, true);
+            tabControlBtn.requestFocus();
+        });
+        tabNotifBtn.setOnClickListener(v -> {
+            switchTab(1, true);
+            tabNotifBtn.requestFocus();
+        });
         tabControlBtn.setOnKeyListener((v, kc, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (kc == KeyEvent.KEYCODE_BACK || kc == KeyEvent.KEYCODE_DPAD_LEFT) { close(); return true; }
@@ -596,9 +659,12 @@ final class ControlCenter {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (kc == KeyEvent.KEYCODE_BACK) { close(); return true; }
             if (kc == KeyEvent.KEYCODE_DPAD_LEFT) { switchTab(0, true); tabControlBtn.requestFocus(); return true; }
-            if (kc == KeyEvent.KEYCODE_DPAD_DOWN && notifList != null && notifList.getChildCount() > 0 && notifList.getChildAt(0).isFocusable()) {
-                notifList.getChildAt(0).requestFocus();
-                return true;
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN && notifList != null && notifList.getChildCount() > 0) {
+                View first = notifList.getChildAt(0);
+                if (first instanceof ViewGroup && ((ViewGroup) first).getChildCount() > 0 && ((ViewGroup) first).getChildAt(0).isFocusable()) {
+                    ((ViewGroup) first).getChildAt(0).requestFocus();
+                    return true;
+                }
             }
             if (kc == KeyEvent.KEYCODE_DPAD_DOWN && notifClearBtn != null) { notifClearBtn.requestFocus(); return true; }
             return kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_DPAD_RIGHT;
@@ -631,12 +697,12 @@ final class ControlCenter {
         ScrollView notifScroll = new ScrollView(ctx);
         notifScroll.setVerticalScrollBarEnabled(false);
         notifScroll.setClipToPadding(false);
-        notifScroll.setClipChildren(true);
+        notifScroll.setClipChildren(false);
         notifList = new LinearLayout(ctx);
         notifList.setOrientation(LinearLayout.VERTICAL);
         notifList.setClipChildren(false);
         notifList.setClipToPadding(false);
-        notifList.setPadding(dp(4), dp(4), dp(4), dp(6));
+        notifList.setPadding(dp(5), dp(5), dp(6), dp(6));
         notifScroll.addView(notifList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         notifPage.addView(notifScroll, new LinearLayout.LayoutParams(

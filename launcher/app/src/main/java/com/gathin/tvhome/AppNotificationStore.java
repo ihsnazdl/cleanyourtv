@@ -28,6 +28,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 final class AppNotificationStore {
     private static final String PREF = "app_notifications_store";
     private static final String KEY_ITEMS = "items_v1";
+    private static final String KEY_LAST_SEEN_TS = "last_seen_ts";
     private static final int MAX_ITEMS = 30;
     private static final Set<String> IGNORED_PKGS = new HashSet<>();
 
@@ -68,6 +69,7 @@ final class AppNotificationStore {
     private static final CopyOnWriteArrayList<Listener> LISTENERS = new CopyOnWriteArrayList<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static boolean loaded;
+    private static long lastSeenTs;
 
     private AppNotificationStore() {}
 
@@ -84,6 +86,7 @@ final class AppNotificationStore {
         loaded = true;
         try {
             SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE);
+            lastSeenTs = sp.getLong(KEY_LAST_SEEN_TS, 0L);
             String raw = sp.getString(KEY_ITEMS, "");
             if (raw == null || raw.isEmpty()) return;
             JSONArray arr = new JSONArray(raw);
@@ -114,6 +117,36 @@ final class AppNotificationStore {
     static synchronized int count(Context ctx) {
         ensureLoaded(ctx);
         return ITEMS.size();
+    }
+
+    static synchronized int unreadCount(Context ctx) {
+        ensureLoaded(ctx);
+        int n = 0;
+        for (Entry e : ITEMS) {
+            if (e.timestamp > lastSeenTs) n++;
+        }
+        return n;
+    }
+
+    static void markAllRead(Context ctx) {
+        if (ctx == null) return;
+        ensureLoaded(ctx);
+        long newest = System.currentTimeMillis();
+        boolean changed;
+        synchronized (AppNotificationStore.class) {
+            for (Entry e : ITEMS) {
+                if (e.timestamp > newest) newest = e.timestamp;
+            }
+            changed = newest > lastSeenTs;
+            lastSeenTs = newest;
+        }
+        if (changed) {
+            try {
+                ctx.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                        .edit().putLong(KEY_LAST_SEEN_TS, newest).apply();
+            } catch (Throwable ignored) {}
+            notifyListeners();
+        }
     }
 
     static void syncActive(Context ctx, StatusBarNotification[] active) {
@@ -190,8 +223,13 @@ final class AppNotificationStore {
                 if (e.clearable && !e.key.isEmpty()) keys.add(e.key);
             }
             ITEMS.clear();
+            lastSeenTs = Math.max(lastSeenTs, System.currentTimeMillis());
         }
         for (String k : keys) GuardRevival.cancelKey(k);
+        try {
+            ctx.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .edit().putLong(KEY_LAST_SEEN_TS, lastSeenTs).apply();
+        } catch (Throwable ignored) {}
         persist(ctx);
         notifyListeners();
     }

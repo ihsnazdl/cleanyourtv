@@ -695,6 +695,7 @@ public class SportsHubActivity extends Activity {
 
     private static void parseEntries(JSONArray entries, boolean isBasket, List<Row> out) {
         if (entries == null) return;
+        List<Row> group = new ArrayList<>();
         for (int i = 0; i < entries.length(); i++) {
             JSONObject e = entries.optJSONObject(i);
             if (e == null) continue;
@@ -742,8 +743,15 @@ public class SportsHubActivity extends Activity {
                 r.col5 = gd;
                 r.col6 = pts;
             }
-            out.add(r);
+            group.add(r);
         }
+        group.sort((a, b) -> Integer.compare(parseRankInt(a.rank), parseRankInt(b.rank)));
+        out.addAll(group);
+    }
+
+    private static int parseRankInt(String s) {
+        if (s == null || s.isEmpty()) return 999;
+        try { return Integer.parseInt(s.trim()); } catch (NumberFormatException e) { return 999; }
     }
 
     private static List<MatchItem> fetchScores(String sport, String slug) {

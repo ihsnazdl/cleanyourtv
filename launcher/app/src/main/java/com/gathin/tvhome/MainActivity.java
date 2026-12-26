@@ -314,6 +314,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private View btnGemini;
     private View btnReminder;
     private View btnControlCenter;
+    private TextView controlCenterBadge;
+    private final AppNotificationStore.Listener notifBadgeListener = this::updateNotifBadge;
     private ControlCenter controlCenter;
     private String spotlightPkg = "";
     private CharSequence assistFullLabel = "Google Search";
@@ -1618,6 +1620,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return true;
         });
         btnControlCenter = findViewById(R.id.btnControlCenter);
+        controlCenterBadge = findViewById(R.id.controlCenterBadge);
+        AppNotificationStore.addListener(notifBadgeListener);
+        updateNotifBadge();
         btnControlCenter.setOnClickListener(v -> openControlCenter());
         btnControlCenter.setOnLongClickListener(v -> {
             showSettingsMenu();
@@ -2454,6 +2459,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (nowPlaying != null) nowPlaying.shutdown();
         if (weatherHome != null) weatherHome.shutdown();
         if (tvChannels != null) tvChannels.shutdown();
+        AppNotificationStore.removeListener(notifBadgeListener);
         if (teamLogos != null) teamLogos.shutdown();
         if (liveMatchScores != null) liveMatchScores.shutdown();
         if (bwfWorldTour != null) bwfWorldTour.shutdown();
@@ -4348,6 +4354,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         outer.addView(box, new FrameLayout.LayoutParams(Math.round(480 * density), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         dlg.setContentView(outer);
         dlg.show();
+    }
+
+    private void updateNotifBadge() {
+        if (controlCenterBadge == null) return;
+        int unread = AppNotificationStore.unreadCount(this);
+        if (unread > 0) {
+            controlCenterBadge.setText(unread > 99 ? "99+" : String.valueOf(unread));
+            controlCenterBadge.setVisibility(View.VISIBLE);
+        } else {
+            controlCenterBadge.setVisibility(View.GONE);
+        }
     }
 
     private void openControlCenter() {
