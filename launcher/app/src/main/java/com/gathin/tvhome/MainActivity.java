@@ -5730,9 +5730,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 || (low.contains("indonesia") && (low.contains("liga 2") || low.contains("championship")));
     }
 
+    private static boolean isILeagueCup(String low) {
+        return low.contains("i.league cup") || low.contains("i-league cup")
+                || low.contains("ileague cup") || low.contains("piala liga indonesia");
+    }
+
     private static String normalizeLeagueName(String raw) {
         String s = raw == null ? "" : raw.trim();
         String l = s.toLowerCase(Locale.ROOT);
+        if (isILeagueCup(l)) return "I.League Cup";
         if (isIndoTopLeague(l)) return "BRI Super League";
         if (isIndoSecondLeague(l)) return "Pegadaian Championship";
         return s;
@@ -5741,6 +5747,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private static String broadcastAppFor(String league) {
         String l = league == null ? "" : league.toLowerCase(Locale.ROOT);
         if (l.contains("timnas")) return "Tonton di RCTI / Vision+";
+        if (isILeagueCup(l)) return "Tonton di Vidio / Indosiar";
         if (isIndoTopLeague(l)) return "Tonton di Vidio / Indosiar";
         if (isIndoSecondLeague(l)) return "Tonton di Vidio / Indosiar";
         if (l.contains("premier")) return "Tonton di Vidio";

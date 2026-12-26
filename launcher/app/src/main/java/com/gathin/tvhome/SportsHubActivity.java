@@ -46,7 +46,9 @@ public class SportsHubActivity extends Activity {
     // {sportPath, leagueSlug, displayName}
     private static final String[][] LEAGUES = {
             {"timnas", "timnas_id", "Timnas Indonesia"},
-            {"soccer", "idn.1", "BRI Super League"},
+            {"ileague", ILeagueClient.SLUG_BRI, "BRI Super League"},
+            {"ileague", ILeagueClient.SLUG_PEGADAIAN, "Pegadaian Championship"},
+            {"ileague", ILeagueClient.SLUG_CUP, "I.League Cup"},
             {"soccer", "fifa.worldq.afc", "WCQ Asia"},
             {"soccer", "aff.championship", "Piala AFF"},
             {"soccer", "afc.champions", "AFC Champions"},
@@ -296,7 +298,9 @@ public class SportsHubActivity extends Activity {
         final String name = LEAGUES[idx][2];
         final String cacheKey = sport + "/" + slug;
         final boolean isBasket = "basketball".equals(sport);
-        standingsTitle.setText("KLASEMEN · " + name.toUpperCase(Locale.ROOT));
+        standingsTitle.setText("ileague".equals(sport)
+                ? ("KLASEMEN RESMI · " + name.toUpperCase(Locale.ROOT) + " (ILEAGUE.ID)")
+                : ("KLASEMEN · " + name.toUpperCase(Locale.ROOT)));
         scoresTitle.setText("SKOR & JADWAL · " + name.toUpperCase(Locale.ROOT));
 
         tableHeaderHost.removeAllViews();
@@ -326,17 +330,62 @@ public class SportsHubActivity extends Activity {
                 if ("timnas".equals(sport)) {
                     rows = fetchTimnasStandings();
                     matches = fetchTimnasScores();
+                } else if ("ileague".equals(sport)) {
+                    ILeagueClient.CompData cd = ILeagueClient.fetch(slug);
+                    rows = new ArrayList<>();
+                    matches = new ArrayList<>();
+                    if (cd != null) {
+                        for (ILeagueClient.StandingRow sr : cd.standings) {
+                            Row r = new Row();
+                            r.sectionHeader = sr.sectionHeader;
+                            r.rank = sr.rank;
+                            r.team = sr.club;
+                            r.col3 = sr.mp;
+                            r.col4 = sr.wdl;
+                            r.col5 = sr.gd;
+                            r.col6 = sr.pts;
+                            rows.add(r);
+                        }
+                        for (ILeagueClient.Fixture fx : cd.upcoming) {
+                            MatchItem mi = new MatchItem();
+                            mi.status = fx.dateIso + " · " + fx.timeWib + " WIB";
+                            mi.home = fx.home;
+                            mi.away = fx.away;
+                            mi.score = fx.timeWib;
+                            mi.state = "pre";
+                            matches.add(mi);
+                        }
+                        for (ILeagueClient.Fixture fx : cd.recent) {
+                            if (matches.size() >= 24) break;
+                            MatchItem mi = new MatchItem();
+                            mi.status = fx.dateIso + " · Selesai";
+                            mi.home = fx.home;
+                            mi.away = fx.away;
+                            mi.score = "FT";
+                            mi.state = "post";
+                            matches.add(mi);
+                        }
+                    }
+                    // Fallback to ESPN if ileague.id is temporarily unreachable for BRI Super League
+                    if (ILeagueClient.SLUG_BRI.equals(slug) && rows.isEmpty()) {
+                        rows = fetchStandings("soccer", "idn.1", false);
+                    }
+                    if (ILeagueClient.SLUG_BRI.equals(slug) && matches.isEmpty()) {
+                        matches = fetchScores("soccer", "idn.1");
+                    }
                 } else {
                     rows = fetchStandings(sport, slug, isBasket);
                     matches = fetchScores(sport, slug);
                 }
-                if (!rows.isEmpty() || !matches.isEmpty()) {
-                    cache.put(cacheKey, new LeagueData(rows, matches));
+                final List<Row> finalRows = rows;
+                final List<MatchItem> finalMatches = matches;
+                if (!finalRows.isEmpty() || !finalMatches.isEmpty()) {
+                    cache.put(cacheKey, new LeagueData(finalRows, finalMatches));
                 }
                 main.post(() -> {
                     if (seq != loadSeq) return;
-                    renderStandings(rows, name);
-                    renderScores(matches);
+                    renderStandings(finalRows, name);
+                    renderScores(finalMatches);
                 });
             });
         };

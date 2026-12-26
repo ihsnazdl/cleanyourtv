@@ -115,6 +115,33 @@ final class TeamLogos {
         view.setBackground(null);
         view.setPadding(0, 0, 0, 0);
         String lower = leagueName == null ? "" : leagueName.toLowerCase(Locale.ROOT).trim();
+        boolean isILeagueCup = lower.contains("i.league cup") || lower.contains("i-league cup")
+                || lower.contains("ileague cup") || lower.contains("piala liga indonesia");
+        if (isILeagueCup) {
+            view.setTag("res_ileague_cup");
+            float d = view.getResources().getDisplayMetrics().density;
+            int pad = Math.round(2.5f * d);
+            view.setPadding(pad, pad, pad, pad);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(6f * d);
+            bg.setColor(0xEBFFFFFF);
+            view.setBackground(bg);
+            view.setImageResource(R.drawable.ic_league_ileague_cup);
+            view.setVisibility(android.view.View.VISIBLE);
+            return;
+        }
+        boolean isPegadaian = !lower.contains("inggris") && !lower.contains("england")
+                && !lower.contains("scotland") && !lower.contains("skotlandia")
+                && (lower.contains("pegadaian")
+                || lower.contains("liga 2 indonesia")
+                || "liga 2".equals(lower)
+                || (lower.contains("indonesia") && (lower.contains("liga 2") || lower.contains("championship"))));
+        if (isPegadaian) {
+            view.setTag("res_pegadaian");
+            view.setImageResource(R.drawable.ic_league_pegadaian);
+            view.setVisibility(android.view.View.VISIBLE);
+            return;
+        }
         boolean isIndoTop = !lower.contains("thai") && !lower.contains("malaysia") && !lower.contains("vietnam")
                 && !lower.contains("singap") && !lower.contains("iran") && !lower.contains("iraq")
                 && (lower.contains("bri super")

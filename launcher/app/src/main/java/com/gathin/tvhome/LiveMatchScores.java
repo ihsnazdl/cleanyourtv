@@ -123,6 +123,10 @@ final class LiveMatchScores {
                     changed = true;
                 }
             } catch (Throwable ignored) {}
+            try {
+                ILeagueClient.refreshAll();
+                changed = true;
+            } catch (Throwable ignored) {}
             if (changed && main != null && onUpdated != null) {
                 main.post(onUpdated);
             }
@@ -193,7 +197,6 @@ final class LiveMatchScores {
         collectPopularLive(byLeague.get("basketball/nba"), candidates);
         collectPopularLive(byLeague.get(KEY_ESPN_ALL_SOCCER), candidates);
 
-        if (candidates.isEmpty()) return Collections.emptyList();
         Collections.sort(candidates, (a, b) -> Integer.compare(b.priority, a.priority));
 
         List<GameDay.Turn> out = new ArrayList<>();
@@ -208,6 +211,18 @@ final class LiveMatchScores {
             String title = sc.homeName + " vs " + sc.awayName;
             out.add(new GameDay.Turn(title, "", nowMs - 10 * 60_000L, nowMs + 65 * 60_000L, color, sc.leagueLabel));
         }
+        // Append official upcoming Indonesian matches (BRI Super League, Pegadaian Championship, I.League Cup)
+        try {
+            List<GameDay.Turn> indo = ILeagueClient.upcomingTurns(nowMs, 2);
+            for (GameDay.Turn it : indo) {
+                if (out.size() >= cap + 4) break;
+                String[] parts = it.topLine.split(" vs ", 2);
+                String k = parts.length == 2 ? pairKey(parts[0], parts[1]) : it.topLine.toLowerCase(Locale.ROOT);
+                if (seen.contains(k)) continue;
+                seen.add(k);
+                out.add(it);
+            }
+        } catch (Throwable ignored) {}
         return out;
     }
 
