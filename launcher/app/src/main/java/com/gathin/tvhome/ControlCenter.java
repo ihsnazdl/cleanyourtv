@@ -252,7 +252,7 @@ final class ControlCenter {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
         content.setClipToPadding(false);
-        content.setPadding(dp(16), dp(10), dp(16), dp(8));
+        content.setPadding(dp(16), dp(8), dp(16), dp(6));
 
         // 1. Header
         LinearLayout headerTop = new LinearLayout(ctx);
@@ -398,9 +398,9 @@ final class ControlCenter {
         });
         chRow.setOnClickListener(v -> { close(); actions.openChannelSources(); });
         LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
-        chLp.topMargin = dp(5);
-        chLp.bottomMargin = dp(4);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
+        chLp.topMargin = dp(1);
+        chLp.bottomMargin = dp(3);
         content.addView(chRow, chLp);
 
         View spacer = new View(ctx);
@@ -502,7 +502,7 @@ final class ControlCenter {
         row.setClipToPadding(false);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(4.5f);
+        rlp.bottomMargin = dp(3.5f);
         row.setLayoutParams(rlp);
 
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -561,14 +561,14 @@ final class ControlCenter {
                           boolean isLeftCol, Runnable onClick, Runnable onLongClick) {
         LinearLayout tile = new LinearLayout(ctx);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(11), dp(6), dp(11), dp(6));
+        tile.setPadding(dp(11), dp(4.5f), dp(11), dp(4.5f));
         tile.setFocusable(true);
         tile.setClickable(true);
 
         FrameLayout iconWrap = new FrameLayout(ctx);
-        int ibox = dp(22);
+        int ibox = dp(20);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ibox, ibox);
-        ilp.bottomMargin = dp(3);
+        ilp.bottomMargin = dp(2);
         iconWrap.setLayoutParams(ilp);
         GradientDrawable ibg = new GradientDrawable();
         ibg.setShape(GradientDrawable.OVAL);
