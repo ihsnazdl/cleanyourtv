@@ -70,7 +70,9 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:singleLine="true"
-        android:ellipsize="end"
+        android:ellipsize="marquee"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:scrollHorizontally="true"
         android:textColor="#B3FFFFFF"
         android:textSize="12sp"
         android:fontFamily="@string/font_regular" />

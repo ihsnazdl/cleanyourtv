@@ -516,7 +516,7 @@ public final class SystemMonitorActivity extends Activity {
 
         TextView nameTv = tv(it.label, 14f, 600, Color.WHITE);
         nameTv.setSingleLine(true);
-        nameTv.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(nameTv);
         mid.addView(nameTv);
 
         String subLine;
@@ -532,7 +532,7 @@ public final class SystemMonitorActivity extends Activity {
         }
         TextView subTv = tv(subLine, 11f, 400, 0x99FFFFFF);
         subTv.setSingleLine(true);
-        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(subTv);
         mid.addView(subTv);
 
         // Usage ratio bar

@@ -30,7 +30,9 @@
             android:textSize="15sp"
             android:fontFamily="@string/font_medium"
             android:singleLine="true"
-            android:ellipsize="end" />
+            android:ellipsize="marquee"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:scrollHorizontally="true" />
 
         <TextView
             android:id="@+id/state"
@@ -52,7 +54,9 @@
         android:textSize="11sp"
         android:fontFamily="@string/font_body"
         android:singleLine="true"
-        android:ellipsize="end" />
+        android:ellipsize="marquee"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:scrollHorizontally="true" />
 
     <TextView
         android:id="@+id/pkg"

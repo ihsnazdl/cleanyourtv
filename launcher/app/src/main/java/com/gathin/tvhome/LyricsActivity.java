@@ -232,7 +232,7 @@ public class LyricsActivity extends Activity {
         artistView = label("", 13f, 400, 0xCCFFFFFF);
         artistView.setGravity(Gravity.CENTER);
         artistView.setSingleLine(true);
-        artistView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Marquee.apply(artistView);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         alp.topMargin = dp(2);

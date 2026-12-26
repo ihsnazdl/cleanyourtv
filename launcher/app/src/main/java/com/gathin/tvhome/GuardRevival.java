@@ -6,19 +6,35 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.UserManager;
 import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
 
 /**
- * Starts this launcher's process after the firmware has killed it.
- *
- * A notification listener keeps its approval across a force stop, and the system binds it again
- * once the process is gone. That rebind is what brings Home back on TCL and Xiaomi. No notification
- * is read. Enable with {@code cmd notification allow_listener com.gathin.tvhome/.GuardRevival}.
+ * Keeps the launcher process alive after firmware kills AND feeds real app notifications
+ * into AppNotificationStore for the Control Center "Notifikasi" tab.
+ * Enable with {@code cmd notification allow_listener com.gathin.tvhome/.GuardRevival}.
  */
 public class GuardRevival extends NotificationListenerService {
+    private static volatile GuardRevival instance;
     private BroadcastReceiver unlocked;
+
+    static boolean isConnected() {
+        return instance != null;
+    }
+
+    static void cancelKey(String key) {
+        GuardRevival svc = instance;
+        if (svc == null || key == null || key.isEmpty()) return;
+        try {
+            svc.cancelNotification(key);
+        } catch (Throwable ignored) {}
+    }
 
     @Override
     public void onListenerConnected() {
+        instance = this;
+        try {
+            AppNotificationStore.syncActive(this, getActiveNotifications());
+        } catch (Throwable ignored) {}
         UserManager users = getSystemService(UserManager.class);
         if (users != null && !users.isUserUnlocked()) {
             if (unlocked != null) return;
@@ -39,6 +55,26 @@ public class GuardRevival extends NotificationListenerService {
         GuardKeep.ensureHomeKey(this);
     }
 
+    @Override
+    public void onListenerDisconnected() {
+        if (instance == this) instance = null;
+        super.onListenerDisconnected();
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        try {
+            AppNotificationStore.onPosted(this, sbn);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn) {
+        try {
+            AppNotificationStore.onRemoved(this, sbn);
+        } catch (Throwable ignored) {}
+    }
+
     private void stopWaiting() {
         if (unlocked == null) return;
         try {
@@ -50,6 +86,7 @@ public class GuardRevival extends NotificationListenerService {
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
         stopWaiting();
         super.onDestroy();
     }

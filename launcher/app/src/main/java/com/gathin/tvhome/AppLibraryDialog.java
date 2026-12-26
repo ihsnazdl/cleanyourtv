@@ -336,7 +336,7 @@ final class AppLibraryDialog {
     private void heading(String text) {
         TextView title = text(text, 18, 0xFFFFFFFF);
         title.setMaxLines(1);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(title);
         title.setPadding(dp(12), dp(10), dp(12), dp(8));
         panel.addView(title, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -360,7 +360,7 @@ final class AppLibraryDialog {
         header.addView(title, new LinearLayout.LayoutParams(0, dp(36), 1));
         title.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
         title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(title);
         TextView count = text(activity.getResources().getQuantityString(
                 R.plurals.library_app_count, totalApps, totalApps), 13, 0xA6FFFFFF);
         count.setSingleLine(true);
@@ -374,7 +374,7 @@ final class AppLibraryDialog {
         panel.addView(header, new LinearLayout.LayoutParams(-1, dp(44)));
         instructions = text(hint(false), 13, 0xBBFFFFFF);
         instructions.setSingleLine(true);
-        instructions.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(instructions);
         instructions.setPadding(dp(12), 0, dp(12), dp(6));
         panel.addView(instructions, new LinearLayout.LayoutParams(-1, dp(26)));
         panel.setFocusableInTouchMode(apps.isEmpty());
@@ -552,7 +552,7 @@ final class AppLibraryDialog {
         for (int i = 0; i < rows.getChildCount(); i++) {
             TextView title = rows.getChildAt(i).findViewById(R.id.title);
             menuWidth = Math.max(menuWidth, (int) Math.ceil(title.getPaint().measureText(title.getText().toString())) + dp(58));
-            title.setEllipsize(TextUtils.TruncateAt.END);
+            Marquee.apply(title);
         }
         menuWidth = Math.min(menuWidth, panel.getWidth() - dp(24));
         menu.setWidth(menuWidth);
@@ -649,7 +649,7 @@ final class AppLibraryDialog {
             bindIcon(holder.itemView.findViewById(R.id.icon), app);
             TextView name = holder.itemView.findViewById(R.id.title);
             name.setText(label(app));
-            name.setEllipsize(TextUtils.TruncateAt.END);
+            Marquee.apply(name);
             TextView status = holder.itemView.findViewById(R.id.status);
             boolean home = onHome.test(pkg);
             boolean recent = !selectionMode && LibraryApps.recent(installTimes.getOrDefault(pkg, 0L), catalogTime);

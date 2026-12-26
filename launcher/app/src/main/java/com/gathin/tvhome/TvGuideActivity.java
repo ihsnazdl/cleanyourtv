@@ -174,7 +174,7 @@ public class TvGuideActivity extends Activity {
                     ? "● " + cg.shows.get(0).title : (cg.shows.isEmpty() ? "" : cg.shows.get(0).timeLabel + " · " + cg.shows.get(0).title);
             TextView sub = label(liveTitle, 10.5f, 400, 0xB3FFFFFF);
             sub.setSingleLine(true);
-            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            Marquee.apply(sub);
             sub.setTag("sub");
             row.addView(sub);
 
@@ -230,7 +230,7 @@ public class TvGuideActivity extends Activity {
             info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView title = label(s.title, 14.5f, 500, Color.WHITE);
             title.setSingleLine(true);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            Marquee.apply(title);
             title.setTag("title");
             info.addView(title);
             TextView hint = label(s.isLive ? "SEDANG TAYANG · OK untuk tonton di Sparkle TV"

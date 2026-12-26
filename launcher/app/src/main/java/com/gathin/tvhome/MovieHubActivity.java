@@ -1010,7 +1010,7 @@ public class MovieHubActivity extends Activity {
 
             TextView title = label("", 12.5f, 600, Color.WHITE);
             title.setSingleLine(true);
-            title.setEllipsize(TextUtils.TruncateAt.END);
+            Marquee.apply(title);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             tlp.topMargin = dp(6);

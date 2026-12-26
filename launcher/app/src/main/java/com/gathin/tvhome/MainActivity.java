@@ -691,6 +691,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         coocaaSources = cfg.coocaaSources;
 
         root = findViewById(R.id.root);
+        Marquee.applyTree(root);
         root.setBackgroundColor(cfg.backgroundColor);
         // root fills the window with an opaque colour (Config keeps background_color opaque), so the window's own
         // black under it is a second full-screen fill on every frame for nothing. The starting window still uses
@@ -4246,6 +4247,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 nameTv.setTextColor(Color.WHITE);
                 nameTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 nameTv.setTypeface(gsfMed);
+                Marquee.apply(nameTv);
                 row.addView(nameTv);
 
                 TextView stateTv = new TextView(this);
@@ -4288,7 +4290,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     opt.enabled = !opt.enabled;
                     TvChannels.setPkgEnabled(this, opt.pkg, opt.enabled);
                     syncBadge.run();
-                    if (tvChannels != null) tvChannels.load(this::applyChannels);
+                    if (opt.enabled) {
+                        try {
+                            Intent init = new Intent("android.media.tv.action.INITIALIZE_PROGRAMS");
+                            init.setPackage(opt.pkg);
+                            sendBroadcast(init);
+                        } catch (Throwable ignored) {}
+                    }
+                    if (tvChannels != null) {
+                        tvChannels.load(this::applyChannels);
+                        if (opt.enabled) {
+                            handler.postDelayed(() -> {
+                                if (tvChannels != null) tvChannels.load(this::applyChannels);
+                            }, 1600L);
+                        }
+                    }
                     if (controlCenter != null) controlCenter.refreshDynamicInfo();
                 });
                 list.addView(row);

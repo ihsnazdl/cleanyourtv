@@ -307,7 +307,7 @@ final class WallpaperPlayer {
         int pad = Math.round(8 * dp);
         text.setPadding(pad, pad, pad, pad);
         text.setSingleLine(true);
-        text.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(text);
         text.setMaxWidth(Math.round(520 * dp) + 2 * pad);
         text.setFocusable(false);
         text.setAlpha(0f);

@@ -386,7 +386,7 @@ public class RecentAppsActivity extends Activity {
         // App name below card
         TextView name = tv(it.label, 14f, 600, 0xCCFFFFFF);
         name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(name);
         name.setGravity(Gravity.CENTER);
         name.setPadding(dp(6), dp(10), dp(6), dp(2));
         wrap.addView(name);

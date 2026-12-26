@@ -642,7 +642,7 @@ public class ShowReminderActivity extends Activity {
     private View makeChip(String text, Runnable onClick) {
         TextView tv = label(text, 11f, 500, 0xE6FFFFFF);
         tv.setSingleLine(true);
-        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Marquee.apply(tv);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(10), dp(8), dp(10), dp(8));
         tv.setFocusable(true);

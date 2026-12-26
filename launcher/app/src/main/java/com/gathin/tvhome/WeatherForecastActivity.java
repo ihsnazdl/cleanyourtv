@@ -156,12 +156,12 @@ public final class WeatherForecastActivity extends Activity {
         eyebrowLabel = tv("PRAKIRAAN CUACA · " + loc.modeLabel().toUpperCase(Locale.ROOT), 10.5f, 600, 0xCCFFFFFF);
         eyebrowLabel.setLetterSpacing(0.10f);
         eyebrowLabel.setSingleLine(true);
-        eyebrowLabel.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(eyebrowLabel);
         titleWrap.addView(eyebrowLabel);
 
         cityLabel = tv(loc.displayPlace(), 21f, 600, Color.WHITE);
         cityLabel.setSingleLine(true);
-        cityLabel.setEllipsize(TextUtils.TruncateAt.END);
+        Marquee.apply(cityLabel);
         cityLabel.setPadding(0, dp(2), 0, 0);
         titleWrap.addView(cityLabel);
         topBar.addView(titleWrap);
@@ -675,7 +675,7 @@ public final class WeatherForecastActivity extends Activity {
             TextView tDesc = tv(weatherLabelId(day.code), 11.5f, 500, 0xE6FFFFFF);
             tDesc.setGravity(Gravity.CENTER);
             tDesc.setSingleLine(true);
-            tDesc.setEllipsize(TextUtils.TruncateAt.END);
+            Marquee.apply(tDesc);
             tDesc.setPadding(0, dp(2), 0, 0);
             card.addView(tDesc);
 

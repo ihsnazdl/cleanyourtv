@@ -531,13 +531,13 @@ public class SportsHubActivity extends Activity {
             r.setPadding(0, dp(3), 0, 0);
             TextView h = label(m.home, 13f, 500, Color.WHITE);
             h.setSingleLine(true);
-            h.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            Marquee.apply(h);
             h.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView sc = label(m.score, 14f, 700, live ? 0xFF4ADE80 : 0xFFFDE68A);
             sc.setPadding(dp(8), 0, dp(8), 0);
             TextView a = label(m.away, 13f, 500, Color.WHITE);
             a.setSingleLine(true);
-            a.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            Marquee.apply(a);
             a.setGravity(Gravity.END);
             a.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             r.addView(h);
@@ -578,7 +578,7 @@ public class SportsHubActivity extends Activity {
         tRank.setLayoutParams(new LinearLayout.LayoutParams(dp(26), ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView tTeam = label(team, sp, w, c);
         tTeam.setSingleLine(true);
-        tTeam.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Marquee.apply(tTeam);
         tTeam.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView tC3 = label(c3, sp, w, header ? c : 0xCCFFFFFF);
         tC3.setGravity(Gravity.CENTER);

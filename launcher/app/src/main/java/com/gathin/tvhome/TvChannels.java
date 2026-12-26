@@ -52,7 +52,7 @@ final class TvChannels {
     private static final Uri WATCH_NEXT_URI = Uri.parse("content://android.media.tv/watch_next_program");
     private static final int MAX_PROGRAMS_PER_CHANNEL = 12;
     private static final int MAX_SPARKLE_RECENT = 20;
-    private static final int MAX_CHANNELS = 16;
+    private static final int MAX_CHANNELS = 24;
     private static final String PREF_SPARKLE_HISTORY = "sparkle_recent_history";
     private static final String KEY_SPARKLE_HISTORY_JSON = "items_v1";
     private static final String PREF_CHANNEL_SOURCES = "channel_sources_prefs";
@@ -464,11 +464,12 @@ final class TvChannels {
                     if (!"TYPE_PREVIEW".equals(type)) continue;
                     String pkg = safe(c, "package_name");
                     if (pkg.isEmpty() || HIDDEN_DUPLICATE_PKGS.contains(pkg) || !isPkgEnabled(appContext, pkg)) continue;
-                    int browsable = safeInt(c, "browsable");
-                    if (browsable == 0 && !PREFERRED_ORDER.contains(pkg)) continue;
+                    // Respect user's explicit toggle in Sumber Channel Beranda (do not drop browsable=0 channels)
                     long id = safeLong(c, "_id");
                     String name = safe(c, "display_name");
+                    int browsable = safeInt(c, "browsable");
                     channelMeta.put(id, new String[]{pkg, name});
+                    android.util.Log.d("TvHomePreview", "Channel meta id=" + id + " pkg=" + pkg + " name=" + name + " browsable=" + browsable);
                 }
             }
         } catch (Throwable ignored) {
@@ -542,15 +543,21 @@ final class TvChannels {
         }
 
         List<ChannelRow> out = new ArrayList<>();
+        Set<String> emptyEnabledPkgs = new HashSet<>();
+        Set<String> loadedPkgs = new HashSet<>();
         for (Map.Entry<Long, String[]> entry : channelMeta.entrySet()) {
             List<Program> progs = byChannel.get(entry.getKey());
-            if (progs == null || progs.isEmpty()) continue;
+            String pkg = entry.getValue()[0];
+            if (progs == null || progs.isEmpty()) {
+                emptyEnabledPkgs.add(pkg);
+                continue;
+            }
+            loadedPkgs.add(pkg);
             // Sort by weight DESC (most recently watched / highest priority first!), then _id DESC.
             Collections.sort(progs, (a, b) -> {
                 int cmp = Integer.compare(b.weight, a.weight);
                 return cmp != 0 ? cmp : Long.compare(b.id, a.id);
             });
-            String pkg = entry.getValue()[0];
             int limit = SPARKLE_PKG.equals(pkg) ? MAX_SPARKLE_RECENT : MAX_PROGRAMS_PER_CHANNEL;
             if (SPARKLE_PKG.equals(pkg)) {
                 progs = mergeSparkleHistory(progs, limit);
@@ -583,6 +590,10 @@ final class TvChannels {
             summary.append(r.pkg).append("(").append(r.programs.size()).append(")");
         }
         android.util.Log.i("TvHomePreview", "Channels loaded: " + summary);
+        emptyEnabledPkgs.removeAll(loadedPkgs);
+        if (!emptyEnabledPkgs.isEmpty()) {
+            android.util.Log.i("TvHomePreview", "Enabled channels with 0 programs in TvProvider: " + emptyEnabledPkgs);
+        }
         return out;
     }
 
@@ -983,6 +994,7 @@ final class TvChannels {
 
         void bind(ChannelRow row, int channelIndex) {
             title.setText(row.header);
+            Marquee.apply(title);
             adapter.setData(row.programs, channelIndex);
         }
     }
@@ -1099,6 +1111,8 @@ final class TvChannels {
                 fallbackTitle = v.findViewById(R.id.programFallbackTitle);
                 fallbackEpg = v.findViewById(R.id.programFallbackEpg);
                 title = v.findViewById(R.id.programTitle);
+                Marquee.apply(title);
+                if (fallbackEpg != null) Marquee.apply(fallbackEpg);
                 float r = 14f * v.getResources().getDisplayMetrics().density;
                 poster.setOutlineProvider(new ViewOutlineProvider() {
                     @Override

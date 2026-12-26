@@ -300,7 +300,7 @@ public class ShowReminderOverlayService extends Service {
         titleView.setTextColor(Color.WHITE);
         titleView.setTypeface(fontBold);
         titleView.setSingleLine(true);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Marquee.apply(titleView);
         titleView.setPadding(0, dp(2), 0, 0);
         col.addView(titleView);
 
@@ -349,7 +349,7 @@ public class ShowReminderOverlayService extends Service {
         subView.setTextColor(0xC2FFFFFF);
         subView.setTypeface(fontRegular);
         subView.setSingleLine(true);
-        subView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Marquee.apply(subView);
         subRow.addView(subView);
 
         col.addView(subRow);

@@ -23,8 +23,11 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
+
+import java.util.List;
 
 /**
  * Apple tvOS-style dark frosted / liquid glass Control Center drawer anchored on the right edge
@@ -88,6 +91,16 @@ final class ControlCenter {
     private TextView popupDurSub;
     private TextView channelSourcesSub;
     private View firstTile;
+    private TextView tabControlBtn;
+    private TextView tabNotifBtn;
+    private FrameLayout tabBody;
+    private LinearLayout controlPage;
+    private LinearLayout notifPage;
+    private LinearLayout notifList;
+    private TextView notifStatusLine;
+    private TextView notifClearBtn;
+    private int activeTab = 0; // 0 = Kontrol, 1 = Notifikasi
+    private final AppNotificationStore.Listener notifListener = this::refreshNotificationsUi;
     private boolean open;
     private final java.util.Map<View, Integer> savedDescFocus = new java.util.IdentityHashMap<>();
     private final java.util.Map<View, Boolean> savedFocusable = new java.util.IdentityHashMap<>();
@@ -110,7 +123,10 @@ final class ControlCenter {
     void open() {
         if (open) return;
         if (scrim == null) buildView();
+        AppNotificationStore.addListener(notifListener);
         refreshDynamicInfo();
+        refreshNotificationsUi();
+        switchTab(activeTab, false);
         blockBackgroundFocus(true);
         open = true;
         scrim.setVisibility(View.VISIBLE);
@@ -128,7 +144,9 @@ final class ControlCenter {
                 .setInterpolator(new DecelerateInterpolator(2.2f))
                 .start();
 
-        if (firstTile != null) {
+        if (activeTab == 1 && tabNotifBtn != null) {
+            tabNotifBtn.post(tabNotifBtn::requestFocus);
+        } else if (firstTile != null) {
             firstTile.post(firstTile::requestFocus);
         }
     }
@@ -136,6 +154,7 @@ final class ControlCenter {
     void close() {
         if (!open || scrim == null) return;
         open = false;
+        AppNotificationStore.removeListener(notifListener);
         blockBackgroundFocus(false);
         scrim.animate().alpha(0f).setDuration(180).start();
         drawer.animate()
@@ -226,6 +245,246 @@ final class ControlCenter {
             String cs = actions.channelSourcesSummary();
             channelSourcesSub.setText(cs == null || cs.isEmpty() ? "Atur" : cs + "  ›");
         }
+        updateTabStyles();
+    }
+
+    private void updateTabStyles() {
+        int n = AppNotificationStore.count(ctx);
+        if (tabControlBtn != null) {
+            boolean sel = activeTab == 0;
+            boolean foc = tabControlBtn.isFocused();
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(99));
+            bg.setColor(foc ? 0xF5FFFFFF : (sel ? 0x3838BDF8 : 0x16FFFFFF));
+            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x807DD3FC : 0x26FFFFFF));
+            tabControlBtn.setBackground(bg);
+            tabControlBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xB8FFFFFF));
+        }
+        if (tabNotifBtn != null) {
+            tabNotifBtn.setText(n > 0 ? ("Notifikasi (" + n + ")") : "Notifikasi");
+            boolean sel = activeTab == 1;
+            boolean foc = tabNotifBtn.isFocused();
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(99));
+            bg.setColor(foc ? 0xF5FFFFFF : (sel ? 0x3838BDF8 : 0x16FFFFFF));
+            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x807DD3FC : 0x26FFFFFF));
+            tabNotifBtn.setBackground(bg);
+            tabNotifBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xB8FFFFFF));
+        }
+    }
+
+    private void switchTab(int target, boolean animate) {
+        int next = target == 1 ? 1 : 0;
+        boolean changed = next != activeTab;
+        activeTab = next;
+        updateTabStyles();
+        if (controlPage == null || notifPage == null) return;
+        View inView = next == 0 ? controlPage : notifPage;
+        View outView = next == 0 ? notifPage : controlPage;
+        if (next == 1) refreshNotificationsUi();
+
+        inView.animate().cancel();
+        outView.animate().cancel();
+        if (!animate || !changed) {
+            inView.setVisibility(View.VISIBLE);
+            inView.setAlpha(1f);
+            inView.setTranslationX(0f);
+            outView.setVisibility(View.GONE);
+            outView.setAlpha(0f);
+            return;
+        }
+        float dir = next == 1 ? 1f : -1f;
+        inView.setVisibility(View.VISIBLE);
+        inView.setAlpha(0.15f);
+        inView.setTranslationX(dir * dp(44));
+        inView.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(220)
+                .setInterpolator(new DecelerateInterpolator(1.8f))
+                .start();
+        outView.animate()
+                .alpha(0f)
+                .translationX(-dir * dp(44))
+                .setDuration(180)
+                .setInterpolator(new DecelerateInterpolator(1.5f))
+                .withEndAction(() -> {
+                    outView.setVisibility(View.GONE);
+                    outView.setTranslationX(0f);
+                })
+                .start();
+    }
+
+    private void refreshNotificationsUi() {
+        if (notifList == null || notifStatusLine == null || notifClearBtn == null) return;
+        List<AppNotificationStore.Entry> items = AppNotificationStore.snapshot(ctx);
+        boolean connected = GuardRevival.isConnected();
+        updateTabStyles();
+        notifList.removeAllViews();
+
+        if (!connected) {
+            notifStatusLine.setText("Izin Akses Notifikasi belum aktif");
+            notifClearBtn.setText("Aktifkan Akses Notifikasi");
+            notifClearBtn.setOnClickListener(v -> {
+                close();
+                try {
+                    android.content.Intent i = new android.content.Intent(
+                            android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                } catch (Throwable ignored) {}
+            });
+        } else {
+            notifStatusLine.setText(items.isEmpty()
+                    ? "Belum ada notifikasi masuk"
+                    : items.size() + " notifikasi · OK buka · Tahan/× hapus");
+            notifClearBtn.setText(items.isEmpty() ? "Tutup" : "Hapus Semua Notifikasi");
+            notifClearBtn.setOnClickListener(v -> {
+                if (items.isEmpty()) close();
+                else {
+                    AppNotificationStore.clearAll(ctx);
+                    refreshNotificationsUi();
+                }
+            });
+        }
+
+        if (items.isEmpty()) {
+            TextView empty = label(connected
+                    ? "Notifikasi aplikasi (WhatsApp, YouTube, sistem, dll.) akan terkumpul otomatis di sini."
+                    : "Aktifkan layanan notifikasi CleanYourTV agar pesan masuk tampil di sini.",
+                    11f, 400, 0x99FFFFFF);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(14), dp(26), dp(14), dp(26));
+            GradientDrawable ebg = new GradientDrawable();
+            ebg.setCornerRadius(dp(14));
+            ebg.setColor(0x14FFFFFF);
+            ebg.setStroke(dp(1), 0x22FFFFFF);
+            empty.setBackground(ebg);
+            notifList.addView(empty);
+            return;
+        }
+
+        android.content.pm.PackageManager pm = ctx.getPackageManager();
+        for (int i = 0; i < items.size(); i++) {
+            final AppNotificationStore.Entry e = items.get(i);
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(10), dp(9), dp(8), dp(9));
+            card.setFocusable(true);
+            card.setClickable(true);
+            GradientDrawable cIdle = new GradientDrawable();
+            cIdle.setCornerRadius(dp(14));
+            cIdle.setColor(0x1EFFFFFF);
+            cIdle.setStroke(dp(1), 0x28FFFFFF);
+            GradientDrawable cFocus = new GradientDrawable();
+            cFocus.setCornerRadius(dp(14));
+            cFocus.setColor(0xF2FFFFFF);
+            card.setBackground(cIdle);
+
+            ImageView icon = new ImageView(ctx);
+            try {
+                icon.setImageDrawable(pm.getApplicationIcon(e.pkg));
+            } catch (Throwable ignored) {
+                icon.setImageResource(R.drawable.ic_bell);
+            }
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            icLp.rightMargin = dp(9);
+            card.addView(icon, icLp);
+
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            LinearLayout topMeta = new LinearLayout(ctx);
+            topMeta.setOrientation(LinearLayout.HORIZONTAL);
+            topMeta.setGravity(Gravity.CENTER_VERTICAL);
+            TextView appTv = label(e.appLabel, 9.5f, 600, 0xFF7DD3FC);
+            appTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            Marquee.apply(appTv);
+            topMeta.addView(appTv);
+            TextView timeTv = label(AppNotificationStore.relativeTime(e.timestamp), 9f, 400, 0x99FFFFFF);
+            timeTv.setPadding(dp(6), 0, 0, 0);
+            topMeta.addView(timeTv);
+            col.addView(topMeta);
+
+            TextView titleTv = label(e.title.isEmpty() ? e.appLabel : e.title, 11.5f, 600, Color.WHITE);
+            Marquee.apply(titleTv);
+            col.addView(titleTv);
+
+            if (!e.text.isEmpty()) {
+                TextView bodyTv = label(e.text, 10f, 400, 0xC8FFFFFF);
+                bodyTv.setMaxLines(2);
+                bodyTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                col.addView(bodyTv);
+            }
+            card.addView(col);
+
+            TextView dismissBtn = label("×", 14f, 600, 0xB8FFFFFF);
+            dismissBtn.setGravity(Gravity.CENTER);
+            dismissBtn.setFocusable(true);
+            dismissBtn.setClickable(true);
+            LinearLayout.LayoutParams xLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+            xLp.leftMargin = dp(6);
+            GradientDrawable xIdle = new GradientDrawable();
+            xIdle.setShape(GradientDrawable.OVAL);
+            xIdle.setColor(0x22FFFFFF);
+            GradientDrawable xFocus = new GradientDrawable();
+            xFocus.setShape(GradientDrawable.OVAL);
+            xFocus.setColor(0xFFEF4444);
+            dismissBtn.setBackground(xIdle);
+            dismissBtn.setOnFocusChangeListener((v, f) -> {
+                dismissBtn.setBackground(f ? xFocus : xIdle);
+                dismissBtn.setTextColor(Color.WHITE);
+                v.animate().scaleX(f ? 1.12f : 1f).scaleY(f ? 1.12f : 1f).setDuration(100).start();
+            });
+            dismissBtn.setOnClickListener(v -> {
+                AppNotificationStore.dismiss(ctx, e);
+                refreshNotificationsUi();
+                if (tabNotifBtn != null) tabNotifBtn.requestFocus();
+            });
+            dismissBtn.setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+                if (kc == KeyEvent.KEYCODE_BACK) { close(); return true; }
+                return false;
+            });
+            card.addView(dismissBtn, xLp);
+
+            final TextView bodyRef = col.getChildCount() > 2 ? (TextView) col.getChildAt(2) : null;
+            card.setOnFocusChangeListener((v, f) -> {
+                card.setBackground(f ? cFocus : cIdle);
+                appTv.setTextColor(f ? 0xFF0369A1 : 0xFF7DD3FC);
+                timeTv.setTextColor(f ? 0x990A0D14 : 0x99FFFFFF);
+                titleTv.setTextColor(f ? 0xFF0A0D14 : Color.WHITE);
+                if (bodyRef != null) bodyRef.setTextColor(f ? 0xCC1E293B : 0xC8FFFFFF);
+                v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
+            });
+            card.setOnClickListener(v -> {
+                close();
+                AppNotificationStore.open(ctx, e);
+            });
+            card.setOnLongClickListener(v -> {
+                AppNotificationStore.dismiss(ctx, e);
+                refreshNotificationsUi();
+                return true;
+            });
+            card.setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    switchTab(0, true);
+                    if (tabControlBtn != null) tabControlBtn.requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_BACK) { close(); return true; }
+                return false;
+            });
+
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = dp(6);
+            notifList.addView(card, clp);
+        }
     }
 
     private void buildView() {
@@ -252,7 +511,7 @@ final class ControlCenter {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
         content.setClipToPadding(false);
-        content.setPadding(dp(16), dp(8), dp(16), dp(6));
+        content.setPadding(dp(15), dp(6), dp(15), dp(5));
 
         // 1. Header
         LinearLayout headerTop = new LinearLayout(ctx);
@@ -287,9 +546,135 @@ final class ControlCenter {
         headerTop.addView(vpnBadge);
         content.addView(headerTop);
 
+        // 1b. Two-tab switcher: Kontrol | Notifikasi (slide kiri/kanan)
+        LinearLayout tabBar = new LinearLayout(ctx);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setClipChildren(false);
+        tabBar.setClipToPadding(false);
+        LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tblp.topMargin = dp(2);
+        tblp.bottomMargin = dp(3);
+        tabControlBtn = label("Kontrol", 10.5f, 600, Color.WHITE);
+        tabControlBtn.setId(View.generateViewId());
+        tabControlBtn.setGravity(Gravity.CENTER);
+        tabControlBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
+        tabControlBtn.setFocusable(true);
+        tabControlBtn.setClickable(true);
+        tabNotifBtn = label("Notifikasi", 10.5f, 600, 0xB8FFFFFF);
+        tabNotifBtn.setId(View.generateViewId());
+        tabNotifBtn.setGravity(Gravity.CENTER);
+        tabNotifBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
+        tabNotifBtn.setFocusable(true);
+        tabNotifBtn.setClickable(true);
+        LinearLayout.LayoutParams t1lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        t1lp.rightMargin = dp(3);
+        LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        t2lp.leftMargin = dp(3);
+        tabBar.addView(tabControlBtn, t1lp);
+        tabBar.addView(tabNotifBtn, t2lp);
+        content.addView(tabBar, tblp);
+
+        tabControlBtn.setOnFocusChangeListener((v, f) -> {
+            if (f && activeTab != 0) switchTab(0, true);
+            else updateTabStyles();
+        });
+        tabNotifBtn.setOnFocusChangeListener((v, f) -> {
+            if (f && activeTab != 1) switchTab(1, true);
+            else updateTabStyles();
+        });
+        tabControlBtn.setOnClickListener(v -> switchTab(0, true));
+        tabNotifBtn.setOnClickListener(v -> switchTab(1, true));
+        tabControlBtn.setOnKeyListener((v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_BACK || kc == KeyEvent.KEYCODE_DPAD_LEFT) { close(); return true; }
+            if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) { switchTab(1, true); tabNotifBtn.requestFocus(); return true; }
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN && weatherLine != null) { weatherLine.requestFocus(); return true; }
+            return kc == KeyEvent.KEYCODE_DPAD_UP;
+        });
+        tabNotifBtn.setOnKeyListener((v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_BACK) { close(); return true; }
+            if (kc == KeyEvent.KEYCODE_DPAD_LEFT) { switchTab(0, true); tabControlBtn.requestFocus(); return true; }
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN && notifList != null && notifList.getChildCount() > 0 && notifList.getChildAt(0).isFocusable()) {
+                notifList.getChildAt(0).requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN && notifClearBtn != null) { notifClearBtn.requestFocus(); return true; }
+            return kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_DPAD_RIGHT;
+        });
+
+        tabBody = new FrameLayout(ctx);
+        tabBody.setClipChildren(false);
+        tabBody.setClipToPadding(false);
+        content.addView(tabBody, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        controlPage = new LinearLayout(ctx);
+        controlPage.setOrientation(LinearLayout.VERTICAL);
+        controlPage.setClipChildren(false);
+        controlPage.setClipToPadding(false);
+        tabBody.addView(controlPage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        notifPage = new LinearLayout(ctx);
+        notifPage.setOrientation(LinearLayout.VERTICAL);
+        notifPage.setClipChildren(false);
+        notifPage.setClipToPadding(false);
+        notifPage.setVisibility(View.GONE);
+
+        notifStatusLine = label("Belum ada notifikasi masuk", 10f, 500, 0xB8FFFFFF);
+        notifStatusLine.setPadding(dp(2), dp(2), dp(2), dp(6));
+        Marquee.apply(notifStatusLine);
+        notifPage.addView(notifStatusLine);
+
+        ScrollView notifScroll = new ScrollView(ctx);
+        notifScroll.setVerticalScrollBarEnabled(false);
+        notifScroll.setClipToPadding(false);
+        notifScroll.setClipChildren(true);
+        notifList = new LinearLayout(ctx);
+        notifList.setOrientation(LinearLayout.VERTICAL);
+        notifList.setClipChildren(false);
+        notifList.setClipToPadding(false);
+        notifList.setPadding(dp(4), dp(4), dp(4), dp(6));
+        notifScroll.addView(notifList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        notifPage.addView(notifScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        notifClearBtn = label("Hapus Semua Notifikasi", 11.5f, 600, Color.WHITE);
+        notifClearBtn.setGravity(Gravity.CENTER);
+        notifClearBtn.setFocusable(true);
+        notifClearBtn.setClickable(true);
+        notifClearBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable ncIdle = new GradientDrawable();
+        ncIdle.setCornerRadius(dp(99));
+        ncIdle.setColor(0x2638BDF8);
+        ncIdle.setStroke(dp(1), 0x557DD3FC);
+        GradientDrawable ncFocus = new GradientDrawable();
+        ncFocus.setCornerRadius(dp(99));
+        ncFocus.setColor(0xF5FFFFFF);
+        notifClearBtn.setBackground(ncIdle);
+        notifClearBtn.setOnFocusChangeListener((v, f) -> {
+            notifClearBtn.setBackground(f ? ncFocus : ncIdle);
+            notifClearBtn.setTextColor(f ? 0xFF0A0D14 : Color.WHITE);
+        });
+        notifClearBtn.setOnKeyListener((v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_DPAD_LEFT) { switchTab(0, true); tabControlBtn.requestFocus(); return true; }
+            if (kc == KeyEvent.KEYCODE_BACK) { close(); return true; }
+            return false;
+        });
+        LinearLayout.LayoutParams nclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nclp.topMargin = dp(6);
+        notifPage.addView(notifClearBtn, nclp);
+
+        tabBody.addView(notifPage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         weatherLine = label("Pematangsiantar  ›  5 Hari", 11f, 500, 0xD9FFFFFF);
-        weatherLine.setSingleLine(true);
-        weatherLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Marquee.apply(weatherLine);
         weatherLine.setFocusable(true);
         weatherLine.setClickable(true);
         weatherLine.setPadding(dp(10), dp(4), dp(10), dp(4));
@@ -311,9 +696,13 @@ final class ControlCenter {
                 close();
                 return true;
             }
-            return keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP && tabControlBtn != null) {
+                tabControlBtn.requestFocus();
+                return true;
+            }
+            return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
         });
-        content.addView(weatherLine);
+        controlPage.addView(weatherLine);
 
         // 2. Grid Row 1: Wi-Fi + Bluetooth
         View wifiTile = makeTile(R.drawable.ic_wifi, "Wi-Fi", "Jaringan", 0xFF38BDF8,
@@ -321,7 +710,7 @@ final class ControlCenter {
         wifiSub = wifiTile.findViewWithTag("sub");
         View btTile = makeTile(R.drawable.ic_bluetooth, "Bluetooth", "Aksesoris & Remote", 0xFF60A5FA,
                 false, () -> { close(); actions.openBluetooth(); }, null);
-        content.addView(makeRow(wifiTile, btTile));
+        controlPage.addView(makeRow(wifiTile, btTile));
         firstTile = wifiTile;
 
         // 3. Grid Row 2: Penyimpanan + Boost RAM (Hold: toggle weekly auto-clean)
@@ -332,7 +721,7 @@ final class ControlCenter {
                 false, () -> { actions.boostRam(); refreshDynamicInfo(); },
                 () -> { actions.toggleWeeklyClean(); refreshDynamicInfo(); });
         ramSub = boostTile.findViewWithTag("sub");
-        content.addView(makeRow(storageTile, boostTile));
+        controlPage.addView(makeRow(storageTile, boostTile));
 
         // 4. Grid Row 3: Klasemen & Skor Bola + Remote Web & QR Wi-Fi
         View liveScoreTile = makeTile(R.drawable.ic_trophy, "Klasemen Bola", "Klasemen · Tahan: Tes Skor", 0xFFFBBF24,
@@ -342,7 +731,7 @@ final class ControlCenter {
         View remoteTile = makeTile(R.drawable.ic_remote, "Remote & QR", "QR Remote Web", 0xFF38BDF8,
                 false, () -> { close(); actions.showWebRemoteInfo(); }, null);
         remoteSub = remoteTile.findViewWithTag("sub");
-        content.addView(makeRow(liveScoreTile, remoteTile));
+        controlPage.addView(makeRow(liveScoreTile, remoteTile));
 
         // 5. Grid Row 4: Jadwal TV Harian (EPG) + Jadwal Sholat
         View tvGuideTile = makeTile(R.drawable.ic_bell, "Jadwal TV", "EPG Harian WIB", 0xFFFB923C,
@@ -350,7 +739,7 @@ final class ControlCenter {
         View prayerTile = makeTile(R.drawable.ic_moon, "Jadwal Sholat", "Tahan OK: Tes Popup", 0xFF4ADE80,
                 false, () -> { close(); actions.openPrayerApp(); }, () -> { close(); actions.previewPrayerPopup(); });
         prayerSub = prayerTile.findViewWithTag("sub");
-        content.addView(makeRow(tvGuideTile, prayerTile));
+        controlPage.addView(makeRow(tvGuideTile, prayerTile));
 
         // 5b. Grid Row 5: Pengingat TV (moved from top bar) + Durasi Semua Popup
         View reminderTile = makeTile(R.drawable.ic_bell, "Pengingat TV", "Atur jadwal", 0xFFC084FC,
@@ -359,7 +748,7 @@ final class ControlCenter {
         View popupDurTile = makeTile(R.drawable.ic_timer, "Durasi Popup", PopupDurations.summary(ctx), 0xFF38BDF8,
                 false, () -> { close(); actions.openPopupDurations(); }, null);
         popupDurSub = popupDurTile.findViewWithTag("sub");
-        content.addView(makeRow(reminderTile, popupDurTile));
+        controlPage.addView(makeRow(reminderTile, popupDurTile));
 
         // 5c. Compact full-width toggle row: Channel Beranda (Enable/Disable channel apps)
         LinearLayout chRow = new LinearLayout(ctx);
@@ -398,13 +787,13 @@ final class ControlCenter {
         });
         chRow.setOnClickListener(v -> { close(); actions.openChannelSources(); });
         LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(29));
         chLp.topMargin = dp(1);
         chLp.bottomMargin = dp(3);
-        content.addView(chRow, chLp);
+        controlPage.addView(chRow, chLp);
 
         View spacer = new View(ctx);
-        content.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+        controlPage.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
         // 6. Bottom 4-Pill Strip: Sleep | Layar (hold: Ambient Musik) | Setelan | Menu
         View sleepPill = makePill(R.drawable.ic_moon, "Sleep", true, false,
@@ -416,7 +805,7 @@ final class ControlCenter {
                 () -> { close(); actions.openTvSettings(); });
         View launcherMenu = makePill(R.drawable.ic_control_center, "Menu", false, true,
                 () -> { close(); actions.openLauncherMenu(); });
-        content.addView(makeRow4(sleepPill, dreamPill, tvSettings, launcherMenu));
+        controlPage.addView(makeRow4(sleepPill, dreamPill, tvSettings, launcherMenu));
 
         // Explicit D-pad focus graph across 5x2 tiles + 4 bottom pills
         View[][] grid = {
@@ -434,7 +823,7 @@ final class ControlCenter {
         launcherMenu.setId(View.generateViewId());
 
         weatherLine.setNextFocusDownId(wifiTile.getId());
-        weatherLine.setNextFocusUpId(weatherLine.getId());
+        weatherLine.setNextFocusUpId(tabControlBtn.getId());
         weatherLine.setNextFocusLeftId(weatherLine.getId());
         weatherLine.setNextFocusRightId(weatherLine.getId());
 
@@ -478,10 +867,13 @@ final class ControlCenter {
         launcherMenu.setNextFocusRightId(launcherMenu.getId());
 
         TextView hint = label("Tahan OK: Cuaca (BMKG) · Wi-Fi (Speed) · Boost (Auto) · Layar (Ambient)", 8.3f, 400, 0x85FFFFFF);
-        hint.setSingleLine(true);
+        Marquee.apply(hint);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0, dp(3), 0, 0);
-        content.addView(hint);
+        hint.setPadding(0, dp(2), 0, 0);
+        controlPage.addView(hint);
+
+        Marquee.applyTree(content);
+        updateTabStyles();
 
         drawer.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -502,7 +894,7 @@ final class ControlCenter {
         row.setClipToPadding(false);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(3.5f);
+        rlp.bottomMargin = dp(2.5f);
         row.setLayoutParams(rlp);
 
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -561,14 +953,14 @@ final class ControlCenter {
                           boolean isLeftCol, Runnable onClick, Runnable onLongClick) {
         LinearLayout tile = new LinearLayout(ctx);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(11), dp(4.5f), dp(11), dp(4.5f));
+        tile.setPadding(dp(10), dp(3f), dp(10), dp(3f));
         tile.setFocusable(true);
         tile.setClickable(true);
 
         FrameLayout iconWrap = new FrameLayout(ctx);
-        int ibox = dp(20);
+        int ibox = dp(18);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ibox, ibox);
-        ilp.bottomMargin = dp(2);
+        ilp.bottomMargin = dp(1.5f);
         iconWrap.setLayoutParams(ilp);
         GradientDrawable ibg = new GradientDrawable();
         ibg.setShape(GradientDrawable.OVAL);
@@ -581,13 +973,12 @@ final class ControlCenter {
         iconWrap.addView(iv, new FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER));
         tile.addView(iconWrap);
 
-        TextView tvTitle = label(title, 12.5f, 600, Color.WHITE);
-        tvTitle.setSingleLine(true);
+        TextView tvTitle = label(title, 12f, 600, Color.WHITE);
+        Marquee.apply(tvTitle);
         tile.addView(tvTitle);
 
         TextView tvSub = label(subtitle, 9.8f, 400, 0xA8FFFFFF);
-        tvSub.setSingleLine(true);
-        tvSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Marquee.apply(tvSub);
         tvSub.setTag("sub");
         tvSub.setPadding(0, dp(1), 0, 0);
         tile.addView(tvSub);
@@ -613,7 +1004,11 @@ final class ControlCenter {
                 close();
                 return true;
             }
-            if (!isLeftCol && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            if (!isLeftCol && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                switchTab(1, true);
+                if (tabNotifBtn != null) tabNotifBtn.requestFocus();
+                return true;
+            }
             return false;
         });
         return tile;
@@ -623,7 +1018,7 @@ final class ControlCenter {
         LinearLayout pill = new LinearLayout(ctx);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(7), dp(7), dp(7), dp(7));
+        pill.setPadding(dp(6), dp(5.5f), dp(6), dp(5.5f));
         pill.setFocusable(true);
         pill.setClickable(true);
 
@@ -634,8 +1029,8 @@ final class ControlCenter {
         ilp.rightMargin = dp(5);
         pill.addView(iv, ilp);
 
-        TextView tv = label(title, 11.5f, 600, Color.WHITE);
-        tv.setSingleLine(true);
+        TextView tv = label(title, 11f, 600, Color.WHITE);
+        Marquee.apply(tv);
         pill.addView(tv);
 
         applyPillStyle(pill, tv, iv, false);
