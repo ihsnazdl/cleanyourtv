@@ -5711,23 +5711,38 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return s;
     }
 
+    private static boolean isIndoTopLeague(String low) {
+        if (low.contains("thai") || low.contains("malaysia") || low.contains("vietnam")
+                || low.contains("singap") || low.contains("iran") || low.contains("iraq")) return false;
+        return low.contains("bri super")
+                || low.contains("liga 1 indonesia")
+                || "liga 1".equals(low)
+                || "super league".equals(low)
+                || (low.contains("indonesia") && (low.contains("liga 1") || low.contains("super league")));
+    }
+
+    private static boolean isIndoSecondLeague(String low) {
+        if (low.contains("thai") || low.contains("inggris") || low.contains("england")
+                || low.contains("scotland") || low.contains("skotlandia")) return false;
+        return low.contains("pegadaian")
+                || low.contains("liga 2 indonesia")
+                || "liga 2".equals(low)
+                || (low.contains("indonesia") && (low.contains("liga 2") || low.contains("championship")));
+    }
+
     private static String normalizeLeagueName(String raw) {
         String s = raw == null ? "" : raw.trim();
         String l = s.toLowerCase(Locale.ROOT);
-        if (l.contains("liga 1") || (l.contains("indonesia") && l.contains("super league")) || "super league".equals(l)) {
-            return "BRI Super League";
-        }
-        if (l.contains("liga 2") || (l.contains("indonesia") && l.contains("championship"))) {
-            return "Pegadaian Championship";
-        }
+        if (isIndoTopLeague(l)) return "BRI Super League";
+        if (isIndoSecondLeague(l)) return "Pegadaian Championship";
         return s;
     }
 
     private static String broadcastAppFor(String league) {
         String l = league == null ? "" : league.toLowerCase(Locale.ROOT);
         if (l.contains("timnas")) return "Tonton di RCTI / Vision+";
-        if (l.contains("liga 1") || l.contains("super league") || l.contains("bri super")) return "Tonton di Vidio / Indosiar";
-        if (l.contains("liga 2") || l.contains("championship")) return "Tonton di Vidio / Indosiar";
+        if (isIndoTopLeague(l)) return "Tonton di Vidio / Indosiar";
+        if (isIndoSecondLeague(l)) return "Tonton di Vidio / Indosiar";
         if (l.contains("premier")) return "Tonton di Vidio";
         if (l.contains("champions") || l.contains("europa")) return "Tonton di Vidio / beIN";
         if (l.contains("serie a")) return "Tonton di Vidio";

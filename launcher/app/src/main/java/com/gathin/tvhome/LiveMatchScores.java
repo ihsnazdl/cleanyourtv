@@ -279,9 +279,12 @@ final class LiveMatchScores {
     private static int popularLeaguePriority(String rawLeague, int sportId) {
         if (rawLeague == null || rawLeague.isEmpty()) return 0;
         String l = rawLeague.toLowerCase(Locale.ROOT);
-        if (l.contains("indonesia") || l.contains("super league") || l.contains("liga 1") || l.contains("liga 2")) return 100;
+        if (l.contains("indonesia") && (l.contains("super league") || l.contains("liga 1") || l.contains("liga 2") || l.contains("championship"))) return 100;
+        if (l.contains("bri super") || l.contains("pegadaian")) return 100;
+        if (l.contains("thai") && l.contains("liga 1")) return 55;
         if (l.contains("asean") || l.contains("aff") || l.contains("sea games") || l.contains("afc champions") || l.contains("world cup")) return 96;
         if (l.contains("champions league") && !l.contains("women") && !l.contains("youth")) return 95;
+        if (l.contains("inggris") && l.contains("liga primer")) return 92;
         if (l.contains("premier league") && (l.contains("england") || l.contains("inggris") || !l.contains("bangladesh"))) return 94;
         if (l.contains("nba") && !l.contains("g league")) return 93;
         if (l.contains("la liga") || l.contains("laliga")) return 90;
@@ -304,7 +307,7 @@ final class LiveMatchScores {
         String low = clean.toLowerCase(Locale.ROOT);
         if (low.contains("indonesia") && (low.contains("super league") || low.contains("liga 1"))) return "BRI Super League";
         if (low.contains("indonesia") && (low.contains("championship") || low.contains("liga 2"))) return "Pegadaian Championship";
-        if (low.contains("premier league") && (low.contains("england") || low.contains("inggris"))) return "Premier League";
+        if ((low.contains("premier league") || low.contains("liga primer")) && (low.contains("england") || low.contains("inggris"))) return "Premier League";
         if (low.contains("la liga") || low.contains("laliga")) return "La Liga";
         if (low.contains("serie a") && (low.contains("italy") || low.contains("italia"))) return "Serie A";
         if (low.contains("bundesliga") && (low.contains("germany") || low.contains("jerman"))) return "Bundesliga";
@@ -325,7 +328,8 @@ final class LiveMatchScores {
         if (league == null) return null;
         String l = league.toLowerCase(Locale.ROOT);
         if (l.contains("nba")) return "basketball/nba";
-        if (l.contains("liga 1") || l.contains("super league")) return "soccer/idn.1";
+        if (l.contains("bri super") || l.contains("liga 1 indonesia") || "liga 1".equals(l)
+                || (l.contains("indonesia") && l.contains("super league"))) return "soccer/idn.1";
         if (l.contains("premier")) return "soccer/eng.1";
         if (l.contains("la liga")) return "soccer/esp.1";
         if (l.contains("serie a")) return "soccer/ita.1";

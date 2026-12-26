@@ -115,7 +115,14 @@ final class TeamLogos {
         view.setBackground(null);
         view.setPadding(0, 0, 0, 0);
         String lower = leagueName == null ? "" : leagueName.toLowerCase(Locale.ROOT).trim();
-        if (lower.contains("liga 1") || lower.contains("super league") || lower.contains("bri super")) {
+        boolean isIndoTop = !lower.contains("thai") && !lower.contains("malaysia") && !lower.contains("vietnam")
+                && !lower.contains("singap") && !lower.contains("iran") && !lower.contains("iraq")
+                && (lower.contains("bri super")
+                || lower.contains("liga 1 indonesia")
+                || "liga 1".equals(lower)
+                || "super league".equals(lower)
+                || (lower.contains("indonesia") && (lower.contains("liga 1") || lower.contains("super league"))));
+        if (isIndoTop) {
             view.setTag("res_bri_super");
             float d = view.getResources().getDisplayMetrics().density;
             int pad = Math.round(2.5f * d);
