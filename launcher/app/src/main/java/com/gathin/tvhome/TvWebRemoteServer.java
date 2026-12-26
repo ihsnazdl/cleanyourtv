@@ -1085,270 +1085,676 @@ final class TvWebRemoteServer {
         return "";
     }
 
-    private static final String WEB_UI_HTML =
-            "<!doctype html><html lang='id'><head><meta charset='utf-8'>"
-            + "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>"
-            + "<title>CleanYourTV Remote</title><style>"
-            + "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}"
-            + "body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 0%,#152234,#06080e 60%);color:#fff;padding:12px 12px 28px}"
-            + ".wrap{max-width:360px;margin:0 auto}"
-            + ".top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}"
-            + ".tabs{display:flex;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:3px;gap:3px}"
-            + ".tab{border:none;background:transparent;color:rgba(255,255,255,.7);padding:6px 11px;border-radius:99px;font-size:11.5px;font-weight:600;cursor:pointer}"
-            + ".tab.on{background:#fff;color:#0a0d14}"
-            + ".pad{position:relative;height:268px;border-radius:22px;background:radial-gradient(circle at 50% 35%,rgba(56,189,248,.13),rgba(10,14,24,.9) 75%);border:1.5px solid rgba(125,211,252,.28);touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin-bottom:10px;overflow:hidden;box-shadow:inset 0 0 36px rgba(56,189,248,.07)}"
-            + ".pad:active{border-color:rgba(125,211,252,.72)}"
-            + ".pad-hint{font-size:13px;font-weight:700;color:rgba(255,255,255,.78);pointer-events:none}"
-            + ".pad-sub{font-size:11px;color:rgba(255,255,255,.46);pointer-events:none}"
-            + ".spd{display:flex;align-items:center;gap:8px;font-size:11px;color:rgba(255,255,255,.68);margin-top:8px}"
-            + ".spd input{flex:1;accent-color:#38bdf8}"
-            + ".ram{font-size:11px;background:rgba(74,222,128,.16);color:#4ade80;border:1px solid rgba(74,222,128,.35);padding:4px 9px;border-radius:99px;font-weight:600}"
-            + ".remote{background:linear-gradient(180deg,#171c26,#0d1017 55%,#090b10);border:1px solid rgba(255,255,255,.16);border-radius:34px;padding:16px 18px 18px;box-shadow:0 22px 50px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.18)}"
-            + ".pwr-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}"
-            + ".pwr{width:46px;height:36px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#1b202b;display:flex;align-items:center;justify-content:center;font-size:17px;cursor:pointer}"
-            + ".pwr.tv{color:#f87171}.pwr.box{color:#4ade80}"
-            + ".pwr-lbl{font-size:9px;color:rgba(255,255,255,.45);text-align:center;margin-bottom:3px;letter-spacing:.08em}"
-            + ".led{width:7px;height:7px;border-radius:50%;background:#1e293b;box-shadow:inset 0 1px 2px #000;transition:.15s}"
-            + ".led.lit{background:#38bdf8;box-shadow:0 0 10px #38bdf8}"
-            + ".brands{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:11px}"
-            + ".b-btn{height:38px;border-radius:11px;border:none;font-weight:800;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 3px 10px rgba(0,0,0,.35)}"
-            + ".b-yt{background:#f8fafc;color:#111}.b-yt span{color:#ef4444;font-size:14px}"
-            + ".b-nf{background:#f8fafc;color:#dc2626;letter-spacing:.08em;font-size:14px}"
-            + ".b-sp{background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff}"
-            + ".b-ap{background:#1f2533;color:#e2e8f0;border:1px solid rgba(255,255,255,.14);letter-spacing:.06em}"
-            + ".media4{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:15px}"
-            + ".m-btn{height:34px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#1b202b;color:#e2e8f0;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center}"
-            + ".dpad-box{position:relative;width:230px;height:212px;margin:0 auto 16px;display:flex;align-items:center;justify-content:center}"
-            + ".corner{position:absolute;width:44px;height:40px;border-radius:13px;border:1px solid rgba(255,255,255,.12);background:#1b202b;color:#e2e8f0;font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer}"
-            + ".c-tl{top:0;left:0}.c-tr{top:0;right:0}.c-bl{bottom:0;left:0}.c-br{bottom:0;right:0}"
-            + ".ring{position:relative;width:168px;height:168px;border-radius:50%;background:radial-gradient(circle at 30% 25%,#262d3d,#151923 70%);border:1.5px solid rgba(255,255,255,.16);box-shadow:0 10px 26px rgba(0,0,0,.6),inset 0 2px 3px rgba(255,255,255,.1)}"
-            + ".dir{position:absolute;background:transparent;border:none;color:rgba(255,255,255,.78);font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center}"
-            + ".d-up{top:4px;left:50%;transform:translateX(-50%);width:64px;height:46px}"
-            + ".d-dn{bottom:4px;left:50%;transform:translateX(-50%);width:64px;height:46px}"
-            + ".d-lt{left:4px;top:50%;transform:translateY(-50%);width:46px;height:64px}"
-            + ".d-rt{right:4px;top:50%;transform:translateY(-50%);width:46px;height:64px}"
-            + ".ok{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:68px;height:68px;border-radius:50%;border:1.5px solid rgba(255,255,255,.22);background:linear-gradient(145deg,#2a3244,#161b26);color:#fff;font-size:16px;font-weight:800;letter-spacing:.04em;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,.55)}"
-            + ".rockers{display:grid;grid-template-columns:1fr 78px 1fr;gap:14px;align-items:center;margin-bottom:15px}"
-            + ".rocker{background:#181d28;border:1px solid rgba(255,255,255,.13);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}"
-            + ".rocker button{height:38px;border:none;background:transparent;color:#fff;font-size:18px;font-weight:700;cursor:pointer}"
-            + ".r-lbl{text-align:center;font-size:10px;font-weight:700;color:rgba(255,255,255,.5);letter-spacing:.12em;padding:2px 0}"
-            + ".mic-btn{height:52px;border-radius:16px;border:1px solid rgba(125,211,252,.45);background:linear-gradient(135deg,rgba(56,189,248,.25),rgba(129,140,248,.25));color:#7dd3fc;font-size:20px;cursor:pointer;box-shadow:0 0 18px rgba(56,189,248,.18)}"
-            + ".numpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}"
-            + ".num{height:38px;border-radius:11px;border:1px solid rgba(255,255,255,.11);background:#191e29;color:#f1f5f9;font-size:15px;font-weight:700;cursor:pointer}"
-            + ".brand-foot{text-align:center;margin-top:13px;font-size:11px;letter-spacing:.18em;color:rgba(255,255,255,.35);font-weight:700}"
-            + "button:active{transform:scale(.93)!important;filter:brightness(1.35)}"
-            + ".ok:active{transform:translate(-50%,-50%) scale(.93)!important;background:#fff;color:#0a0d14}"
-            + ".d-up:active,.d-dn:active{transform:translateX(-50%) scale(.88)!important;color:#38bdf8}"
-            + ".d-lt:active,.d-rt:active{transform:translateY(-50%) scale(.88)!important;color:#38bdf8}"
-            + ".pane{display:none}.pane.on{display:block}"
-            + ".card{background:rgba(15,20,30,.78);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:14px;margin-bottom:12px}"
-            + ".card-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}"
-            + ".card h2{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:rgba(255,255,255,.6);margin:0 0 9px}"
-            + ".card-hd h2{margin:0}"
-            + ".badge{font-size:10px;background:rgba(56,189,248,.16);color:#7dd3fc;border:1px solid rgba(56,189,248,.32);padding:2px 8px;border-radius:99px;font-weight:700}"
-            + ".grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}"
-            + ".grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}"
-            + ".tbtn{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:#fff;padding:9px 5px;border-radius:13px;font-size:11.5px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-            + ".tbtn.on{background:rgba(74,222,128,.16);border-color:rgba(74,222,128,.45);color:#86efac}"
-            + ".tbtn.accent{background:linear-gradient(135deg,rgba(56,189,248,.28),rgba(99,102,241,.28));border-color:rgba(125,211,252,.45);color:#e0f2fe}"
-            + ".prog{height:6px;background:rgba(255,255,255,.1);border-radius:99px;overflow:hidden;margin-top:8px;display:none}"
-            + ".prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#4ade80);transition:width .12s}"
-            + ".fstat{font-size:11px;color:#7dd3fc;margin-top:6px;display:none}"
-            + ".app-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:9px;max-height:290px;overflow-y:auto;padding-right:2px}"
-            + ".abtn{border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#fff;padding:8px 5px;border-radius:13px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px}"
-            + ".abtn img{width:30px;height:30px;border-radius:8px;object-fit:contain;background:rgba(255,255,255,.06)}"
-            + ".abtn span{font-size:10.5px;font-weight:600;color:rgba(255,255,255,.92);width:100%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-            + ".row{display:flex;gap:7px}"
-            + "input[type=text],input:not([type]){flex:1;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:13px;padding:10px 12px;color:#fff;font-size:13px;outline:none;user-select:text;-webkit-user-select:text}"
-            + ".pri{background:linear-gradient(135deg,#38bdf8,#6366f1);border:none;color:#fff;padding:0 14px;border-radius:13px;font-weight:700;font-size:13px;cursor:pointer}"
-            + ".rem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.06);margin-top:8px;font-size:12px}"
-            + ".rem>div{min-width:0;flex:1}.rem b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-            + ".rem small{display:block;color:rgba(255,255,255,.58);font-size:10.5px}"
-            + ".openb{padding:5px 9px;font-size:11px;border-radius:9px;background:rgba(56,189,248,.2);border:1px solid rgba(56,189,248,.45);color:#7dd3fc;cursor:pointer;font-weight:600}"
-            + ".del{padding:5px 9px;font-size:11px;border-radius:9px;background:rgba(239,68,68,.2);border:1px solid rgba(239,68,68,.4);color:#fca5a5;cursor:pointer}"
-            + "#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0f172a;border:1px solid rgba(125,211,252,.5);padding:9px 15px;border-radius:99px;font-size:12px;display:none;z-index:99;max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-            + "</style></head><body><div class='wrap'>"
-            + "<div class='top'><div class='tabs'>"
-            + "<button class='tab on' id='t1' onclick='sw(1)'>🎮 Remote</button>"
-            + "<button class='tab' id='t3' onclick='sw(3)'>🖱 Mouse</button>"
-            + "<button class='tab' id='t2' onclick='sw(2)'>🧰 Tools</button>"
-            + "</div><span class='ram' id='ram'>RAM ...</span></div>"
-            /* TAB 1: PHYSICAL REMOTE */
-            + "<div class='pane on' id='p1'><div class='remote'>"
-            + "<div class='pwr-row'>"
-            + "<div><div class='pwr-lbl'>LAYAR</div><button class='pwr tv' onclick=\"go('_screensaver')\">⏻</button></div>"
-            + "<div class='led' id='led'></div>"
-            + "<div><div class='pwr-lbl'>BOX</div><button class='pwr box' onclick=\"k('POWER')\">⏻</button></div>"
-            + "</div>"
-            + "<div class='brands'>"
-            + "<button class='b-btn b-yt' onclick=\"go('com.google.android.youtube.tv')\"><span>▶</span>YouTube</button>"
-            + "<button class='b-btn b-nf' onclick=\"go('com.netflix.ninja')\">NETFLIX</button>"
-            + "<button class='b-btn b-sp' onclick=\"go('se.hedekonsult.sparkle')\">📺 Sparkle TV</button>"
-            + "<button class='b-btn b-ap' onclick=\"go('com.vidio.android.tv')\">VIDIO</button>"
-            + "</div>"
-            + "<div class='media4'>"
-            + "<button class='m-btn' onclick=\"vol('mute')\">🔇</button>"
-            + "<button class='m-btn' onclick=\"med('prev')\">⏮</button>"
-            + "<button class='m-btn' onclick=\"med('playpause')\">⏯</button>"
-            + "<button class='m-btn' onclick=\"med('next')\">⏭</button>"
-            + "</div>"
-            + "<div class='dpad-box'>"
-            + "<button class='corner c-tl' onclick=\"k('SETTINGS')\" title='Setelan'>⚙</button>"
-            + "<button class='corner c-tr' onclick=\"k('CC')\" title='Control Center'>⋯</button>"
-            + "<div class='ring'>"
-            + "<button class='dir d-up' onclick=\"k('UP')\">▲</button>"
-            + "<button class='dir d-dn' onclick=\"k('DOWN')\">▼</button>"
-            + "<button class='dir d-lt' onclick=\"k('LEFT')\">◀</button>"
-            + "<button class='dir d-rt' onclick=\"k('RIGHT')\">▶</button>"
-            + "<button class='ok' onclick=\"k('OK')\">OK</button>"
-            + "</div>"
-            + "<button class='corner c-bl' onclick=\"k('BACK')\" title='Kembali'>←</button>"
-            + "<button class='corner c-br' onclick=\"k('HOME')\" title='Beranda'>⌂</button>"
-            + "</div>"
-            + "<div class='rockers'>"
-            + "<div class='rocker'><button onclick=\"vol('up')\">+</button><div class='r-lbl'>VOL</div><button onclick=\"vol('down')\">−</button></div>"
-            + "<button class='mic-btn' onclick=\"go('_gemini')\" title='Gemini AI'>✦</button>"
-            + "<div class='rocker'><button onclick=\"k('CH_UP')\">▲</button><div class='r-lbl'>CH</div><button onclick=\"k('CH_DOWN')\">▼</button></div>"
-            + "</div>"
-            + "<div class='numpad'>"
-            + "<button class='num' onclick=\"k('1')\">1</button><button class='num' onclick=\"k('2')\">2</button><button class='num' onclick=\"k('3')\">3</button>"
-            + "<button class='num' onclick=\"k('4')\">4</button><button class='num' onclick=\"k('5')\">5</button><button class='num' onclick=\"k('6')\">6</button>"
-            + "<button class='num' onclick=\"k('7')\">7</button><button class='num' onclick=\"k('8')\">8</button><button class='num' onclick=\"k('9')\">9</button>"
-            + "<button class='num' onclick=\"go('_reminder')\">🔔</button><button class='num' onclick=\"k('0')\">0</button><button class='num' onclick=\"k('DEL')\">⌫</button>"
-            + "</div>"
-            + "<div class='brand-foot'>CLEANYOURTV · SMART REMOTE</div>"
-            + "</div></div>"
-            /* TAB 2: TOOLS, FILE TRANSFER & WALLPAPER */
-            + "<div class='pane' id='p2'>"
-            + "<div class='card'><div class='card-hd'><h2>📁 Kirim File & Wallpaper ke TV</h2><span class='badge'>WI-FI CEPAT</span></div>"
-            + "<input type='file' id='fAny' multiple style='display:none' onchange='sendFiles(this.files)'>"
-            + "<input type='file' id='fWall' accept='image/*' style='display:none' onchange='sendWall(this.files[0])'>"
-            + "<div class='grid2'>"
-            + "<button class='tbtn accent' onclick=\"document.getElementById('fAny').click()\">📤 Kirim File / APK</button>"
-            + "<button class='tbtn accent' onclick=\"document.getElementById('fWall').click()\">🖼 Pasang Wallpaper</button>"
-            + "</div>"
-            + "<div class='row' style='margin-top:7px'>"
-            + "<button class='tbtn' style='flex:1' onclick=\"loadFiles()\">↻ Daftar File TV</button>"
-            + "<button class='tbtn' id='wpReset' style='flex:1' onclick=\"post('/api/wallpaper_clear')\">↩ Reset Wallpaper</button>"
-            + "</div>"
-            + "<div class='prog' id='fProg'><i id='fBar'></i></div>"
-            + "<div class='fstat' id='fStat'></div>"
-            + "<div id='fList'></div></div>"
-            + "<div class='card'><h2>Tools & Aksi Launcher</h2><div class='grid3'>"
-            + "<button class='tbtn' onclick=\"go('_gemini')\">✨ Gemini AI</button>"
-            + "<button class='tbtn' onclick=\"go('_reminder')\">🔔 Pengingat</button>"
-            + "<button class='tbtn' onclick=\"go('_lyrics')\">🎵 Lirik TV</button>"
-            + "<button class='tbtn' onclick=\"go('_tvguide')\">📺 Jadwal TV</button>"
-            + "<button class='tbtn' onclick=\"go('_sports')\">🏆 Klasemen</button>"
-            + "<button class='tbtn' onclick=\"go('_movies')\">🎬 Katalog Film</button>"
-            + "<button class='tbtn' onclick=\"go('_weather')\">🌤 Cuaca 5H</button>"
-            + "<button class='tbtn' onclick=\"go('_prayer')\">🕌 Sholat RI</button>"
-            + "<button class='tbtn' onclick=\"go('_monitor')\">📊 Monitor TV</button>"
-            + "<button class='tbtn' onclick=\"post('/api/bmkg_latest')\">🌋 Cek BMKG</button>"
-            + "<button class='tbtn' id='bmkgBtn' onclick=\"post('/api/bmkg_toggle')\">🌋 BMKG: ON</button>"
-            + "<button class='tbtn' onclick=\"k('SPEED_TEST')\">🚀 SpeedTest</button>"
-            + "<button class='tbtn' onclick=\"k('QR_DIALOG')\">📱 QR TV</button>"
-            + "<button class='tbtn' onclick=\"k('CC')\">🎛 Control</button>"
-            + "<button class='tbtn' onclick=\"post('/api/boost')\">⚡ Boost RAM</button>"
-            + "<button class='tbtn' id='lsBtn' onclick=\"post('/api/livescore_toggle')\">⚽ Skor: ON</button>"
-            + "<button class='tbtn' onclick=\"post('/api/livescore_test')\">🎯 Tes Skor</button>"
-            + "<button class='tbtn' id='ambBtn' onclick=\"post('/api/ambient_toggle')\">🎧 Ambient</button>"
-            + "<button class='tbtn' id='acBtn' onclick=\"post('/api/autoclean_toggle')\">🧹 AutoClean</button>"
-            + "<button class='tbtn' onclick=\"go('_screensaver')\">🖼 Screensaver</button>"
-            + "<button class='tbtn' onclick=\"go('_wifi')\">📶 Wi-Fi</button>"
-            + "<button class='tbtn' onclick=\"go('_bluetooth')\">🔵 Bluetooth</button>"
-            + "<button class='tbtn' onclick=\"go('_storage')\">💾 Storage</button>"
-            + "<button class='tbtn' onclick=\"go('_settings')\">⚙ Setelan TV</button>"
-            + "<button class='tbtn' onclick=\"go('_launcher_settings')\">🎨 Setelan UI</button>"
-            + "<button class='tbtn' onclick=\"k('LAUNCHER_MENU')\">☰ Menu Home</button>"
-            + "<button class='tbtn' onclick=\"k('APP_LIBRARY')\">📦 Pustaka</button>"
-            + "</div></div>"
-            + "<div class='card'><div class='card-hd'><h2>📍 Lokasi TV (Cuaca, Sholat & BMKG)</h2><span class='badge' id='locBadge'>Otomatis</span></div>"
-            + "<div style='font-size:12px;color:rgba(255,255,255,.8);margin-bottom:8px' id='locInfo'>Memuat lokasi...</div>"
-            + "<div class='row' style='margin-bottom:8px'>"
-            + "<button class='tbtn accent' id='locAutoBtn' style='flex:1' onclick=\"post('/api/location_auto')\">📍 Otomatis (GPS / Lokasi STB)</button>"
-            + "</div>"
-            + "<div class='row'>"
-            + "<input id='locQ' placeholder='Atau ketik kota manual (misal: Medan, Jakarta)...'>"
-            + "<button class='pri' onclick='setLocManual()'>Setel</button></div></div>"
-            + "<div class='card'><div class='card-hd'><h2>Semua Aplikasi STB</h2><span class='badge' id='appCnt'>Memuat...</span></div>"
-            + "<input id='appQ' placeholder='Cari aplikasi di STB...' oninput='renderApps()' style='width:100%'>"
-            + "<div class='app-grid' id='apps'></div></div>"
-            + "<div class='card'><div class='card-hd'><h2>🌐 Buka Link Website di Browser TV</h2><span class='badge'>TEMPEL = BUKA</span></div>"
-            + "<div class='row'>"
-            + "<input id='webUrl' placeholder='Tempel link website (otomatis buka di TV)...' onpaste='setTimeout(openWebUrl,90)' onkeydown=\"if(event.key==='Enter')openWebUrl()\">"
-            + "<button class='tbtn' style='padding:0 11px' onclick='pasteUrl()' title='Tempel dari Clipboard'>📋</button>"
-            + "<button class='pri' onclick='openWebUrl()'>Buka</button></div></div>"
-            + "<div class='card'><h2>Kirim Link / Cari di YouTube TV</h2><div class='row'>"
-            + "<input id='yt' placeholder='Tempel link YouTube atau ketik judul...'>"
-            + "<button class='pri' onclick='sendYt()'>Putar</button></div></div>"
-            + "<div class='card'><h2>Pengingat Tayangan TV</h2><div class='row'>"
-            + "<input id='rm' placeholder='19:30 Sinetron Terikat Janji di RCTI'>"
-            + "<button class='pri' onclick='addRem()'>Setel</button></div><div id='rems'></div></div>"
-            + "<div class='card'><h2>Kirim Pesan Kaca ke Layar TV</h2><div class='row'>"
-            + "<input id='nt' placeholder='Contoh: Makan malam sudah siap!'>"
-            + "<button class='pri' onclick='sendMsg()'>Kirim</button></div></div>"
-            + "</div>"
-            /* TAB 3: VIRTUAL MOUSE & TOUCHPAD */
-            + "<div class='pane' id='p3'>"
-            + "<div class='card'><div class='card-hd'><h2>🖱 Touchpad & Mouse TV</h2><span class='badge'>GLOBAL SEMUA APP</span></div>"
-            + "<div class='pad' id='mpad'><div class='pad-hint'>Geser jari untuk gerakkan kursor</div><div class='pad-sub'>Ketuk sekali = Klik Kiri</div></div>"
-            + "<div class='grid2' style='margin-bottom:8px'>"
-            + "<button class='tbtn accent' onclick=\"mClick()\">👆 Klik Kiri</button>"
-            + "<button class='tbtn' onclick=\"mLong()\">✋ Klik Tahan</button>"
-            + "</div>"
-            + "<div class='grid3' style='margin-bottom:8px'>"
-            + "<button class='tbtn' onclick=\"mScr('up')\">⬆ Scroll Atas</button>"
-            + "<button class='tbtn' onclick=\"mScr('down')\">⬇ Scroll Bawah</button>"
-            + "<button class='tbtn' onclick=\"mToggle()\">👁 Kursor</button>"
-            + "</div>"
-            + "<div class='grid3'>"
-            + "<button class='tbtn' onclick=\"mScr('left')\">⬅ Geser Kiri</button>"
-            + "<button class='tbtn' onclick=\"mScr('right')\">➡ Geser Kanan</button>"
-            + "<button class='tbtn' onclick=\"k('BACK')\">← Kembali</button>"
-            + "</div>"
-            + "<div class='spd'><span>Kecepatan</span><input id='mSpd' type='range' min='1' max='4' step='0.2' value='2.2'><span id='mSpdV'>2.2x</span></div>"
-            + "</div></div>"
-            + "</div><div id='toast'></div><script>"
-            + "var _apps=[];"
-            + "function esc(s){return (s||'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]))}"
-            + "function sw(n){[1,2,3].forEach(i=>{document.getElementById('p'+i).classList.toggle('on',i===n);document.getElementById('t'+i).classList.toggle('on',i===n);});if(n===2){if(!_apps.length)loadApps();loadFiles();}if(n===3){post('/api/mouse/toggle','show=1',true);}}"
-            + "var _mVis=true,_mDx=0,_mDy=0,_mTimer=null,_mLast=null,_mStart=null,_mMoved=0;"
-            + "function mFlush(){_mTimer=null;if(!_mDx&&!_mDy)return;var dx=Math.round(_mDx),dy=Math.round(_mDy);_mDx=0;_mDy=0;fetch('/api/mouse/move',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'dx='+dx+'&dy='+dy}).catch(()=>{});}"
-            + "function mClick(){post('/api/mouse/click','',true)}"
-            + "function mLong(){post('/api/mouse/longclick','')}"
-            + "function mScr(d){post('/api/mouse/scroll','dir='+d,true)}"
-            + "function mToggle(){_mVis=!_mVis;post('/api/mouse/toggle','show='+(_mVis?'1':'0'))}"
-            + "(function(){var p=document.getElementById('mpad'),sp=document.getElementById('mSpd'),sv=document.getElementById('mSpdV');if(!p)return;if(sp&&sv)sp.oninput=()=>sv.textContent=parseFloat(sp.value).toFixed(1)+'x';function gain(){return sp?parseFloat(sp.value):2.2}"
-            + "p.addEventListener('touchstart',e=>{if(!e.touches.length)return;var t=e.touches[0];_mLast={x:t.clientX,y:t.clientY};_mStart={x:t.clientX,y:t.clientY,ts:Date.now()};_mMoved=0;},{passive:false});"
-            + "p.addEventListener('touchmove',e=>{e.preventDefault();if(!e.touches.length||!_mLast)return;var t=e.touches[0],g=gain(),dx=(t.clientX-_mLast.x)*g,dy=(t.clientY-_mLast.y)*g;_mLast={x:t.clientX,y:t.clientY};_mMoved+=Math.abs(dx)+Math.abs(dy);_mDx+=dx;_mDy+=dy;if(!_mTimer)_mTimer=setTimeout(mFlush,32);},{passive:false});"
-            + "p.addEventListener('touchend',e=>{if(_mStart&&_mMoved<12&&(Date.now()-_mStart.ts)<260){mClick();}_mLast=null;_mStart=null;});"
-            + "var md=false;p.addEventListener('mousedown',e=>{md=true;_mLast={x:e.clientX,y:e.clientY};_mStart={ts:Date.now()};_mMoved=0;});"
-            + "window.addEventListener('mousemove',e=>{if(!md||!_mLast)return;var g=gain(),dx=(e.clientX-_mLast.x)*g,dy=(e.clientY-_mLast.y)*g;_mLast={x:e.clientX,y:e.clientY};_mMoved+=Math.abs(dx)+Math.abs(dy);_mDx+=dx;_mDy+=dy;if(!_mTimer)_mTimer=setTimeout(mFlush,32);});"
-            + "window.addEventListener('mouseup',()=>{if(md&&_mStart&&_mMoved<8&&(Date.now()-_mStart.ts)<260)mClick();md=false;_mLast=null;});})();"
-            + "function pulse(){if(navigator.vibrate)navigator.vibrate(14);var l=document.getElementById('led');if(l){l.classList.add('lit');setTimeout(()=>l.classList.remove('lit'),160)}}"
-            + "function tip(m){if(!m||m==='OK')return;var t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>t.style.display='none',2600)}"
-            + "async function post(u,b,quiet){pulse();try{var r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b||''});var j=await r.json();if(!quiet)tip(j.msg);if(u!=='/api/key')load();}catch(e){tip('TV tidak terjangkau')}}"
-            + "function k(c){post('/api/key','code='+c,c==='UP'||c==='DOWN'||c==='LEFT'||c==='RIGHT'||c==='OK')}"
-            + "function go(p){post('/api/launch','pkg='+encodeURIComponent(p))}"
-            + "function vol(d){post('/api/volume','dir='+d,true)}"
-            + "function med(c){post('/api/media','cmd='+c,true)}"
-            + "function sendYt(){var v=document.getElementById('yt').value.trim();if(!v)return;post('/api/youtube','q='+encodeURIComponent(v));document.getElementById('yt').value=''}"
-            + "function openWebUrl(){var el=document.getElementById('webUrl');if(!el)return;var v=el.value.trim();if(!v)return;post('/api/open_url','url='+encodeURIComponent(v));el.value='';}"
-            + "async function pasteUrl(){try{if(navigator.clipboard&&navigator.clipboard.readText){var t=(await navigator.clipboard.readText()||'').trim();if(t){document.getElementById('webUrl').value=t;openWebUrl();return;}}}catch(e){}var el=document.getElementById('webUrl');if(el){el.focus();tip('Tahan kolom lalu pilih Tempel (langsung terbuka di TV)');}}"
-            + "function addRem(){var v=document.getElementById('rm').value.trim();if(!v)return;post('/api/reminder','text='+encodeURIComponent(v));document.getElementById('rm').value=''}"
-            + "function delRem(id){post('/api/reminder_del','id='+id)}"
-            + "function sendMsg(){var v=document.getElementById('nt').value.trim();if(!v)return;post('/api/notify','msg='+encodeURIComponent(v));document.getElementById('nt').value=''}"
-            + "function setLocManual(){var v=document.getElementById('locQ').value.trim();if(!v)return;post('/api/location_manual','city='+encodeURIComponent(v));document.getElementById('locQ').value=''}"
-            + "function xhrUpload(url,blob,label){return new Promise((res,rej)=>{var p=document.getElementById('fProg'),b=document.getElementById('fBar'),st=document.getElementById('fStat');p.style.display='block';st.style.display='block';b.style.width='2%';st.textContent='Mengirim '+label+'...';var x=new XMLHttpRequest();x.open('POST',url,true);x.upload.onprogress=e=>{if(e.lengthComputable){var pct=Math.round(e.loaded*100/e.total);b.style.width=pct+'%';st.textContent='Mengirim '+label+' ('+pct+'%)';}};x.onload=()=>{try{res(JSON.parse(x.responseText));}catch(err){rej(err);}};x.onerror=rej;x.send(blob);});}"
-            + "async function sendFiles(list){if(!list||!list.length)return;for(var i=0;i<list.length;i++){var f=list[i];try{var j=await xhrUpload('/api/upload?name='+encodeURIComponent(f.name),f,f.name);tip(j.msg||'Terkirim');}catch(e){tip('Gagal kirim '+f.name);}}document.getElementById('fAny').value='';setTimeout(()=>{document.getElementById('fProg').style.display='none';document.getElementById('fStat').style.display='none';},1400);loadFiles();}"
-            + "function sendWall(f){if(!f)return;var rd=new FileReader();rd.onload=e=>{var im=new Image();im.onload=()=>{var maxW=1920,maxH=1080,sc=Math.min(1,maxW/im.width,maxH/im.height);var cv=document.createElement('canvas');cv.width=Math.round(im.width*sc);cv.height=Math.round(im.height*sc);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);cv.toBlob(async bl=>{try{var j=await xhrUpload('/api/wallpaper',bl,'Wallpaper TV');tip(j.msg);load();}catch(err){tip('Gagal kirim wallpaper');}document.getElementById('fWall').value='';setTimeout(()=>{document.getElementById('fProg').style.display='none';document.getElementById('fStat').style.display='none';},1200);},'image/jpeg',0.86);};im.src=e.target.result;};rd.readAsDataURL(f);}"
-            + "async function loadFiles(){try{var r=await fetch('/api/files');var j=await r.json();var h='';(j.files||[]).slice(0,12).forEach(x=>{h+='<div class=\"rem\"><div><b>'+esc(x.name)+'</b><small>'+esc(x.size)+'</small></div><button class=\"openb\" onclick=\"openF(\\''+esc(x.name)+'\\')\">Buka</button><button class=\"del\" onclick=\"delF(\\''+esc(x.name)+'\\')\">✕</button></div>'});document.getElementById('fList').innerHTML=h;}catch(e){}}"
-            + "function openF(n){post('/api/file_open','name='+encodeURIComponent(n))}"
-            + "async function delF(n){await post('/api/file_del','name='+encodeURIComponent(n));loadFiles();}"
-            + "function renderApps(){var q=(document.getElementById('appQ').value||'').trim().toLowerCase();var list=_apps.filter(a=>!q||a.name.toLowerCase().includes(q)||a.pkg.toLowerCase().includes(q));document.getElementById('appCnt').textContent=list.length+' APP';var h='';list.forEach(a=>{h+='<button class=\"abtn\" onclick=\"go(\\''+esc(a.pkg)+'\\')\"><img loading=\"lazy\" src=\"/api/icon?pkg='+encodeURIComponent(a.pkg)+'\" alt=\"\"><span>'+esc(a.name)+'</span></button>'});document.getElementById('apps').innerHTML=h||'<div style=\"grid-column:1/-1;text-align:center;color:rgba(255,255,255,.45);font-size:12px;padding:12px\">Tidak ada aplikasi cocok</div>';}"
-            + "async function loadApps(){try{var r=await fetch('/api/apps');var j=await r.json();_apps=j.apps||[];renderApps();}catch(e){}}"
-            + "async function load(){try{var r=await fetch('/api/status');var j=await r.json();document.getElementById('ram').textContent='RAM '+j.availRamMb+' MB';var lb=document.getElementById('lsBtn');if(lb){lb.textContent=j.liveScore?'⚽ Skor: ON':'⚽ Skor: OFF';lb.classList.toggle('on',!!j.liveScore);}var ab=document.getElementById('ambBtn');if(ab){ab.textContent=j.ambientMusic?'🎧 Ambient: ON':'🎧 Ambient: OFF';ab.classList.toggle('on',!!j.ambientMusic);}var ac=document.getElementById('acBtn');if(ac){ac.textContent=j.weeklyClean?'🧹 Auto: ON':'🧹 Auto: OFF';ac.classList.toggle('on',!!j.weeklyClean);}var bm=document.getElementById('bmkgBtn');if(bm){bm.textContent=j.bmkg?'🌋 BMKG: ON':'🌋 BMKG: OFF';bm.classList.toggle('on',!!j.bmkg);}var wr=document.getElementById('wpReset');if(wr){wr.classList.toggle('on',!!j.hasWallpaper);}var lb2=document.getElementById('locBadge');if(lb2&&j.locMode){lb2.textContent=j.locAuto?'OTOMATIS':'MANUAL';}var li=document.getElementById('locInfo');if(li&&j.locCity){li.textContent=j.locCity+' · '+j.locMode;}var la=document.getElementById('locAutoBtn');if(la){la.classList.toggle('on',!!j.locAuto);}var h='';(j.reminders||[]).forEach(x=>{h+='<div class=\"rem\"><div><b>'+esc(x.time)+' · '+esc(x.title)+'</b><small>'+esc(x.day)+(x.channel?' · '+esc(x.channel):'')+'</small></div><button class=\"del\" onclick=\"delRem('+x.id+')\">Hapus</button></div>'});document.getElementById('rems').innerHTML=h;}catch(e){}}"
-            + "load();loadApps();setInterval(load,15000);"
-            + "</script></body></html>";
+    private static final String WEB_UI_HTML = """
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CleanYourTV Remote</title>
+<style>
+:root{
+  --bg:#0F1115;
+  --surface:#181B21;
+  --key:#232730;
+  --key-hover:#2C313C;
+  --key-active:#363C49;
+  --line:#2D323D;
+  --ink:#F4F5F7;
+  --muted:#A7B0BE;
+  --accent:#F59E0B;
+  --accent-ink:#111318;
+  --ok:#4ADE80;
+  --danger:#F87171;
+  --danger-bg:#2B181A;
+  --danger-ink:#FCA5A5;
+  --r-chassis:20px;
+  --r-ctrl:10px;
+  --r-chip:6px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.45;overflow-x:hidden}
+body{min-height:100dvh;padding:16px 14px 36px}
+button,a[href],summary,select,label[for],input[type="range"],input[type="file"]{cursor:pointer}
+button:disabled,input:disabled{cursor:not-allowed;opacity:.52}
+button{font-family:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.app{max-width:420px;margin:0 auto}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.brand{min-width:0}
+.brand h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.brand p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.status-chip{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:var(--r-chip);background:var(--surface);border:1px solid var(--line);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
+.status-chip .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.status-chip.live .dot{background:var(--ok)}
+.status-chip.err{border-color:var(--danger);color:var(--danger-ink)}
+.status-chip.err .dot{background:var(--danger)}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:16px}
+.tab{min-height:44px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:var(--r-ctrl);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .12s,color .12s,border-color .12s}
+.tab:hover{background:var(--key);color:var(--ink)}
+.tab.active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.layout{display:block}
+.pane{display:none}
+.pane.active{display:block}
+/* Physical Hardware Remote Chassis */
+.chassis{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chassis);padding:18px 16px 20px;box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.power-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:18px}
+.pwr-group{display:flex;flex-direction:column;gap:4px}
+.pwr-group.end{align-items:flex-end}
+.pwr-label{font-size:11px;font-weight:600;color:var(--muted)}
+.pwr-btn{width:64px;height:44px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:600;transition:background .1s,transform .08s}
+.pwr-btn:hover{background:var(--key-hover)}
+.pwr-btn:active{background:var(--key-active);transform:translateY(1px)}
+.pwr-btn.standby{color:var(--danger)}
+.pwr-btn.box{color:var(--ok)}
+.tx-led{width:8px;height:8px;border-radius:50%;background:var(--line);transition:background .1s}
+.tx-led.lit{background:var(--accent)}
+.quick-apps{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+.qbtn{min-height:46px;padding:8px 12px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .1s,transform .08s}
+.qbtn:hover{background:var(--key-hover)}
+.qbtn:active{background:var(--key-active);transform:translateY(1px)}
+.qbtn.primary{border-color:var(--accent);color:var(--accent)}
+.media-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:20px}
+.mbtn{min-height:44px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;transition:background .1s,transform .08s}
+.mbtn:hover{background:var(--key-hover)}
+.mbtn:active{background:var(--key-active);transform:translateY(1px)}
+/* Recessed D-Pad Cluster */
+.dpad-area{position:relative;width:252px;height:224px;margin:0 auto 20px;display:flex;align-items:center;justify-content:center}
+.corner{position:absolute;width:48px;height:44px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;transition:background .1s,transform .08s}
+.corner:hover{background:var(--key-hover)}
+.corner:active{background:var(--key-active);transform:translateY(1px)}
+.c-tl{top:0;left:0}.c-tr{top:0;right:0}.c-bl{bottom:0;left:0}.c-br{bottom:0;right:0}
+.ring{position:relative;width:184px;height:184px;border-radius:50%;background:var(--bg);border:1px solid var(--line)}
+.dir{position:absolute;border:none;background:transparent;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-ctrl);transition:color .1s,background .1s}
+.dir:hover{color:var(--accent);background:rgba(245,158,11,.12)}
+.dir:active{color:var(--accent);background:rgba(245,158,11,.22)}
+.d-up{top:4px;left:50%;transform:translateX(-50%);width:68px;height:52px}
+.d-dn{bottom:4px;left:50%;transform:translateX(-50%);width:68px;height:52px}
+.d-lt{left:4px;top:50%;transform:translateY(-50%);width:52px;height:68px}
+.d-rt{right:4px;top:50%;transform:translateY(-50%);width:52px;height:68px}
+.ok{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;border:2px solid var(--accent);background:var(--key);color:var(--ink);font-size:16px;font-weight:700;letter-spacing:.02em;transition:background .1s,color .1s}
+.ok:hover{background:var(--key-hover)}
+.ok:active{background:var(--accent);color:var(--accent-ink)}
+/* Volume / AI / Channel Rockers */
+.rockers{display:grid;grid-template-columns:1fr 76px 1fr;gap:12px;align-items:center;margin-bottom:18px}
+.rocker{background:var(--bg);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+.rocker button{min-height:46px;border:none;background:transparent;color:var(--ink);font-size:20px;font-weight:700;display:flex;align-items:center;justify-content:center;transition:background .1s}
+.rocker button:hover{background:var(--key)}
+.rocker button:active{background:var(--key-active)}
+.r-lbl{text-align:center;font-size:11px;font-weight:600;color:var(--muted);padding:4px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.assist-btn{min-height:60px;border-radius:12px;border:1px solid var(--accent);background:var(--key);color:var(--accent);font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:background .1s,color .1s}
+.assist-btn:hover{background:var(--accent);color:var(--accent-ink)}
+.assist-btn:active{background:var(--accent);color:var(--accent-ink)}
+/* Numeric Keypad */
+.numpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.num{min-height:46px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;justify-content:center;transition:background .1s,transform .08s}
+.num:hover{background:var(--key-hover)}
+.num:active{background:var(--key-active);transform:translateY(1px)}
+.num.fn{font-size:12px;font-weight:600;color:var(--muted)}
+.num.fn:hover{color:var(--ink)}
+.foot-note{margin:14px 0 0;text-align:center;font-size:11px;color:var(--muted)}
+/* Workspace Sections (no heavy nested boxes: flat hairline dividers) */
+.section{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chassis);padding:16px;margin-bottom:14px}
+.sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.sec-head h2,.section>h2{margin:0 0 10px;font-size:15px;font-weight:700;color:var(--ink);letter-spacing:-.01em}
+.sec-head h2{margin:0}
+.sec-meta{font-size:12px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.sec-desc{margin:-6px 0 12px;font-size:13px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.grid3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.btn{min-height:44px;padding:8px 12px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:center;transition:background .1s,border-color .1s,color .1s}
+.btn:hover{background:var(--key-hover)}
+.btn:active{background:var(--key-active)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.active-state{border-color:var(--ok);color:var(--ok)}
+.btn.danger{background:var(--danger-bg);border-color:var(--danger);color:var(--danger-ink)}
+.field-group{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.field-group:last-child{margin-bottom:0}
+.field-label{font-size:12px;font-weight:600;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:stretch}
+.row input{min-width:0;flex:1}
+input[type=text],input[type=url],input[type=search],input:not([type]){width:100%;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-ctrl);padding:10px 12px;color:var(--ink);font-size:16px;font-family:inherit}
+input::placeholder{color:var(--muted);opacity:.85}
+/* Progress */
+.prog-wrap{margin-top:10px;display:none}
+.prog-wrap.show{display:block}
+.prog-bar{height:6px;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.prog-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .12s}
+.prog-text{font-size:12px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+/* Lists (flat rows separated by hairlines, zero nested card boxes) */
+.item-list{margin-top:10px;border-top:1px solid var(--line)}
+.item-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item-row:last-child{border-bottom:none}
+.item-info{min-width:0;flex:1}
+.item-info strong{display:block;font-size:13.5px;color:var(--ink);overflow-wrap:anywhere}
+.item-info span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.item-actions{display:flex;gap:6px;flex-shrink:0}
+.item-actions .btn{min-height:44px;padding:0 12px;font-size:12.5px}
+.state-msg{padding:14px 4px;font-size:13px;color:var(--muted);text-align:center}
+.state-msg.err{color:var(--danger-ink)}
+/* App Launcher List */
+.app-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;max-height:320px;overflow-y:auto;padding-right:2px}
+.app-btn{min-height:48px;padding:8px 10px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--bg);color:var(--ink);display:flex;align-items:center;gap:8px;text-align:left;min-width:0;transition:background .1s,border-color .1s}
+.app-btn:hover{background:var(--key);border-color:var(--muted)}
+.app-btn img{width:28px;height:28px;border-radius:6px;object-fit:contain;flex-shrink:0;background:var(--surface)}
+.app-btn span{font-size:13px;font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Touchpad */
+.pad{height:260px;border-radius:14px;background:var(--bg);border:1px solid var(--line);touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin-bottom:12px;text-align:center;padding:16px;transition:border-color .12s}
+.pad:active,.pad.touching{border-color:var(--accent)}
+.pad strong{font-size:14px;color:var(--ink);pointer-events:none}
+.pad span{font-size:12px;color:var(--muted);pointer-events:none}
+.slider-row{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--muted)}
+.slider-row input[type=range]{flex:1;min-height:44px;accent-color:var(--accent)}
+.slider-row output{min-width:38px;text-align:right;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+/* Toast feedback */
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);color:var(--ink);padding:10px 16px;border-radius:var(--r-ctrl);font-size:13px;font-weight:600;max-width:calc(100vw - 28px);text-align:center;display:none;z-index:99}
+.toast.show{display:block}
+.toast.err{border-color:var(--danger);color:var(--danger-ink)}
+/* Toggle list divider */
+.subhead{margin:16px 0 8px;font-size:12px;font-weight:600;color:var(--muted)}
+/* Medium / Tablet Reflow: 3-column tools grid */
+@media (min-width:520px){
+  .grid3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .app-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+/* Desktop / Wide Tablet Reflow: Remote docked beside active workspace */
+@media (min-width:760px){
+  body{padding:24px 24px 48px}
+  .app{max-width:960px}
+  .tabs{max-width:340px;grid-template-columns:repeat(2,1fr)}
+  #t1{display:none}
+  .layout{display:grid;grid-template-columns:360px minmax(0,1fr);gap:24px;align-items:start}
+  #p1{display:block!important;position:sticky;top:24px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <h1>CleanYourTV Remote</h1>
+      <p id="connMeta">Menghubungkan ke TV lokal...</p>
+    </div>
+    <div class="status-chip" id="ramChip" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="ramText">Memuat RAM</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Pilih panel remote">
+    <button type="button" role="tab" class="tab active" id="t1" aria-selected="true" aria-controls="p1" onclick="sw(1)">Remote</button>
+    <button type="button" role="tab" class="tab" id="t3" aria-selected="false" aria-controls="p3" onclick="sw(3)">Touchpad</button>
+    <button type="button" role="tab" class="tab" id="t2" aria-selected="false" aria-controls="p2" onclick="sw(2)">Alat &amp; File</button>
+  </nav>
+
+  <main class="layout">
+    <!-- PANEL 1: PHYSICAL HARDWARE REMOTE -->
+    <section class="pane active" id="p1" role="tabpanel" aria-labelledby="t1">
+      <div class="chassis">
+        <div class="power-bar">
+          <div class="pwr-group">
+            <span class="pwr-label">Layar</span>
+            <button type="button" class="pwr-btn standby" aria-label="Aktifkan screensaver layar TV" onclick="go('_screensaver')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
+              <span>Idle</span>
+            </button>
+          </div>
+          <span class="tx-led" id="led" aria-hidden="true"></span>
+          <div class="pwr-group end">
+            <span class="pwr-label">STB Box</span>
+            <button type="button" class="pwr-btn box" aria-label="Buka menu daya STB" onclick="k('POWER')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
+              <span>Daya</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="quick-apps">
+          <button type="button" class="qbtn" onclick="go('com.google.android.youtube.tv')">YouTube</button>
+          <button type="button" class="qbtn" onclick="go('com.netflix.ninja')">Netflix</button>
+          <button type="button" class="qbtn primary" onclick="go('se.hedekonsult.sparkle')">Sparkle TV</button>
+          <button type="button" class="qbtn" onclick="go('com.vidio.android.tv')">Vidio</button>
+        </div>
+
+        <div class="media-row" role="group" aria-label="Kontrol media">
+          <button type="button" class="mbtn" aria-label="Bisukan suara" onclick="vol('mute')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+          <button type="button" class="mbtn" aria-label="Track sebelumnya" onclick="med('prev')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+          </button>
+          <button type="button" class="mbtn" aria-label="Putar atau jeda" onclick="med('playpause')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 14 12 6 20 6 4"/><line x1="16" y1="5" x2="16" y2="19"/><line x1="20" y1="5" x2="20" y2="19"/></svg>
+          </button>
+          <button type="button" class="mbtn" aria-label="Track berikutnya" onclick="med('next')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+          </button>
+        </div>
+
+        <div class="dpad-area" role="group" aria-label="Navigasi arah TV">
+          <button type="button" class="corner c-tl" aria-label="Setelan TV" onclick="k('SETTINGS')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.2.6.75 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <button type="button" class="corner c-tr" aria-label="Buka Control Center" onclick="k('CC')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          </button>
+          <div class="ring">
+            <button type="button" class="dir d-up" aria-label="Atas" onclick="k('UP')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+            </button>
+            <button type="button" class="dir d-dn" aria-label="Bawah" onclick="k('DOWN')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <button type="button" class="dir d-lt" aria-label="Kiri" onclick="k('LEFT')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button type="button" class="dir d-rt" aria-label="Kanan" onclick="k('RIGHT')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <button type="button" class="ok" aria-label="Pilih OK" onclick="k('OK')">OK</button>
+          </div>
+          <button type="button" class="corner c-bl" aria-label="Kembali" onclick="k('BACK')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <button type="button" class="corner c-br" aria-label="Beranda" onclick="k('HOME')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+          </button>
+        </div>
+
+        <div class="rockers">
+          <div class="rocker" role="group" aria-label="Volume">
+            <button type="button" aria-label="Besarkan volume" onclick="vol('up')">+</button>
+            <div class="r-lbl">VOL</div>
+            <button type="button" aria-label="Kecilkan volume" onclick="vol('down')">-</button>
+          </div>
+          <button type="button" class="assist-btn" aria-label="Buka asisten Gemini di TV" onclick="go('_gemini')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+            <span>Gemini</span>
+          </button>
+          <div class="rocker" role="group" aria-label="Channel">
+            <button type="button" aria-label="Channel berikutnya" onclick="k('CH_UP')">+</button>
+            <div class="r-lbl">CH</div>
+            <button type="button" aria-label="Channel sebelumnya" onclick="k('CH_DOWN')">-</button>
+          </div>
+        </div>
+
+        <div class="numpad" role="group" aria-label="Tombol angka">
+          <button type="button" class="num" onclick="k('1')">1</button>
+          <button type="button" class="num" onclick="k('2')">2</button>
+          <button type="button" class="num" onclick="k('3')">3</button>
+          <button type="button" class="num" onclick="k('4')">4</button>
+          <button type="button" class="num" onclick="k('5')">5</button>
+          <button type="button" class="num" onclick="k('6')">6</button>
+          <button type="button" class="num" onclick="k('7')">7</button>
+          <button type="button" class="num" onclick="k('8')">8</button>
+          <button type="button" class="num" onclick="k('9')">9</button>
+          <button type="button" class="num fn" onclick="go('_reminder')">Jadwal</button>
+          <button type="button" class="num" onclick="k('0')">0</button>
+          <button type="button" class="num fn" aria-label="Hapus karakter" onclick="k('DEL')">Hapus</button>
+        </div>
+        <p class="foot-note">Kontrol lokal via Wi-Fi. Tanpa server cloud.</p>
+      </div>
+    </section>
+
+    <div id="rightCol">
+      <!-- PANEL 3: TOUCHPAD & MOUSE -->
+      <section class="pane" id="p3" role="tabpanel" aria-labelledby="t3">
+        <div class="section">
+          <div class="sec-head">
+            <h2>Touchpad Kursor TV</h2>
+            <span class="sec-meta">Lokal LAN</span>
+          </div>
+          <p class="sec-desc">Geser di area bawah untuk menggerakkan kursor, ketuk sekali untuk klik kiri.</p>
+          <div class="pad" id="mpad" role="application" aria-label="Area touchpad kursor TV">
+            <strong>Area Geser Kursor</strong>
+            <span>Ketuk sekali untuk klik kiri</span>
+          </div>
+          <div class="grid2" style="margin-bottom:8px">
+            <button type="button" class="btn primary" onclick="mClick()">Klik Kiri</button>
+            <button type="button" class="btn" onclick="mLong()">Klik Tahan</button>
+          </div>
+          <div class="grid3">
+            <button type="button" class="btn" onclick="mScr('up')">Scroll Atas</button>
+            <button type="button" class="btn" onclick="mScr('down')">Scroll Bawah</button>
+            <button type="button" class="btn" onclick="mScr('left')">Geser Kiri</button>
+            <button type="button" class="btn" onclick="mScr('right')">Geser Kanan</button>
+            <button type="button" class="btn" id="cursorBtn" aria-pressed="true" onclick="mToggle()">Kursor: Tampil</button>
+            <button type="button" class="btn" onclick="k('BACK')">Kembali</button>
+          </div>
+          <div class="slider-row">
+            <label for="mSpd">Kecepatan</label>
+            <input id="mSpd" type="range" min="1" max="4" step="0.2" value="2.2">
+            <output id="mSpdV" for="mSpd">2.2x</output>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 2: TOOLS, FILES, APPS & INPUTS -->
+      <section class="pane" id="p2" role="tabpanel" aria-labelledby="t2">
+        <div class="section">
+          <div class="sec-head">
+            <h2>Kirim File &amp; Wallpaper</h2>
+            <button type="button" class="btn" style="min-height:44px;padding:0 12px" onclick="loadFiles()">Muat Ulang</button>
+          </div>
+          <input type="file" id="fAny" multiple class="sr-only" onchange="sendFiles(this.files)">
+          <input type="file" id="fWall" accept="image/*" class="sr-only" onchange="sendWall(this.files[0])">
+          <div class="grid2">
+            <button type="button" class="btn primary" onclick="document.getElementById('fAny').click()">Kirim File / APK</button>
+            <button type="button" class="btn" onclick="document.getElementById('fWall').click()">Pasang Wallpaper</button>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="btn" id="wpReset" style="flex:1" onclick="post('/api/wallpaper_clear')">Reset Wallpaper ke Default</button>
+          </div>
+          <div class="prog-wrap" id="fProg" role="status" aria-live="polite">
+            <div class="prog-bar"><i id="fBar"></i></div>
+            <div class="prog-text" id="fStat">Menyiapkan transfer...</div>
+          </div>
+          <div class="item-list" id="fList"><div class="state-msg">Memuat daftar file TV...</div></div>
+        </div>
+
+        <div class="section">
+          <h2>Buka Link di Browser TV</h2>
+          <form onsubmit="event.preventDefault();openWebUrl()">
+            <div class="field-group">
+              <label class="field-label" for="webUrl">Alamat website (tempel untuk langsung membuka di TV)</label>
+              <div class="row">
+                <input id="webUrl" type="url" inputmode="url" placeholder="https://contoh.com" onpaste="setTimeout(openWebUrl,90)">
+                <button type="button" class="btn" onclick="pasteUrl()">Tempel</button>
+                <button type="submit" class="btn primary">Buka</button>
+              </div>
+            </div>
+          </form>
+
+          <form onsubmit="event.preventDefault();sendYt()" style="margin-top:12px">
+            <div class="field-group">
+              <label class="field-label" for="yt">Cari atau putar di YouTube TV</label>
+              <div class="row">
+                <input id="yt" type="text" placeholder="Judul video atau link YouTube">
+                <button type="submit" class="btn primary">Putar</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <div class="section">
+          <h2>Pintasan &amp; Pengaturan TV</h2>
+          <div class="grid3">
+            <button type="button" class="btn" onclick="go('_sports')">Klasemen Bola</button>
+            <button type="button" class="btn" onclick="go('_movies')">Katalog Film</button>
+            <button type="button" class="btn" onclick="go('_tvguide')">Jadwal TV</button>
+            <button type="button" class="btn" onclick="go('_weather')">Cuaca 5 Hari</button>
+            <button type="button" class="btn" onclick="go('_prayer')">Jadwal Sholat</button>
+            <button type="button" class="btn" onclick="go('_lyrics')">Lirik TV</button>
+            <button type="button" class="btn" onclick="go('_monitor')">Monitor TV</button>
+            <button type="button" class="btn" onclick="go('_reminder')">Pengingat TV</button>
+            <button type="button" class="btn" onclick="go('_gemini')">Gemini AI</button>
+            <button type="button" class="btn" onclick="post('/api/boost')">Boost RAM</button>
+            <button type="button" class="btn" onclick="k('SPEED_TEST')">Speed Test</button>
+            <button type="button" class="btn" onclick="post('/api/bmkg_latest')">Info BMKG</button>
+          </div>
+          <p class="subhead">Sakelar Otomatis</p>
+          <div class="grid2">
+            <button type="button" class="btn" id="lsBtn" aria-pressed="false" onclick="post('/api/livescore_toggle')">Live Score: Memuat</button>
+            <button type="button" class="btn" id="bmkgBtn" aria-pressed="false" onclick="post('/api/bmkg_toggle')">BMKG: Memuat</button>
+            <button type="button" class="btn" id="ambBtn" aria-pressed="false" onclick="post('/api/ambient_toggle')">Ambient: Memuat</button>
+            <button type="button" class="btn" id="acBtn" aria-pressed="false" onclick="post('/api/autoclean_toggle')">AutoClean: Memuat</button>
+          </div>
+          <p class="subhead">Sistem &amp; Tampilan</p>
+          <div class="grid3">
+            <button type="button" class="btn" onclick="post('/api/livescore_test')">Tes Skor</button>
+            <button type="button" class="btn" onclick="k('QR_DIALOG')">QR TV</button>
+            <button type="button" class="btn" onclick="k('LAUNCHER_MENU')">Menu Home</button>
+            <button type="button" class="btn" onclick="k('APP_LIBRARY')">Pustaka App</button>
+            <button type="button" class="btn" onclick="go('_wifi')">Wi-Fi</button>
+            <button type="button" class="btn" onclick="go('_bluetooth')">Bluetooth</button>
+            <button type="button" class="btn" onclick="go('_storage')">Penyimpanan</button>
+            <button type="button" class="btn" onclick="go('_settings')">Setelan TV</button>
+            <button type="button" class="btn" onclick="go('_launcher_settings')">Setelan UI</button>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="sec-head">
+            <h2>Lokasi TV</h2>
+            <span class="sec-meta" id="locBadge">Memuat</span>
+          </div>
+          <p class="sec-desc" id="locInfo">Memuat lokasi saat ini untuk cuaca, sholat, dan BMKG...</p>
+          <button type="button" class="btn" id="locAutoBtn" aria-pressed="false" style="width:100%;margin-bottom:10px" onclick="post('/api/location_auto')">Gunakan Lokasi Otomatis (GPS / STB)</button>
+          <form onsubmit="event.preventDefault();setLocManual()">
+            <div class="field-group">
+              <label class="field-label" for="locQ">Setel kota manual</label>
+              <div class="row">
+                <input id="locQ" type="text" placeholder="Contoh: Medan, Bandung">
+                <button type="submit" class="btn primary">Simpan</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <div class="section">
+          <h2>Pengingat Tayangan &amp; Pesan Layar</h2>
+          <form onsubmit="event.preventDefault();addRem()">
+            <div class="field-group">
+              <label class="field-label" for="rm">Tambah pengingat (jam, judul, dan channel)</label>
+              <div class="row">
+                <input id="rm" type="text" placeholder="19:30 Berita Malam di TVRI">
+                <button type="submit" class="btn primary">Setel</button>
+              </div>
+            </div>
+          </form>
+          <div class="item-list" id="rems"><div class="state-msg">Memuat pengingat...</div></div>
+
+          <form onsubmit="event.preventDefault();sendMsg()" style="margin-top:14px">
+            <div class="field-group">
+              <label class="field-label" for="nt">Kirim pesan banner ke layar TV</label>
+              <div class="row">
+                <input id="nt" type="text" placeholder="Contoh: Makan malam siap">
+                <button type="submit" class="btn primary">Kirim</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <div class="section">
+          <div class="sec-head">
+            <h2>Aplikasi Terpasang di STB</h2>
+            <span class="sec-meta" id="appCnt">Memuat</span>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="appQ">Cari aplikasi</label>
+            <input id="appQ" type="search" placeholder="Nama atau paket aplikasi" oninput="renderApps()">
+          </div>
+          <div class="app-grid" id="apps"><div class="state-msg" style="grid-column:1/-1">Memuat daftar aplikasi STB...</div></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+var _apps=[],_appsLoaded=false,_appsErr=false,_mVis=true,_mDx=0,_mDy=0,_mTimer=null,_mLast=null,_mStart=null,_mMoved=0;
+function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function isWide(){return window.matchMedia&&window.matchMedia('(min-width:760px)').matches;}
+function sw(n){
+  if(isWide()&&n===1)n=3;
+  [1,2,3].forEach(function(i){
+    var p=document.getElementById('p'+i),t=document.getElementById('t'+i);
+    if(p)p.classList.toggle('active',i===n);
+    if(t){t.classList.toggle('active',i===n);t.setAttribute('aria-selected',i===n?'true':'false');}
+  });
+  if(n===2){if(!_appsLoaded)loadApps();loadFiles();}
+  if(n===3){post('/api/mouse/toggle','show=1',true);}
+}
+window.addEventListener('resize',function(){
+  if(isWide()&&document.getElementById('t1').classList.contains('active'))sw(3);
+});
+document.querySelector('.tabs').addEventListener('keydown',function(e){
+  if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+  var vis=[1,3,2].filter(function(i){var el=document.getElementById('t'+i);return el&&el.offsetParent!==null;});
+  var idx=vis.indexOf(vis.find(function(i){return document.getElementById('t'+i)===document.activeElement;}));
+  if(idx<0)return;
+  e.preventDefault();
+  var next=vis[(idx+(e.key==='ArrowRight'?1:vis.length-1))%vis.length];
+  sw(next);
+  document.getElementById('t'+next).focus();
+});
+function mFlush(){_mTimer=null;if(!_mDx&&!_mDy)return;var dx=Math.round(_mDx),dy=Math.round(_mDy);_mDx=0;_mDy=0;fetch('/api/mouse/move',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'dx='+dx+'&dy='+dy}).catch(function(){});}
+function mClick(){post('/api/mouse/click','',true);}
+function mLong(){post('/api/mouse/longclick','');}
+function mScr(d){post('/api/mouse/scroll','dir='+d,true);}
+function mToggle(){_mVis=!_mVis;var b=document.getElementById('cursorBtn');if(b){b.textContent=_mVis?'Kursor: Tampil':'Kursor: Sembunyi';b.setAttribute('aria-pressed',_mVis?'true':'false');}post('/api/mouse/toggle','show='+(_mVis?'1':'0'));}
+(function(){
+  var p=document.getElementById('mpad'),sp=document.getElementById('mSpd'),sv=document.getElementById('mSpdV');
+  if(!p)return;
+  if(sp&&sv)sp.oninput=function(){sv.textContent=parseFloat(sp.value).toFixed(1)+'x';};
+  function gain(){return sp?parseFloat(sp.value):2.2;}
+  p.addEventListener('touchstart',function(e){if(!e.touches.length)return;p.classList.add('touching');var t=e.touches[0];_mLast={x:t.clientX,y:t.clientY};_mStart={ts:Date.now()};_mMoved=0;},{passive:false});
+  p.addEventListener('touchmove',function(e){e.preventDefault();if(!e.touches.length||!_mLast)return;var t=e.touches[0],g=gain(),dx=(t.clientX-_mLast.x)*g,dy=(t.clientY-_mLast.y)*g;_mLast={x:t.clientX,y:t.clientY};_mMoved+=Math.abs(dx)+Math.abs(dy);_mDx+=dx;_mDy+=dy;if(!_mTimer)_mTimer=setTimeout(mFlush,32);},{passive:false});
+  p.addEventListener('touchend',function(){p.classList.remove('touching');if(_mStart&&_mMoved<12&&(Date.now()-_mStart.ts)<260)mClick();_mLast=null;_mStart=null;});
+  var md=false;
+  p.addEventListener('mousedown',function(e){md=true;p.classList.add('touching');_mLast={x:e.clientX,y:e.clientY};_mStart={ts:Date.now()};_mMoved=0;});
+  window.addEventListener('mousemove',function(e){if(!md||!_mLast)return;var g=gain(),dx=(e.clientX-_mLast.x)*g,dy=(e.clientY-_mLast.y)*g;_mLast={x:e.clientX,y:e.clientY};_mMoved+=Math.abs(dx)+Math.abs(dy);_mDx+=dx;_mDy+=dy;if(!_mTimer)_mTimer=setTimeout(mFlush,32);});
+  window.addEventListener('mouseup',function(){if(md){p.classList.remove('touching');if(_mStart&&_mMoved<8&&(Date.now()-_mStart.ts)<260)mClick();}md=false;_mLast=null;});
+})();
+function pulse(){if(navigator.vibrate)navigator.vibrate(12);var l=document.getElementById('led');if(l){l.classList.add('lit');setTimeout(function(){l.classList.remove('lit');},160);}}
+function tip(m,isErr){if(!m||m==='OK')return;var t=document.getElementById('toast');t.textContent=m;t.classList.toggle('err',!!isErr);t.classList.add('show');clearTimeout(window._tt);window._tt=setTimeout(function(){t.classList.remove('show');},2800);}
+async function post(u,b,quiet){
+  pulse();
+  try{
+    var r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b||''});
+    var j=await r.json();
+    if(!quiet)tip(j.msg,j.ok===false);
+    if(u!=='/api/key')load();
+  }catch(e){tip('Tidak dapat terhubung ke TV. Periksa koneksi Wi-Fi.',true);}
+}
+function k(c){post('/api/key','code='+encodeURIComponent(c),c==='UP'||c==='DOWN'||c==='LEFT'||c==='RIGHT'||c==='OK');}
+function go(p){post('/api/launch','pkg='+encodeURIComponent(p));}
+function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
+function med(c){post('/api/media','cmd='+encodeURIComponent(c),true);}
+function sendYt(){var el=document.getElementById('yt'),v=el.value.trim();if(!v){tip('Masukkan judul atau link YouTube dulu.',true);return;}post('/api/youtube','q='+encodeURIComponent(v));el.value='';}
+function openWebUrl(){var el=document.getElementById('webUrl');if(!el)return;var v=el.value.trim();if(!v){tip('Masukkan link website dulu.',true);return;}post('/api/open_url','url='+encodeURIComponent(v));el.value='';}
+async function pasteUrl(){try{if(navigator.clipboard&&navigator.clipboard.readText){var t=(await navigator.clipboard.readText()||'').trim();if(t){document.getElementById('webUrl').value=t;openWebUrl();return;}}}catch(e){}var el=document.getElementById('webUrl');if(el){el.focus();tip('Tahan kolom input lalu pilih Tempel.');}}
+function addRem(){var el=document.getElementById('rm'),v=el.value.trim();if(!v){tip('Masukkan jam dan nama tayangan.',true);return;}post('/api/reminder','text='+encodeURIComponent(v));el.value='';}
+function delRem(id){post('/api/reminder_del','id='+id);}
+function sendMsg(){var el=document.getElementById('nt'),v=el.value.trim();if(!v){tip('Masukkan isi pesan terlebih dahulu.',true);return;}post('/api/notify','msg='+encodeURIComponent(v));el.value='';}
+function setLocManual(){var el=document.getElementById('locQ'),v=el.value.trim();if(!v){tip('Masukkan nama kota terlebih dahulu.',true);return;}post('/api/location_manual','city='+encodeURIComponent(v));el.value='';}
+function xhrUpload(url,blob,label){
+  return new Promise(function(res,rej){
+    var p=document.getElementById('fProg'),b=document.getElementById('fBar'),st=document.getElementById('fStat');
+    p.classList.add('show');b.style.width='2%';st.textContent='Mengirim '+label+'...';
+    var x=new XMLHttpRequest();x.open('POST',url,true);
+    x.upload.onprogress=function(e){if(e.lengthComputable){var pct=Math.round(e.loaded*100/e.total);b.style.width=pct+'%';st.textContent='Mengirim '+label+' ('+pct+'%)';}};
+    x.onload=function(){try{res(JSON.parse(x.responseText));}catch(err){rej(err);}};
+    x.onerror=rej;x.send(blob);
+  });
+}
+async function sendFiles(list){
+  if(!list||!list.length)return;
+  for(var i=0;i<list.length;i++){var f=list[i];try{var j=await xhrUpload('/api/upload?name='+encodeURIComponent(f.name),f,f.name);tip(j.msg||'File terkirim ke TV.',j.ok===false);}catch(e){tip('Gagal mengirim '+f.name+'. Periksa Wi-Fi TV.',true);}}
+  document.getElementById('fAny').value='';
+  setTimeout(function(){document.getElementById('fProg').classList.remove('show');},1400);
+  loadFiles();
+}
+function sendWall(f){
+  if(!f)return;
+  var rd=new FileReader();
+  rd.onload=function(e){
+    var im=new Image();
+    im.onload=function(){
+      var sc=Math.min(1,1920/im.width,1080/im.height);
+      var cv=document.createElement('canvas');cv.width=Math.round(im.width*sc);cv.height=Math.round(im.height*sc);
+      cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+      cv.toBlob(async function(bl){
+        try{var j=await xhrUpload('/api/wallpaper',bl,'Wallpaper TV');tip(j.msg,j.ok===false);load();}
+        catch(err){tip('Gagal memasang wallpaper.',true);}
+        document.getElementById('fWall').value='';
+        setTimeout(function(){document.getElementById('fProg').classList.remove('show');},1200);
+      },'image/jpeg',0.86);
+    };
+    im.src=e.target.result;
+  };
+  rd.readAsDataURL(f);
+}
+async function loadFiles(){
+  var box=document.getElementById('fList');
+  try{
+    var r=await fetch('/api/files');var j=await r.json();var arr=j.files||[];
+    if(!arr.length){box.innerHTML='<div class="state-msg">Belum ada file tersimpan. Pilih "Kirim File / APK" di atas.</div>';return;}
+    var h='';
+    arr.slice(0,12).forEach(function(x){
+      var nm=esc(x.name);
+      h+='<div class="item-row"><div class="item-info"><strong>'+nm+'</strong><span>'+esc(x.size)+'</span></div><div class="item-actions"><button type="button" class="btn" data-name="'+nm+'" onclick="openF(this.dataset.name)">Buka</button><button type="button" class="btn danger" data-name="'+nm+'" aria-label="Hapus '+nm+'" onclick="delF(this.dataset.name)">Hapus</button></div></div>';
+    });
+    box.innerHTML=h;
+  }catch(e){box.innerHTML='<div class="state-msg err">Gagal membaca daftar file TV. Tekan Muat Ulang.</div>';}
+}
+function openF(n){post('/api/file_open','name='+encodeURIComponent(n));}
+async function delF(n){await post('/api/file_del','name='+encodeURIComponent(n));loadFiles();}
+function renderApps(){
+  var box=document.getElementById('apps'),cnt=document.getElementById('appCnt');
+  if(_appsErr){cnt.textContent='Gagal';box.innerHTML='<div class="state-msg err" style="grid-column:1/-1">Gagal memuat aplikasi STB. Muat ulang halaman untuk mencoba lagi.</div>';return;}
+  if(!_appsLoaded){cnt.textContent='Memuat';return;}
+  var q=(document.getElementById('appQ').value||'').trim().toLowerCase();
+  var list=_apps.filter(function(a){return !q||a.name.toLowerCase().includes(q)||a.pkg.toLowerCase().includes(q);});
+  cnt.textContent=list.length+' app';
+  if(!list.length){box.innerHTML='<div class="state-msg" style="grid-column:1/-1">'+(q?'Tidak ada aplikasi yang cocok dengan pencarian.':'Belum ada aplikasi yang terdeteksi di STB.')+'</div>';return;}
+  var h='';
+  list.forEach(function(a){
+    h+='<button type="button" class="app-btn" data-pkg="'+esc(a.pkg)+'" onclick="go(this.dataset.pkg)"><img width="28" height="28" loading="lazy" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt=""><span>'+esc(a.name)+'</span></button>';
+  });
+  box.innerHTML=h;
+}
+async function loadApps(){
+  try{var r=await fetch('/api/apps');var j=await r.json();_apps=j.apps||[];_appsLoaded=true;_appsErr=false;renderApps();}
+  catch(e){_appsErr=true;renderApps();}
+}
+function setToggle(id,label,on){
+  var b=document.getElementById(id);if(!b)return;
+  b.textContent=label+': '+(on?'Aktif':'Mati');
+  b.classList.toggle('active-state',!!on);
+  b.setAttribute('aria-pressed',on?'true':'false');
+}
+async function load(){
+  var chip=document.getElementById('ramChip'),rt=document.getElementById('ramText'),meta=document.getElementById('connMeta'),rems=document.getElementById('rems');
+  try{
+    var r=await fetch('/api/status');var j=await r.json();
+    chip.classList.add('live');chip.classList.remove('err');
+    rt.textContent='RAM '+j.availRamMb+' MB';
+    meta.textContent='Terhubung ke '+(j.url||'TV lokal');
+    setToggle('lsBtn','Live Score',!!j.liveScore);
+    setToggle('bmkgBtn','BMKG',!!j.bmkg);
+    setToggle('ambBtn','Ambient',!!j.ambientMusic);
+    setToggle('acBtn','AutoClean',!!j.weeklyClean);
+    var wr=document.getElementById('wpReset');if(wr){wr.disabled=!j.hasWallpaper;wr.textContent=j.hasWallpaper?'Reset Wallpaper ke Default':'Wallpaper Default Aktif';}
+    var lb=document.getElementById('locBadge'),li=document.getElementById('locInfo'),la=document.getElementById('locAutoBtn');
+    if(lb&&j.locMode)lb.textContent=j.locAuto?'Otomatis':'Manual';
+    if(li&&j.locCity)li.textContent=j.locCity+' ('+j.locMode+')';
+    if(la){la.classList.toggle('active-state',!!j.locAuto);la.setAttribute('aria-pressed',j.locAuto?'true':'false');}
+    var arr=j.reminders||[];
+    if(!arr.length){rems.innerHTML='<div class="state-msg">Belum ada pengingat tayangan. Tambahkan lewat kolom di atas.</div>';}
+    else{
+      var h='';
+      arr.forEach(function(x){
+        h+='<div class="item-row"><div class="item-info"><strong>'+esc(x.time)+' · '+esc(x.title)+'</strong><span>'+esc(x.day)+(x.channel?' · '+esc(x.channel):'')+'</span></div><div class="item-actions"><button type="button" class="btn danger" onclick="delRem('+x.id+')">Hapus</button></div></div>';
+      });
+      rems.innerHTML=h;
+    }
+  }catch(e){
+    chip.classList.remove('live');chip.classList.add('err');
+    rt.textContent='Terputus';
+    meta.textContent='TV belum terjangkau di jaringan lokal.';
+    if(rems)rems.innerHTML='<div class="state-msg err">Gagal memuat pengingat. Pastikan TV dan HP di Wi-Fi yang sama.</div>';
+  }
+}
+if(isWide())sw(3);
+load();loadApps();setInterval(load,15000);
+</script>
+</body>
+</html>
+""";
 }
