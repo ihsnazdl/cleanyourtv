@@ -1,6 +1,8 @@
 package com.gathin.tvhome;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
+import android.view.animation.DecelerateInterpolator;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -204,8 +206,14 @@ public class ShowReminderActivity extends Activity {
                 if (origFocus != null) origFocus.onFocusChange(v, f);
                 if (f) {
                     chipsScroll.post(() -> {
-                        int tx = v.getLeft() - (chipsScroll.getWidth() - v.getWidth()) / 2;
-                        chipsScroll.smoothScrollTo(Math.max(0, tx), 0);
+                        int tx = Math.max(0, v.getLeft() - (chipsScroll.getWidth() - v.getWidth()) / 2);
+                        Object prevAnim = chipsScroll.getTag();
+                        if (prevAnim instanceof ObjectAnimator) ((ObjectAnimator) prevAnim).cancel();
+                        ObjectAnimator oa = ObjectAnimator.ofInt(chipsScroll, "scrollX", chipsScroll.getScrollX(), tx);
+                        oa.setDuration(150L);
+                        oa.setInterpolator(new DecelerateInterpolator(1.6f));
+                        chipsScroll.setTag(oa);
+                        oa.start();
                     });
                 }
             });

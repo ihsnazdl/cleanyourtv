@@ -1,6 +1,8 @@
 package com.gathin.tvhome;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
+import android.view.animation.DecelerateInterpolator;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -175,8 +177,14 @@ public class SportsHubActivity extends Activity {
                 if (f) {
                     if (activeLeague != idx) selectLeague(idx, false);
                     tabScroll.post(() -> {
-                        int targetX = v.getLeft() - (tabScroll.getWidth() - v.getWidth()) / 2;
-                        tabScroll.smoothScrollTo(Math.max(0, targetX), 0);
+                        int targetX = Math.max(0, v.getLeft() - (tabScroll.getWidth() - v.getWidth()) / 2);
+                        Object prevAnim = tabScroll.getTag();
+                        if (prevAnim instanceof ObjectAnimator) ((ObjectAnimator) prevAnim).cancel();
+                        ObjectAnimator oa = ObjectAnimator.ofInt(tabScroll, "scrollX", tabScroll.getScrollX(), targetX);
+                        oa.setDuration(155L);
+                        oa.setInterpolator(new DecelerateInterpolator(1.6f));
+                        tabScroll.setTag(oa);
+                        oa.start();
                     });
                 }
                 updateTabs();

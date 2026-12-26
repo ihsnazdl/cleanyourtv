@@ -1,6 +1,8 @@
 package com.gathin.tvhome;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
+import android.view.animation.DecelerateInterpolator;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -594,12 +596,20 @@ public final class WeatherForecastActivity extends Activity {
             card.setClickable(true);
             card.setOnFocusChangeListener((v, f) -> {
                 v.invalidate();
+                v.setTranslationZ(f ? dp(6) : 0f);
+                v.animate().cancel();
                 float s = f ? 1.04f : 1f;
-                v.animate().scaleX(s).scaleY(s).setDuration(120).start();
+                v.animate().scaleX(s).scaleY(s).setDuration(125L).setInterpolator(new DecelerateInterpolator(1.6f)).start();
                 if (f && hourlyScroll != null) {
                     hourlyScroll.post(() -> {
-                        int tx = v.getLeft() - (hourlyScroll.getWidth() - v.getWidth()) / 2;
-                        hourlyScroll.smoothScrollTo(Math.max(0, tx), 0);
+                        int tx = Math.max(0, v.getLeft() - (hourlyScroll.getWidth() - v.getWidth()) / 2);
+                        Object prevAnim = hourlyScroll.getTag();
+                        if (prevAnim instanceof ObjectAnimator) ((ObjectAnimator) prevAnim).cancel();
+                        ObjectAnimator oa = ObjectAnimator.ofInt(hourlyScroll, "scrollX", hourlyScroll.getScrollX(), tx);
+                        oa.setDuration(150L);
+                        oa.setInterpolator(new DecelerateInterpolator(1.6f));
+                        hourlyScroll.setTag(oa);
+                        oa.start();
                     });
                 }
             });

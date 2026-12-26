@@ -1,6 +1,8 @@
 package com.gathin.tvhome;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
+import android.view.animation.DecelerateInterpolator;
 import android.app.ActivityManager;
 import android.app.Dialog;
 import android.app.usage.UsageStats;
@@ -410,15 +412,23 @@ public class RecentAppsActivity extends Activity {
         closeBtn.setLayoutParams(xlp);
 
         wrap.setOnFocusChangeListener((v, f) -> {
+            v.animate().cancel();
             float s = f ? 1.07f : 1f;
-            v.animate().scaleX(s).scaleY(s).setDuration(140).start();
-            ring.animate().alpha(f ? 1f : 0f).setDuration(120).start();
+            v.animate().scaleX(s).scaleY(s).setDuration(135L).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            ring.animate().cancel();
+            ring.animate().alpha(f ? 1f : 0f).setDuration(120L).start();
             name.setTextColor(f ? Color.WHITE : 0xCCFFFFFF);
             v.setTranslationZ(f ? dp(10) : 0f);
             if (f && deckScroll != null) {
                 deckScroll.post(() -> {
-                    int tx = col.getLeft() - (deckScroll.getWidth() - col.getWidth()) / 2;
-                    deckScroll.smoothScrollTo(Math.max(0, tx), 0);
+                    int tx = Math.max(0, col.getLeft() - (deckScroll.getWidth() - col.getWidth()) / 2);
+                    Object prevAnim = deckScroll.getTag();
+                    if (prevAnim instanceof ObjectAnimator) ((ObjectAnimator) prevAnim).cancel();
+                    ObjectAnimator oa = ObjectAnimator.ofInt(deckScroll, "scrollX", deckScroll.getScrollX(), tx);
+                    oa.setDuration(165L);
+                    oa.setInterpolator(new DecelerateInterpolator(1.6f));
+                    deckScroll.setTag(oa);
+                    oa.start();
                 });
             }
         });
@@ -439,12 +449,19 @@ public class RecentAppsActivity extends Activity {
         closeBtn.setOnFocusChangeListener((v, f) -> {
             closeBtn.setBackground(f ? xFocus : xIdle);
             closeBtn.setTextColor(f ? Color.WHITE : 0xE6FFFFFF);
-            v.animate().scaleX(f ? 1.14f : 1f).scaleY(f ? 1.14f : 1f).setDuration(120).start();
+            v.animate().cancel();
+            v.animate().scaleX(f ? 1.14f : 1f).scaleY(f ? 1.14f : 1f).setDuration(120L).setInterpolator(new DecelerateInterpolator(1.6f)).start();
             name.setTextColor(f ? 0xFFFCA5A5 : (wrap.isFocused() ? Color.WHITE : 0xCCFFFFFF));
             if (f && deckScroll != null) {
                 deckScroll.post(() -> {
-                    int tx = col.getLeft() - (deckScroll.getWidth() - col.getWidth()) / 2;
-                    deckScroll.smoothScrollTo(Math.max(0, tx), 0);
+                    int tx = Math.max(0, col.getLeft() - (deckScroll.getWidth() - col.getWidth()) / 2);
+                    Object prevAnim = deckScroll.getTag();
+                    if (prevAnim instanceof ObjectAnimator) ((ObjectAnimator) prevAnim).cancel();
+                    ObjectAnimator oa = ObjectAnimator.ofInt(deckScroll, "scrollX", deckScroll.getScrollX(), tx);
+                    oa.setDuration(165L);
+                    oa.setInterpolator(new DecelerateInterpolator(1.6f));
+                    deckScroll.setTag(oa);
+                    oa.start();
                 });
             }
         });

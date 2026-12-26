@@ -1,5 +1,6 @@
 package com.gathin.tvhome;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -18,6 +19,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -85,6 +87,8 @@ public class MovieHubActivity extends Activity {
     private FrameLayout root;
     private LinearLayout outer;
     private HorizontalScrollView tabScroll;
+    private ObjectAnimator tabScrollAnim;
+    private final DecelerateInterpolator easeOut = new DecelerateInterpolator(1.6f);
     private final List<TextView> tabViews = new ArrayList<>();
     private TextView statusText;
     private RecyclerView grid;
@@ -249,10 +253,7 @@ public class MovieHubActivity extends Activity {
             tv.setOnFocusChangeListener((v, hasFocus) -> {
                 styleTab(tv, idx == activeTab, hasFocus);
                 if (hasFocus) {
-                    tabScroll.post(() -> {
-                        int targetX = tv.getLeft() - (tabScroll.getWidth() - tv.getWidth()) / 2;
-                        tabScroll.smoothScrollTo(Math.max(0, targetX), 0);
-                    });
+                    smoothScrollH(tabScroll, tv);
                     if (idx != activeTab) selectTab(idx, false);
                 }
             });
@@ -275,8 +276,9 @@ public class MovieHubActivity extends Activity {
         grid = new RecyclerView(this);
         grid.setId(View.generateViewId());
         grid.setLayoutManager(new GridLayoutManager(this, 5));
+        grid.setHasFixedSize(true);
         grid.setItemAnimator(null);
-        grid.setItemViewCacheSize(15);
+        grid.setItemViewCacheSize(24);
         grid.setOverScrollMode(View.OVER_SCROLL_NEVER);
         grid.setClipChildren(true);
         grid.setClipToPadding(false);
@@ -285,6 +287,19 @@ public class MovieHubActivity extends Activity {
         grid.setPadding(dp(12), dp(12), dp(12), dp(20));
         adapter = new PosterAdapter();
         grid.setAdapter(adapter);
+        grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(RecyclerView rv, int dx, int dy) {
+                if (dy <= 0) return;
+                RecyclerView.LayoutManager lm = rv.getLayoutManager();
+                if (lm instanceof GridLayoutManager) {
+                    int last = ((GridLayoutManager) lm).findLastVisibleItemPosition();
+                    if (last >= adapter.getItemCount() - 10) {
+                        loadMoreIfNeeded();
+                    }
+                }
+            }
+        });
         grid.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         for (TextView tv : tabViews) {
@@ -365,7 +380,19 @@ public class MovieHubActivity extends Activity {
                 });
             }
         });
-        main.postDelayed(pendingTabLoad, immediate ? 0L : 220L);
+        main.postDelayed(pendingTabLoad, immediate ? 0L : 290L);
+    }
+
+    private void smoothScrollH(HorizontalScrollView hsv, View target) {
+        if (hsv == null || target == null) return;
+        hsv.post(() -> {
+            int tx = Math.max(0, target.getLeft() - (hsv.getWidth() - target.getWidth()) / 2);
+            if (tabScrollAnim != null) tabScrollAnim.cancel();
+            tabScrollAnim = ObjectAnimator.ofInt(hsv, "scrollX", hsv.getScrollX(), tx);
+            tabScrollAnim.setDuration(155L);
+            tabScrollAnim.setInterpolator(easeOut);
+            tabScrollAnim.start();
+        });
     }
 
     private void applyToGrid(Runnable action) {
@@ -557,7 +584,10 @@ public class MovieHubActivity extends Activity {
             outer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         }
         detailOverlay.removeAllViews();
+        detailOverlay.animate().cancel();
+        detailOverlay.setAlpha(0f);
         detailOverlay.setVisibility(View.VISIBLE);
+        detailOverlay.animate().alpha(1f).setDuration(150L).setInterpolator(easeOut).start();
 
         // Backdrop image + dark translucent scrim
         ImageView bg = new ImageView(this);
@@ -990,27 +1020,28 @@ public class MovieHubActivity extends Activity {
             sub.setSingleLine(true);
             card.addView(sub);
 
-            styleCard(card, false);
+            final GradientDrawable idleBg = makeCardBg(false);
+            final GradientDrawable focusBg = makeCardBg(true);
+            card.setBackground(idleBg);
             card.setOnFocusChangeListener((v, hasFocus) -> {
-                styleCard(card, hasFocus);
+                v.setBackground(hasFocus ? focusBg : idleBg);
+                v.setTranslationZ(hasFocus ? dp(8) : 0f);
+                v.animate().cancel();
                 float sc = hasFocus ? 1.04f : 1.0f;
-                v.animate().scaleX(sc).scaleY(sc).setDuration(110).start();
-                if (hasFocus) v.bringToFront();
+                v.animate().scaleX(sc).scaleY(sc).setDuration(125L).setInterpolator(easeOut).start();
             });
-            return new VH(card, poster, badge, title, sub);
+            return new VH(card, poster, badge, title, sub, idleBg, focusBg);
         }
 
         @Override
         public void onBindViewHolder(VH h, int pos) {
-            if (pos >= items.size() - 10) {
-                grid.post(MovieHubActivity.this::loadMoreIfNeeded);
-            }
             TmdbCatalog.Item it = items.get(pos);
             h.itemView.animate().cancel();
             boolean focused = h.itemView.hasFocus();
             h.itemView.setScaleX(focused ? 1.04f : 1.0f);
             h.itemView.setScaleY(focused ? 1.04f : 1.0f);
-            styleCard(h.itemView, focused);
+            h.itemView.setTranslationZ(focused ? dp(8) : 0f);
+            h.itemView.setBackground(focused ? h.focusBg : h.idleBg);
             h.title.setText(it.title);
             if (hasNonLatin(it.title)) {
                 h.title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1050,22 +1081,26 @@ public class MovieHubActivity extends Activity {
         final class VH extends RecyclerView.ViewHolder {
             final ImageView poster;
             final TextView badge, title, sub;
-            VH(View v, ImageView poster, TextView badge, TextView title, TextView sub) {
+            final GradientDrawable idleBg, focusBg;
+            VH(View v, ImageView poster, TextView badge, TextView title, TextView sub,
+               GradientDrawable idleBg, GradientDrawable focusBg) {
                 super(v);
                 this.poster = poster;
                 this.badge = badge;
                 this.title = title;
                 this.sub = sub;
+                this.idleBg = idleBg;
+                this.focusBg = focusBg;
             }
         }
     }
 
-    private void styleCard(View card, boolean focused) {
+    private GradientDrawable makeCardBg(boolean focused) {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
         bg.setColor(focused ? 0x33FFFFFF : 0x12FFFFFF);
         bg.setStroke(dp(focused ? 2 : 1), focused ? Color.WHITE : 0x20FFFFFF);
-        card.setBackground(bg);
+        return bg;
     }
 
     private void styleTab(TextView tv, boolean active, boolean focused) {
