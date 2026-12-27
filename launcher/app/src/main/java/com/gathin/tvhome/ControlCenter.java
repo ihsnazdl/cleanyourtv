@@ -575,7 +575,7 @@ final class ControlCenter {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
         content.setClipToPadding(false);
-        content.setPadding(dp(15), dp(6), dp(15), dp(5));
+        content.setPadding(dp(18), dp(6), dp(18), dp(5));
 
         // 1. Header
         LinearLayout headerTop = new LinearLayout(ctx);

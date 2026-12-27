@@ -192,13 +192,17 @@ public class LyricsActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(dp(44), dp(30), dp(44), dp(30));
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
 
         // LEFT COLUMN: Album art + track info + focusable seek bar + 6 transport buttons
         LiquidGlassWidgetLayout leftCard = new LiquidGlassWidgetLayout(this);
         leftCard.setLiquidAccent(0x2238BDF8, 0x0C818CF8, 0.25f);
         leftCard.setOrientation(LinearLayout.VERTICAL);
         leftCard.setGravity(Gravity.CENTER_HORIZONTAL);
-        leftCard.setPadding(dp(20), dp(20), dp(20), dp(18));
+        leftCard.setClipChildren(false);
+        leftCard.setClipToPadding(false);
+        leftCard.setPadding(dp(18), dp(20), dp(18), dp(18));
 
         artView = new ImageView(this);
         artView.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -310,6 +314,9 @@ public class LyricsActivity extends Activity {
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
+        controls.setClipChildren(false);
+        controls.setClipToPadding(false);
+        controls.setPadding(dp(6), dp(5), dp(6), dp(5));
         btnPrev = makeCtrlBtn(R.drawable.ic_np_prev, () -> sendTransport("prev"));
         btnRew = makeCtrlBtn(R.drawable.ic_np_rew, () -> seekBy(-10_000L));
         btnPlayPause = makeCtrlBtn(R.drawable.ic_np_pause, () -> sendTransport("playpause"));
@@ -346,6 +353,8 @@ public class LyricsActivity extends Activity {
         // RIGHT COLUMN: Apple Music / Metrolist floating word-sweep lyrics stage (edge-faded, no harsh box!)
         LinearLayout rightStage = new LinearLayout(this);
         rightStage.setOrientation(LinearLayout.VERTICAL);
+        rightStage.setClipChildren(false);
+        rightStage.setClipToPadding(false);
         rightStage.setPadding(dp(12), dp(8), dp(12), dp(8));
 
         LinearLayout statusRow = new LinearLayout(this);
@@ -450,7 +459,7 @@ public class LyricsActivity extends Activity {
         styleCtrlBtn(iv, false);
         iv.setOnFocusChangeListener((v, f) -> {
             styleCtrlBtn(iv, f);
-            float sc = f ? 1.08f : 1f;
+            float sc = f ? 1.06f : 1f;
             v.animate().scaleX(sc).scaleY(sc).setDuration(120).start();
         });
         iv.setOnClickListener(v -> onClick.run());
@@ -550,6 +559,7 @@ public class LyricsActivity extends Activity {
 
         String title = getMeta(md, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_TITLE);
         String artist = getMeta(md, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
+        String album = getMeta(md, MediaMetadata.METADATA_KEY_ALBUM, MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
         long dur = md.getLong(MediaMetadata.METADATA_KEY_DURATION);
 
         boolean playing = st != null && (st.getState() == PlaybackState.STATE_PLAYING
@@ -568,12 +578,16 @@ public class LyricsActivity extends Activity {
 
         String key = LyricsFetcher.trackKey(title, artist);
         if (!key.equals("|") && !key.equals(currentTrackKey)) {
-            loadLyricsFor(title, artist, dur);
+            loadLyricsFor(title, artist, album, dur);
         }
         updatePlaybackSync();
     }
 
     private void loadLyricsFor(String title, String artist, long durMs) {
+        loadLyricsFor(title, artist, "", durMs);
+    }
+
+    private void loadLyricsFor(String title, String artist, String album, long durMs) {
         final String key = LyricsFetcher.trackKey(title, artist);
         currentTrackKey = key;
         currentLyrics = null;
@@ -585,12 +599,12 @@ public class LyricsActivity extends Activity {
             applyLyrics(cached);
             return;
         }
-        statusLabel.setText("MENCARI LIRIK KATA-PER-KATA DI LRC.RED...");
+        statusLabel.setText("MENCARI LIRIK (BETTERLYRICS · BINILYRICS · LRC.RED · LRCLIB)...");
         lyricsContainer.removeAllViews();
         lineViews.clear();
         if (io.isShutdown()) return;
         io.execute(() -> {
-            LyricsFetcher.Result res = LyricsFetcher.fetchBlocking(title, artist, durMs);
+            LyricsFetcher.Result res = LyricsFetcher.fetchBlocking(title, artist, album, durMs);
             main.post(() -> {
                 if (key.equals(currentTrackKey)) applyLyrics(res);
             });
@@ -604,7 +618,7 @@ public class LyricsActivity extends Activity {
         lastActiveIdx = -2;
 
         if (res == null || res.isEmpty()) {
-            statusLabel.setText("LRC.RED / LRCLIB · LIRIK TIDAK DITEMUKAN");
+            statusLabel.setText("BETTERLYRICS / BINILYRICS / LRC.RED / LRCLIB · TIDAK DITEMUKAN");
             TextView empty = label("Lirik belum tersedia untuk lagu ini.", 18f, 500, 0x99FFFFFF);
             lyricsContainer.addView(empty);
             return;

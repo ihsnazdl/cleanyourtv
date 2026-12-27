@@ -371,7 +371,8 @@ final class NowPlaying {
 
         bindAppIcon(pkg);
         bindArtwork(pkg, md);
-        ensureLyricsLoaded(title, sub, md.getLong(MediaMetadata.METADATA_KEY_DURATION));
+        String album = md.getString(MediaMetadata.METADATA_KEY_ALBUM);
+        ensureLyricsLoaded(title, sub, album == null ? "" : album, md.getLong(MediaMetadata.METADATA_KEY_DURATION));
 
         setVisible(true);
         updateProgressAndPauseExpiry();
@@ -379,7 +380,7 @@ final class NowPlaying {
         main.postDelayed(progressTick, (currentLyrics != null && currentLyrics.synced) ? 350L : 1000L);
     }
 
-    private void ensureLyricsLoaded(String title, String artist, long durMs) {
+    private void ensureLyricsLoaded(String title, String artist, String album, long durMs) {
         String key = LyricsFetcher.trackKey(title, artist);
         if (key.equals("|") || key.equals(lastLyricKey)) return;
         lastLyricKey = key;
@@ -392,7 +393,7 @@ final class NowPlaying {
         if (lyricView != null) lyricView.setVisibility(View.GONE);
         if (lyricExec.isShutdown()) return;
         lyricExec.execute(() -> {
-            LyricsFetcher.Result res = LyricsFetcher.fetchBlocking(title, artist, durMs);
+            LyricsFetcher.Result res = LyricsFetcher.fetchBlocking(title, artist, album, durMs);
             main.post(() -> {
                 if (key.equals(lastLyricKey)) {
                     currentLyrics = res;

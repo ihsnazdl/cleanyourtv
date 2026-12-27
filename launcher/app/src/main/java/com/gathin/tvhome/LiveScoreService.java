@@ -143,8 +143,12 @@ public class LiveScoreService extends Service {
         for (int i = 0; i < LEAGUES.length; i++) lgOn[i] = isLeagueEnabled(host, LEAGUES[i][0]);
 
         FrameLayout outer = new FrameLayout(host);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
         LinearLayout modal = new LinearLayout(host);
         modal.setOrientation(LinearLayout.VERTICAL);
+        modal.setClipChildren(false);
+        modal.setClipToPadding(false);
         modal.setPadding(Math.round(24 * d), Math.round(16 * d), Math.round(24 * d), Math.round(16 * d));
         GradientDrawable mbg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xF60F1D2C, 0xF60B111E});
         mbg.setCornerRadius(20 * d);
@@ -161,6 +165,9 @@ public class LiveScoreService extends Service {
         // Master + Event toggles row
         LinearLayout evRow = new LinearLayout(host);
         evRow.setOrientation(LinearLayout.HORIZONTAL);
+        evRow.setClipChildren(false);
+        evRow.setClipToPadding(false);
+        evRow.setPadding(Math.round(4 * d), Math.round(4 * d), Math.round(4 * d), Math.round(4 * d));
         String[] evLabels = {"Popup Skor", "Kickoff", "GOL!", "Full Time"};
         final TextView[] evBtns = new TextView[4];
         for (int i = 0; i < 4; i++) {
@@ -187,9 +194,14 @@ public class LiveScoreService extends Service {
         // 2-column league toggle grid
         LinearLayout grid = new LinearLayout(host);
         grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setClipChildren(false);
+        grid.setClipToPadding(false);
+        grid.setPadding(Math.round(4 * d), Math.round(2 * d), Math.round(4 * d), Math.round(4 * d));
         for (int i = 0; i < LEAGUES.length; i += 2) {
             LinearLayout r = new LinearLayout(host);
             r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setClipChildren(false);
+            r.setClipToPadding(false);
             for (int c = 0; c < 2; c++) {
                 int idx = i + c;
                 if (idx < LEAGUES.length) {
@@ -217,7 +229,9 @@ public class LiveScoreService extends Service {
         LinearLayout foot = new LinearLayout(host);
         foot.setOrientation(LinearLayout.HORIZONTAL);
         foot.setGravity(Gravity.END);
-        foot.setPadding(0, Math.round(10 * d), 0, 0);
+        foot.setClipChildren(false);
+        foot.setClipToPadding(false);
+        foot.setPadding(Math.round(4 * d), Math.round(10 * d), Math.round(4 * d), Math.round(4 * d));
 
         TextView btnCancel = staticTv(host, "Batal", 12.5f, 600, Color.WHITE);
         btnCancel.setGravity(Gravity.CENTER);

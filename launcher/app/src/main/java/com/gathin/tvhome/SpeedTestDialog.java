@@ -59,6 +59,8 @@ final class SpeedTestDialog {
         // Dark frosted backing behind the Light Liquid Glass sheen for crisp contrast over any wallpaper
         LinearLayout outer = new LinearLayout(act);
         outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
         GradientDrawable outerBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{0xF20D1524, 0xF5090E18});
         outerBg.setCornerRadius(dp(d, 22));
@@ -124,6 +126,9 @@ final class SpeedTestDialog {
         LinearLayout btnRow = new LinearLayout(act);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER);
+        btnRow.setClipChildren(false);
+        btnRow.setClipToPadding(false);
+        btnRow.setPadding(dp(d, 4), dp(d, 4), dp(d, 4), dp(d, 4));
 
         final Runnable[] runner = new Runnable[1];
         TextView btnAgain = makeBtn(act, d, "↻ Tes Ulang", () -> {

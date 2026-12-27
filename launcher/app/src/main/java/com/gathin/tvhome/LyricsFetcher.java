@@ -158,6 +158,10 @@ final class LyricsFetcher {
     }
 
     static Result fetchBlocking(String rawTitle, String rawArtist, long durationMs) {
+        return fetchBlocking(rawTitle, rawArtist, "", durationMs);
+    }
+
+    static Result fetchBlocking(String rawTitle, String rawArtist, String rawAlbum, long durationMs) {
         String key = trackKey(rawTitle, rawArtist);
         if (key.equals("|")) return null;
         Result cached = CACHE.get(key);
@@ -165,6 +169,7 @@ final class LyricsFetcher {
 
         String title = rawTitle == null ? "" : rawTitle.trim();
         String artist = rawArtist == null ? "" : rawArtist.trim();
+        String album = rawAlbum == null ? "" : rawAlbum.trim();
         int durSec = durationMs > 5_000L ? (int) Math.round(durationMs / 1000.0) : 0;
 
         String splitArtist = artist;
@@ -179,29 +184,143 @@ final class LyricsFetcher {
         String cleanArtist = cleanArtist(artist);
         String cleanSplitTitle = cleanQuery(splitTitle);
         String cleanSplitArtist = cleanArtist(splitArtist);
+        String cleanAlbum = cleanQuery(album);
 
-        // 1. Primary source: lrc.red (supports Apple Music syllable/word TTML!)
+        // 1. BetterLyrics (lyrics-api.boidu.dev — Apple Music Word/Syllable TTML)
+        Result better = fetchFromBetterLyrics(key, cleanTitle, cleanArtist, cleanAlbum, durSec);
+        if (better != null && !better.isEmpty() && better.wordSynced) {
+            CACHE.put(key, better);
+            return better;
+        }
+
+        // 2. BiniLyrics (lyrics-api.binimum.org — ISRC -> Word TTML)
+        Result bini = fetchFromBiniLyrics(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+        if (bini != null && !bini.isEmpty() && bini.wordSynced) {
+            CACHE.put(key, bini);
+            return bini;
+        }
+
+        // 3. lrc.red (search.json + /s/{isrc}.ttml)
         Result lrcRed = fetchFromLrcRed(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
         if (lrcRed != null && !lrcRed.isEmpty() && lrcRed.wordSynced) {
             CACHE.put(key, lrcRed);
             return lrcRed;
         }
 
-        // 2. Check LRCLIB (may have word-sync lyricsfile or serve as fallback if lrc.red missed)
+        // 4. LRCLIB (word-sync lyricsfile + synced LRC + plain)
         Result lrclib = fetchFromLrclib(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
 
-        // Pick best: prefer genuine word-synced first, then lrc.red synced, then lrclib synced, then plain
-        Result best;
-        if (lrclib != null && !lrclib.isEmpty() && lrclib.wordSynced) {
-            best = lrclib;
-        } else if (lrcRed != null && !lrcRed.isEmpty()) {
-            best = lrcRed;
-        } else if (lrclib != null && !lrclib.isEmpty()) {
-            best = lrclib;
-        } else {
-            best = new Result(key, "LRC.RED", false, false, false, Collections.emptyList());
+        // Pick best available: true word-synced -> synced -> plain
+        Result best = null;
+        Result[] all = {lrclib, better, bini, lrcRed};
+        for (Result r : all) {
+            if (r != null && !r.isEmpty() && r.wordSynced) { best = r; break; }
+        }
+        if (best == null) {
+            for (Result r : new Result[]{better, bini, lrcRed, lrclib}) {
+                if (r != null && !r.isEmpty() && r.synced) { best = r; break; }
+            }
+        }
+        if (best == null) {
+            for (Result r : new Result[]{better, bini, lrcRed, lrclib}) {
+                if (r != null && !r.isEmpty()) { best = r; break; }
+            }
+        }
+        if (best == null) {
+            best = new Result(key, "4 SUMBER", false, false, false, Collections.emptyList());
         }
         CACHE.put(key, best);
+        return best;
+    }
+
+    // ---- BetterLyrics (https://lyrics-api.boidu.dev/getLyrics) ----
+
+    private static Result fetchFromBetterLyrics(String key, String title, String artist, String album, int durSec) {
+        if (title.isEmpty() || artist.isEmpty()) return null;
+        try {
+            StringBuilder u = new StringBuilder("https://lyrics-api.boidu.dev/getLyrics?s=")
+                    .append(enc(title)).append("&a=").append(enc(artist));
+            if (!album.isEmpty()) u.append("&al=").append(enc(album));
+            if (durSec > 0) u.append("&d=").append(durSec);
+            String body = httpGet(u.toString());
+            if (body == null || body.isEmpty()) return null;
+            JSONObject obj = new JSONObject(body);
+            String ttml = obj.optString("ttml", "");
+            if (ttml.isEmpty() || "null".equals(ttml)) return null;
+            Result parsed = parseTtml(key, ttml, "BETTERLYRICS");
+            if (parsed != null && !parsed.isEmpty()) return parsed;
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    // ---- BiniLyrics (https://lyrics-api.binimum.org/?artist=...&track=...) ----
+
+    private static Result fetchFromBiniLyrics(String key, String title, String artist,
+                                              String splitTitle, String splitArtist, int durSec) {
+        String[][] pairs = {
+                {artist, title},
+                {splitArtist, splitTitle}
+        };
+        for (String[] pair : pairs) {
+            String a = pair[0] == null ? "" : pair[0].trim();
+            String t = pair[1] == null ? "" : pair[1].trim();
+            if (t.isEmpty()) continue;
+            try {
+                String url = "https://lyrics-api.binimum.org/?track=" + enc(t)
+                        + (a.isEmpty() ? "" : "&artist=" + enc(a));
+                String body = httpGet(url);
+                if (body == null || body.isEmpty()) continue;
+                JSONArray results = new JSONObject(body).optJSONArray("results");
+                if (results == null || results.length() == 0) continue;
+                JSONObject pick = pickBestBiniHit(results, t, a, durSec);
+                if (pick == null) continue;
+                String lyricsUrl = pick.optString("lyricsUrl", "").trim();
+                if (!lyricsUrl.startsWith("http")) {
+                    String isrc = pick.optString("isrc", "").trim();
+                    if (!isrc.isEmpty()) lyricsUrl = "https://lrc.red/s/" + enc(isrc) + ".ttml";
+                }
+                if (!lyricsUrl.startsWith("http")) continue;
+                String ttml = httpGet(lyricsUrl);
+                if (ttml == null || ttml.isEmpty()) continue;
+                Result parsed = parseTtml(key, ttml, "BINILYRICS");
+                if (parsed != null && !parsed.isEmpty()) return parsed;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static JSONObject pickBestBiniHit(JSONArray hits, String title, String artist, int durSec) {
+        String tLow = title.toLowerCase(Locale.ROOT);
+        String aLow = artist.toLowerCase(Locale.ROOT);
+        JSONObject best = null;
+        double bestScore = -1e9;
+        for (int i = 0; i < Math.min(hits.length(), 10); i++) {
+            JSONObject h = hits.optJSONObject(i);
+            if (h == null) continue;
+            String ht = h.optString("track_name", "").toLowerCase(Locale.ROOT);
+            String ha = h.optString("artist_name", "").toLowerCase(Locale.ROOT);
+            String timing = h.optString("timing_type", "").toLowerCase(Locale.ROOT);
+            double hd = h.optDouble("duration", 0);
+            double score = 0;
+            if (ht.equals(tLow)) score += 60;
+            else if (ht.contains(tLow) || tLow.contains(ht)) score += 30;
+            if (!aLow.isEmpty() && (ha.contains(aLow) || aLow.contains(ha))) score += 40;
+            if ("word".equals(timing)) score += 25;
+            if (ht.contains("acoustic") || ht.contains("remix") || ht.contains("karaoke")) score -= 25;
+            if (durSec > 0 && hd > 0) {
+                double diff = Math.abs(hd - durSec);
+                if (diff <= 3.0) score += 50;
+                else if (diff <= 8.0) score += 20;
+                else score -= Math.min(60, diff);
+            }
+            score -= i * 0.5;
+            if (score > bestScore) {
+                bestScore = score;
+                best = h;
+            }
+        }
         return best;
     }
 
@@ -273,6 +392,10 @@ final class LyricsFetcher {
     }
 
     static Result parseTtml(String key, String ttml) {
+        return parseTtml(key, ttml, "LRC.RED");
+    }
+
+    static Result parseTtml(String key, String ttml, String sourceName) {
         try {
             XmlPullParser p = Xml.newPullParser();
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
@@ -355,7 +478,7 @@ final class LyricsFetcher {
             if (lines.isEmpty()) return null;
             Collections.sort(lines);
             fillMissingEndTimes(lines);
-            return new Result(key, "LRC.RED", true, hasAnyTrueWord, false, lines);
+            return new Result(key, sourceName, true, hasAnyTrueWord, false, lines);
         } catch (Throwable ignored) {
             return null;
         }
