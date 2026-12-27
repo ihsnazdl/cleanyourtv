@@ -37,6 +37,8 @@ import java.util.List;
  */
 public class ShowReminderActivity extends Activity {
     private static final int VOICE_REQ = 7801;
+    static final String EXTRA_FOCUS_INPUT = "focus_input";
+    static final String EXTRA_AUTO_VOICE = "auto_voice";
 
     private float density;
     private ScrollView listScroll;
@@ -273,6 +275,30 @@ public class ShowReminderActivity extends Activity {
 
         refreshList();
         btnVoice.post(btnVoice::requestFocus);
+        handleIncomingIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent);
+    }
+
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) return;
+        boolean autoVoice = intent.getBooleanExtra(EXTRA_AUTO_VOICE, false);
+        boolean focusInput = intent.getBooleanExtra(EXTRA_FOCUS_INPUT, false);
+        intent.removeExtra(EXTRA_AUTO_VOICE);
+        intent.removeExtra(EXTRA_FOCUS_INPUT);
+        if (autoVoice) {
+            btnVoice.postDelayed(this::launchVoice, 280L);
+        } else if (focusInput && inputBox != null) {
+            inputBox.postDelayed(() -> {
+                inputBox.requestFocus();
+                inputBox.setSelection(inputBox.getText() == null ? 0 : inputBox.getText().length());
+            }, 180L);
+        }
     }
 
     @Override

@@ -121,6 +121,7 @@ final class TvWebRemoteServer {
 
     private void start() {
         running = true;
+        AtvRemoteV2.init(appCtx);
         Thread t = new Thread(() -> {
             try {
                 server = new ServerSocket(PORT);
@@ -331,6 +332,28 @@ final class TvWebRemoteServer {
                 String codeStr = params.get("code");
                 JSONObject r = handleRemoteKeyJson(codeStr);
                 sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
+            } else if ("/api/pair/status".equals(path)) {
+                sendResponse(out, 200, "application/json; charset=utf-8", AtvRemoteV2.statusJson().toString());
+            } else if ("/api/pair/start".equals(path)) {
+                sendResponse(out, 200, "application/json; charset=utf-8", AtvRemoteV2.startPairing().toString());
+            } else if ("/api/pair/finish".equals(path)) {
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        AtvRemoteV2.finishPairing(params.get("pin")).toString());
+            } else if ("/api/pair/reset".equals(path)) {
+                AtvRemoteV2.unpair();
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        "{\"ok\":true,\"msg\":\"Pairing Remote TV dihapus.\"}");
+            } else if ("/api/focus_tv".equals(path)) {
+                String target = params.get("target");
+                boolean ok = launchWithMode(target, false);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok).put("msg", ok ? "Dibuka di TV" : "Gagal membuka").toString());
+            } else if ("/api/voice_tv".equals(path)) {
+                String target = params.get("target");
+                boolean ok = launchWithMode(target, true);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok)
+                                .put("msg", ok ? "Mode suara diaktifkan di TV" : "Gagal mengaktifkan suara TV").toString());
             } else if ("/api/gemini".equals(path)) {
                 String prompt = params.get("prompt");
                 if (prompt == null || prompt.trim().isEmpty()) {
@@ -348,7 +371,7 @@ final class TvWebRemoteServer {
                     sendResponse(out, 200, "application/json; charset=utf-8",
                             "{\"ok\":false,\"msg\":\"Teks kosong\"}");
                 } else {
-                    boolean ok = HomeKeyService.inputTextToFocusedNode(text);
+                    boolean ok = AtvRemoteV2.sendText(text) || HomeKeyService.inputTextToFocusedNode(text);
                     sendResponse(out, 200, "application/json; charset=utf-8",
                             new JSONObject().put("ok", ok)
                                     .put("msg", ok ? "Teks dimasukkan ke TV" : "Fokuskan kolom teks di TV terlebih dahulu").toString());
@@ -641,11 +664,17 @@ final class TvWebRemoteServer {
             }
             String c = codeStr.trim().toUpperCase(Locale.ROOT);
             if ("HOME".equals(c)) {
+                if (AtvRemoteV2.sendKey(KeyEvent.KEYCODE_HOME)) {
+                    return out.put("ok", true).put("mode", "v2").put("msg", "Home");
+                }
                 boolean ok = HomeKeyService.performHome();
                 if (!ok) ok = launchTarget("_home");
                 return out.put("ok", ok).put("mode", "global").put("msg", ok ? "Home" : "Gagal membuka Home");
             }
             if ("BACK".equals(c)) {
+                if (AtvRemoteV2.sendKey(KeyEvent.KEYCODE_BACK)) {
+                    return out.put("ok", true).put("mode", "v2").put("msg", "OK");
+                }
                 Activity act = activeRef.get();
                 if (isActFocusable(act)) {
                     injectToActivity(act, KeyEvent.KEYCODE_BACK);
@@ -657,10 +686,16 @@ final class TvWebRemoteServer {
                 return out.put("ok", false).put("mode", "none").put("msg", "Aktifkan layanan aksesibilitas untuk Back global");
             }
             if ("RECENTS".equals(c)) {
+                if (AtvRemoteV2.sendKey(KeyEvent.KEYCODE_APP_SWITCH)) {
+                    return out.put("ok", true).put("mode", "v2").put("msg", "Aplikasi Terbaru");
+                }
                 boolean ok = HomeKeyService.performRecents();
                 return out.put("ok", ok).put("mode", "global").put("msg", ok ? "Aplikasi Terbaru" : "Aktifkan aksesibilitas TV");
             }
             if ("POWER".equals(c)) {
+                if (AtvRemoteV2.sendKey(KeyEvent.KEYCODE_POWER)) {
+                    return out.put("ok", true).put("mode", "v2").put("msg", "Daya TV");
+                }
                 if (HomeKeyService.canOpenPowerMenu()) {
                     HomeKeyService.openPowerMenu();
                     return out.put("ok", true).put("mode", "global").put("msg", "Menu Daya TV");
@@ -721,7 +756,12 @@ final class TvWebRemoteServer {
                 return out.put("ok", false).put("mode", "none").put("msg", "Tombol tidak dikenal");
             }
 
-            // 1. Direct KeyEvent only when our launcher Activity genuinely owns window focus
+            // 1. Official Android TV Remote v2 (port 6466) when paired -> works in 100% of apps!
+            if (AtvRemoteV2.sendKey(keyCode)) {
+                return out.put("ok", true).put("mode", "v2").put("msg", "OK");
+            }
+
+            // 2. Direct KeyEvent only when our launcher Activity genuinely owns window focus
             //    (dialogs & third-party apps fall through to Accessibility below).
             Activity act = activeRef.get();
             if (isActFocusable(act)) {
@@ -808,6 +848,25 @@ final class TvWebRemoteServer {
         }
     }
 
+    private boolean launchWithMode(String target, boolean autoVoice) {
+        try {
+            Intent i;
+            if ("reminder".equals(target)) {
+                i = new Intent(appCtx, ShowReminderActivity.class);
+                i.putExtra(autoVoice ? ShowReminderActivity.EXTRA_AUTO_VOICE : ShowReminderActivity.EXTRA_FOCUS_INPUT, true);
+            } else {
+                i = new Intent(appCtx, GeminiActivity.class);
+                i.putExtra(autoVoice ? GeminiActivity.EXTRA_AUTO_VOICE : GeminiActivity.EXTRA_FOCUS_INPUT, true);
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            appCtx.startActivity(i);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "launchWithMode err: " + t.getMessage());
+            return false;
+        }
+    }
+
     private static int mapKeyCode(String c) {
         switch (c) {
             case "UP": return KeyEvent.KEYCODE_DPAD_UP;
@@ -834,13 +893,15 @@ final class TvWebRemoteServer {
     }
 
     private void dispatchMediaKey(String cmd) {
-        AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
-        if (am == null || cmd == null) return;
+        if (cmd == null) return;
         int code;
         if ("playpause".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
         else if ("next".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_NEXT;
         else if ("prev".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
         else return;
+        if (AtvRemoteV2.sendKey(code)) return;
+        AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
         long now = SystemClock.uptimeMillis();
         am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
         am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0));
@@ -857,6 +918,9 @@ final class TvWebRemoteServer {
             o.put("weeklyClean", StorageMonitor.isWeeklyCleanEnabled(appCtx));
             o.put("bmkg", BmkgQuakeMonitor.isEnabled(appCtx));
             o.put("hasWallpaper", WallpaperPlayer.customFile(appCtx).exists());
+            o.put("v2Paired", AtvRemoteV2.isPaired());
+            o.put("v2Connected", AtvRemoteV2.isConnected());
+            o.put("v2Pairing", AtvRemoteV2.isPairing());
             DeviceLocation.Info loc = DeviceLocation.get(appCtx);
             o.put("locAuto", loc.auto);
             o.put("locCity", loc.displayPlace());
@@ -1123,8 +1187,12 @@ final class TvWebRemoteServer {
     }
 
     private void adjustVolume(String dir) {
+        if (dir == null) return;
+        if ("up".equals(dir) && AtvRemoteV2.sendKey(KeyEvent.KEYCODE_VOLUME_UP)) return;
+        if ("down".equals(dir) && AtvRemoteV2.sendKey(KeyEvent.KEYCODE_VOLUME_DOWN)) return;
+        if ("mute".equals(dir) && AtvRemoteV2.sendKey(KeyEvent.KEYCODE_VOLUME_MUTE)) return;
         AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
-        if (am == null || dir == null) return;
+        if (am == null) return;
         if ("up".equals(dir)) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
         } else if ("down".equals(dir)) {
@@ -1385,6 +1453,16 @@ input::placeholder{color:var(--muted);opacity:.85}
 .chip:hover{border-color:var(--accent);color:var(--accent)}
 .sheet-foot{display:flex;gap:8px}
 .sheet-foot .btn{flex:1}
+.v2-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-bottom:12px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--bg);font-size:12px;color:var(--muted)}
+.v2-state{display:inline-flex;align-items:center;gap:6px;font-weight:600;min-width:0}
+.v2-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.v2-bar.on{border-color:var(--ok);color:var(--ink)}
+.v2-bar.on .v2-dot{background:var(--ok)}
+.v2-act{min-height:32px;padding:4px 10px;border-radius:8px;border:1px solid var(--accent);background:var(--key);color:var(--accent);font-size:12px;font-weight:700;flex-shrink:0}
+.v2-act:hover{background:var(--accent);color:var(--accent-ink)}
+.v2-bar.on .v2-act{border-color:var(--line);color:var(--muted)}
+.v2-bar.on .v2-act:hover{background:var(--key-hover);color:var(--ink)}
+.pin-input{text-align:center;letter-spacing:.35em;font-size:22px!important;font-weight:700;text-transform:uppercase;font-variant-numeric:tabular-nums}
 @media (min-width:600px){.sheet-bg{align-items:center}}
 /* Toggle list divider */
 .subhead{margin:16px 0 8px;font-size:12px;font-weight:600;color:var(--muted)}
@@ -1430,6 +1508,10 @@ input::placeholder{color:var(--muted);opacity:.85}
     <!-- PANEL 1: PHYSICAL HARDWARE REMOTE -->
     <section class="pane active" id="p1" role="tabpanel" aria-labelledby="t1">
       <div class="chassis">
+        <div class="v2-bar" id="v2Bar">
+          <span class="v2-state"><span class="v2-dot" aria-hidden="true"></span><span id="v2Txt">Remote Penuh: Belum dipasangkan</span></span>
+          <button type="button" class="v2-act" id="v2Btn" onclick="openPair()">Pasang PIN</button>
+        </div>
         <div class="power-bar">
           <div class="pwr-group">
             <span class="pwr-label">Layar</span>
@@ -1734,6 +1816,31 @@ input::placeholder{color:var(--muted);opacity:.85}
     </form>
   </div>
 </div>
+<div class="sheet-bg" id="pairBg" role="dialog" aria-modal="true" aria-labelledby="pairTitle" onclick="if(event.target===this)closePair()">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3 id="pairTitle">Pairing Remote TV Penuh (PIN)</h3>
+      <button type="button" class="sheet-close" aria-label="Tutup" onclick="closePair()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="sheet-desc" id="pairDesc">Aktifkan Remote Android TV v2 resmi (port 6466/6467) agar D-pad, OK, CH, angka, dan ketik teks berjalan di 100% aplikasi (Netflix, YouTube, Vidio, Sparkle TV, dll.).</p>
+    <form onsubmit="event.preventDefault();submitPin()">
+      <div class="field-group">
+        <label class="field-label" for="pinIn">Kode 6 karakter di layar TV (0-9, A-F)</label>
+        <input id="pinIn" class="pin-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="A1B2C3">
+      </div>
+      <div class="sheet-note" id="pairNote" role="status" aria-live="polite"></div>
+      <div class="sheet-foot" style="margin-top:14px">
+        <button type="button" class="btn" id="pairStartBtn" onclick="startPair()">Tampilkan PIN</button>
+        <button type="submit" class="btn primary" id="pairOkBtn">Pasangkan</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="btn danger" id="pairResetBtn" style="flex:1;display:none" onclick="resetPair()">Putus / Reset Pairing</button>
+      </div>
+    </form>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 var _apps=[],_appsLoaded=false,_appsErr=false,_mVis=true,_mDx=0,_mDy=0,_mTimer=null,_mLast=null,_mStart=null,_mMoved=0;
@@ -1805,16 +1912,18 @@ function k(c){
 function openCmd(mode){
   _cmdMode=mode||'gemini';
   stopMic();
+  fetch('/api/focus_tv',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'target='+encodeURIComponent(_cmdMode)}).catch(function(){});
   var bg=document.getElementById('cmdBg'),tt=document.getElementById('cmdTitle'),dd=document.getElementById('cmdDesc'),
       inp=document.getElementById('cmdIn'),send=document.getElementById('cmdSend'),openTv=document.getElementById('cmdOpenTv'),
       chips=document.getElementById('cmdChips'),note=document.getElementById('cmdNote');
   var isRem=_cmdMode==='reminder';
   tt.textContent=isRem?'Pengingat TV':'Gemini AI di TV';
-  dd.textContent=isRem?'Ketik atau ucapkan jam, nama tayangan, dan channel TV.':'Ketik atau ucapkan perintah langsung dari HP ke Gemini AI di TV.';
+  dd.textContent=isRem?'Menu sudah terbuka di TV. Ketik atau ucapkan jam, nama tayangan, dan channel.':'Menu sudah terbuka di TV. Ketik atau ucapkan perintah langsung dari HP.';
   inp.value='';
   inp.placeholder=isRem?'Contoh: 19:30 Berita Malam di TVRI':'Contoh: Buka RCTI+ atau putar TVRI Sports';
   send.textContent=isRem?'Setel Pengingat':'Kirim ke TV';
-  openTv.textContent=isRem?'Buka Layar Jadwal':'Buka Layar Gemini';
+  openTv.textContent=isRem?'Aktifkan Suara TV':'Aktifkan Suara TV';
+  openTv.onclick=function(){triggerTvVoice();};
   note.textContent='';note.classList.remove('err');
   var list=isRem
     ?['19:30 Berita Malam di TVRI','20:00 Film di Trans TV','21:00 Bola di Indosiar','07:00 Kartun di RCTI']
@@ -1823,11 +1932,54 @@ function openCmd(mode){
   list.forEach(function(txt){ch+='<button type="button" class="chip" data-txt="'+esc(txt)+'" onclick="pickChip(this.dataset.txt)">'+esc(txt)+'</button>';});
   chips.innerHTML=ch;
   bg.classList.add('open');
-  setTimeout(function(){inp.focus();},60);
+  inp.focus();
+  setTimeout(function(){inp.focus();},120);
 }
 function closeCmd(){stopMic();document.getElementById('cmdBg').classList.remove('open');}
 function pickChip(txt){var el=document.getElementById('cmdIn');el.value=txt;el.focus();}
-function openCmdScreen(){var m=_cmdMode;closeCmd();go(m==='reminder'?'_reminder':'_gemini');}
+function triggerTvVoice(){
+  var note=document.getElementById('cmdNote');
+  note.textContent='Mengaktifkan mode suara di TV...';note.classList.remove('err');
+  fetch('/api/voice_tv',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'target='+encodeURIComponent(_cmdMode)})
+    .then(function(r){return r.json();})
+    .then(function(j){tip(j.msg,j.ok===false);note.textContent=j.msg||'';})
+    .catch(function(){tip('Gagal menghubungi TV.',true);});
+}
+function openPair(){
+  var bg=document.getElementById('pairBg'),note=document.getElementById('pairNote'),rb=document.getElementById('pairResetBtn');
+  note.textContent='';note.classList.remove('err');
+  if(rb)rb.style.display=window._v2Paired?'inline-flex':'none';
+  bg.classList.add('open');
+  if(!window._v2Paired)startPair();
+}
+function closePair(){document.getElementById('pairBg').classList.remove('open');}
+async function startPair(){
+  var note=document.getElementById('pairNote'),inp=document.getElementById('pinIn');
+  note.textContent='Menghubungi TV untuk menampilkan PIN...';note.classList.remove('err');
+  try{
+    var r=await fetch('/api/pair/start',{method:'POST'});
+    var j=await r.json();
+    note.textContent=j.msg||'';note.classList.toggle('err',j.ok===false);
+    if(j.ok){inp.value='';inp.focus();}
+  }catch(e){note.textContent='Gagal menghubungi TV.';note.classList.add('err');}
+}
+async function submitPin(){
+  var inp=document.getElementById('pinIn'),note=document.getElementById('pairNote');
+  var pin=(inp.value||'').trim().toUpperCase();
+  if(!/^[0-9A-F]{6}$/.test(pin)){note.textContent='Masukkan tepat 6 karakter (0-9, A-F).';note.classList.add('err');inp.focus();return;}
+  note.textContent='Memverifikasi PIN dengan TV...';note.classList.remove('err');
+  try{
+    var r=await fetch('/api/pair/finish',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'pin='+encodeURIComponent(pin)});
+    var j=await r.json();
+    tip(j.msg,j.ok===false);
+    note.textContent=j.msg||'';note.classList.toggle('err',j.ok===false);
+    if(j.ok){closePair();load();}
+  }catch(e){note.textContent='Gagal mengirim PIN ke TV.';note.classList.add('err');}
+}
+async function resetPair(){
+  await post('/api/pair/reset','');
+  closePair();
+}
 async function submitCmd(){
   var inp=document.getElementById('cmdIn'),note=document.getElementById('cmdNote'),v=(inp.value||'').trim();
   if(!v){note.textContent='Isi perintah terlebih dahulu.';note.classList.add('err');inp.focus();return;}
@@ -1852,10 +2004,11 @@ function stopMic(){
 function toggleMic(){
   var note=document.getElementById('cmdNote'),inp=document.getElementById('cmdIn'),b=document.getElementById('cmdMic');
   if(_recActive){stopMic();return;}
+  triggerTvVoice();
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!window.isSecureContext){
     inp.focus();
-    note.textContent='Gunakan ikon mikrofon di keyboard HP untuk bicara (browser membatasi mic di HTTP lokal).';
+    note.textContent='Voice TV diaktifkan. Untuk bicara dari HP, tekan ikon mic di keyboard HP (Chrome membatasi mic web di HTTP lokal).';
     note.classList.remove('err');
     return;
   }
@@ -1990,6 +2143,14 @@ async function load(){
     setToggle('ambBtn','Ambient',!!j.ambientMusic);
     setToggle('acBtn','AutoClean',!!j.weeklyClean);
     var wr=document.getElementById('wpReset');if(wr){wr.disabled=!j.hasWallpaper;wr.textContent=j.hasWallpaper?'Reset Wallpaper ke Default':'Wallpaper Default Aktif';}
+    window._v2Paired=!!j.v2Paired;
+    var vb=document.getElementById('v2Bar'),vt=document.getElementById('v2Txt'),vbtn=document.getElementById('v2Btn');
+    if(vb&&vt&&vbtn){
+      var vOn=!!(j.v2Paired&&j.v2Connected);
+      vb.classList.toggle('on',vOn);
+      vt.textContent=vOn?'Remote Penuh Aktif (TV v2)':(j.v2Paired?'Remote Penuh: Menyambungkan...':'Remote Penuh: Belum dipasangkan');
+      vbtn.textContent=j.v2Paired?'Kelola':'Pasang PIN';
+    }
     var lb=document.getElementById('locBadge'),li=document.getElementById('locInfo'),la=document.getElementById('locAutoBtn');
     if(lb&&j.locMode)lb.textContent=j.locAuto?'Otomatis':'Manual';
     if(li&&j.locCity)li.textContent=j.locCity+' ('+j.locMode+')';

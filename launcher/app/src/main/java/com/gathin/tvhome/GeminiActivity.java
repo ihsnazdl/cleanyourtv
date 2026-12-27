@@ -57,6 +57,8 @@ import java.util.concurrent.Executors;
 public class GeminiActivity extends Activity {
     private static final String PREFS = "gemini_prefs";
     static final String EXTRA_PROMPT = "prompt";
+    static final String EXTRA_FOCUS_INPUT = "focus_input";
+    static final String EXTRA_AUTO_VOICE = "auto_voice";
     private static final String KEY_API = "api_key";
     private static final String KEY_HISTORY = "chat_history";
     private static final String KEY_MODEL = "selected_model";
@@ -413,12 +415,21 @@ public class GeminiActivity extends Activity {
     private void handleIncomingPrompt(Intent intent) {
         if (intent == null) return;
         String p = intent.getStringExtra(EXTRA_PROMPT);
-        if (p == null) return;
-        p = p.trim();
+        boolean autoVoice = intent.getBooleanExtra(EXTRA_AUTO_VOICE, false);
+        boolean focusInput = intent.getBooleanExtra(EXTRA_FOCUS_INPUT, false);
         intent.removeExtra(EXTRA_PROMPT);
-        if (!p.isEmpty()) {
-            final String fp = p;
+        intent.removeExtra(EXTRA_AUTO_VOICE);
+        intent.removeExtra(EXTRA_FOCUS_INPUT);
+        if (p != null && !p.trim().isEmpty()) {
+            final String fp = p.trim();
             main.postDelayed(() -> submitPrompt(fp), 240L);
+        } else if (autoVoice) {
+            main.postDelayed(this::launchVoice, 280L);
+        } else if (focusInput && inputBox != null) {
+            main.postDelayed(() -> {
+                inputBox.requestFocus();
+                inputBox.setSelection(inputBox.getText() == null ? 0 : inputBox.getText().length());
+            }, 180L);
         }
     }
 
