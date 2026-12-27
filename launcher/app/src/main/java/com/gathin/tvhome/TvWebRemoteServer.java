@@ -501,6 +501,42 @@ final class TvWebRemoteServer {
                 LiveScoreService.showTestPreview(appCtx);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         "{\"ok\":true,\"msg\":\"Preview Live Score tampil di TV!\"}");
+            } else if ("/api/launcher_lang".equals(path)) {
+                String lang = params.get("lang");
+                String safe = "";
+                if (lang != null) {
+                    String t = lang.trim();
+                    for (String[] row : LauncherLocale.CHOICES) {
+                        if (row[0].equalsIgnoreCase(t)) { safe = row[0]; break; }
+                    }
+                }
+                LauncherLocale.setOverride(appCtx, safe);
+                recreateMainActivity();
+                String lbl = LauncherLocale.summaryLabel(appCtx);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("lang", safe).put("label", lbl)
+                                .put("msg", "Bahasa launcher: " + lbl).toString());
+            } else if ("/api/start_on_boot".equals(path)) {
+                android.content.SharedPreferences sp = appCtx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+                Config cfg = Config.load(appCtx);
+                if ("1".equals(params.get("reset"))) {
+                    sp.edit().remove(OpenOnStart.KEY).apply();
+                } else {
+                    String pkg = params.get("pkg");
+                    String clean = pkg == null ? "" : pkg.trim();
+                    if (clean.isEmpty()) {
+                        sp.edit().putString(OpenOnStart.KEY, "").apply();
+                    } else {
+                        OpenOnStart.skipThisBoot(appCtx);
+                        sp.edit().putString(OpenOnStart.KEY, clean).apply();
+                    }
+                }
+                String eff = OpenOnStart.effective(appCtx, cfg.bootToLiveTv, cfg.liveTvPackage);
+                String lbl = appLabelFor(eff);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("pkg", eff).put("label", lbl)
+                                .put("override", OpenOnStart.hasOverride(appCtx))
+                                .put("msg", "Start on Boot: " + lbl).toString());
             } else {
                 sendResponse(out, 404, "text/plain; charset=utf-8", "Not Found");
             }
@@ -586,6 +622,25 @@ final class TvWebRemoteServer {
         Activity act = activeRef.get();
         if (act instanceof MainActivity) {
             ((MainActivity) act).refreshLocationWidgetsFromRemote();
+        }
+    }
+
+    private void recreateMainActivity() {
+        Activity act = activeRef.get();
+        if (act instanceof MainActivity) {
+            MAIN.post(() -> {
+                try { act.recreate(); } catch (Throwable ignored) {}
+            });
+        }
+    }
+
+    private String appLabelFor(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "Mati (Tetap di Beranda)";
+        try {
+            PackageManager pm = appCtx.getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Throwable ignored) {
+            return pkg;
         }
     }
 
@@ -1081,6 +1136,13 @@ final class TvWebRemoteServer {
             o.put("locAuto", loc.auto);
             o.put("locCity", loc.displayPlace());
             o.put("locMode", loc.modeLabel());
+            Config cfg = Config.load(appCtx);
+            o.put("launcherLang", LauncherLocale.getOverride(appCtx));
+            o.put("launcherLangLabel", LauncherLocale.summaryLabel(appCtx));
+            String bootPkg = OpenOnStart.effective(appCtx, cfg.bootToLiveTv, cfg.liveTvPackage);
+            o.put("bootPkg", bootPkg);
+            o.put("bootLabel", appLabelFor(bootPkg));
+            o.put("bootOverride", OpenOnStart.hasOverride(appCtx));
             JSONArray rem = new JSONArray();
             List<ShowReminders.Item> list = ShowReminders.loadAll(appCtx);
             for (ShowReminders.Item it : list) {
@@ -1579,8 +1641,8 @@ button{font-family:inherit;color:inherit}
 .field-group:last-child{margin-bottom:0}
 .field-label{font-size:12px;font-weight:600;color:var(--muted)}
 .row{display:flex;gap:8px;align-items:stretch}
-.row input{min-width:0;flex:1}
-input[type=text],input[type=url],input[type=search],input:not([type]){width:100%;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-ctrl);padding:10px 12px;color:var(--ink);font-size:16px;font-family:inherit}
+.row input,.row select{min-width:0;flex:1}
+input[type=text],input[type=url],input[type=search],input:not([type]),select{width:100%;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-ctrl);padding:10px 12px;color:var(--ink);font-size:16px;font-family:inherit}
 input::placeholder{color:var(--muted);opacity:.85}
 /* Progress */
 .prog-wrap{margin-top:10px;display:none}
@@ -1943,6 +2005,40 @@ input::placeholder{color:var(--muted);opacity:.85}
         </div>
 
         <div class="section">
+          <div class="sec-head">
+            <h2>Bahasa Launcher &amp; Start on Boot</h2>
+            <span class="sec-meta" id="bootBadge">Memuat</span>
+          </div>
+          <div class="field-group" style="margin-bottom:12px">
+            <label class="field-label" for="langSel">Bahasa tampilan launcher TV</label>
+            <div class="row">
+              <select id="langSel">
+                <option value="">Ikuti Sistem / Theme (Auto)</option>
+                <option value="in">Bahasa Indonesia</option>
+                <option value="en">English</option>
+                <option value="ms">Bahasa Melayu</option>
+                <option value="ar">العربية (Arabic)</option>
+                <option value="ja">日本語 (Japanese)</option>
+                <option value="ko">한국어 (Korean)</option>
+                <option value="zh-CN">中文 (Mandarin)</option>
+                <option value="vi">Tiếng Việt</option>
+              </select>
+              <button type="button" class="btn primary" onclick="saveLang()">Terapkan</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="bootSel">Start on Boot (aplikasi saat TV menyala)</label>
+            <div class="row">
+              <select id="bootSel">
+                <option value="">Mati (Tetap di Beranda)</option>
+              </select>
+              <button type="button" class="btn primary" onclick="saveBoot()">Simpan</button>
+            </div>
+          </div>
+          <button type="button" class="btn" id="bootResetBtn" style="width:100%;margin-top:8px" onclick="resetBoot()">Ikuti Default Tema (Reset)</button>
+        </div>
+
+        <div class="section">
           <h2>Pengingat Tayangan &amp; Pesan Layar</h2>
           <form onsubmit="event.preventDefault();addRem()">
             <div class="field-group">
@@ -2288,6 +2384,23 @@ function addRem(){var el=document.getElementById('rm'),v=el.value.trim();if(!v){
 function delRem(id){post('/api/reminder_del','id='+id);}
 function sendMsg(){var el=document.getElementById('nt'),v=el.value.trim();if(!v){tip('Masukkan isi pesan terlebih dahulu.',true);return;}post('/api/notify','msg='+encodeURIComponent(v));el.value='';}
 function setLocManual(){var el=document.getElementById('locQ'),v=el.value.trim();if(!v){tip('Masukkan nama kota terlebih dahulu.',true);return;}post('/api/location_manual','city='+encodeURIComponent(v));el.value='';}
+function saveLang(){var el=document.getElementById('langSel');if(!el)return;post('/api/launcher_lang','lang='+encodeURIComponent(el.value));}
+function saveBoot(){var el=document.getElementById('bootSel');if(!el)return;post('/api/start_on_boot','pkg='+encodeURIComponent(el.value));}
+function resetBoot(){post('/api/start_on_boot','reset=1');}
+function syncBootSelect(){
+  var sel=document.getElementById('bootSel');if(!sel)return;
+  var cur=window._bootPkg||'';
+  var h='<option value="">Mati (Tetap di Beranda)</option>';
+  var found=(cur==='');
+  (_apps||[]).forEach(function(a){
+    var selected=(a.pkg===cur)?' selected':'';
+    if(a.pkg===cur)found=true;
+    h+='<option value="'+esc(a.pkg)+'"'+selected+'>'+esc(a.name)+'</option>';
+  });
+  if(!found&&cur){h+='<option value="'+esc(cur)+'" selected>'+esc(window._bootLabel||cur)+'</option>';}
+  sel.innerHTML=h;
+  sel.value=cur;
+}
 function xhrUpload(url,blob,label){
   return new Promise(function(res,rej){
     var p=document.getElementById('fProg'),b=document.getElementById('fBar'),st=document.getElementById('fStat');
@@ -2355,7 +2468,7 @@ function renderApps(){
   box.innerHTML=h;
 }
 async function loadApps(){
-  try{var r=await fetch('/api/apps');var j=await r.json();_apps=j.apps||[];_appsLoaded=true;_appsErr=false;renderApps();}
+  try{var r=await fetch('/api/apps');var j=await r.json();_apps=j.apps||[];_appsLoaded=true;_appsErr=false;renderApps();syncBootSelect();}
   catch(e){_appsErr=true;renderApps();}
 }
 function setToggle(id,label,on){
@@ -2391,6 +2504,15 @@ async function load(){
     if(lb&&j.locMode)lb.textContent=j.locAuto?'Otomatis':'Manual';
     if(li&&j.locCity)li.textContent=j.locCity+' ('+j.locMode+')';
     if(la){la.classList.toggle('active-state',!!j.locAuto);la.setAttribute('aria-pressed',j.locAuto?'true':'false');}
+    var ls=document.getElementById('langSel');
+    if(ls&&typeof j.launcherLang==='string')ls.value=j.launcherLang;
+    window._bootPkg=typeof j.bootPkg==='string'?j.bootPkg:'';
+    window._bootLabel=j.bootLabel||'Mati';
+    var bb=document.getElementById('bootBadge');
+    if(bb)bb.textContent=(j.bootLabel||'Mati')+(j.bootOverride?'':' · Tema');
+    var br=document.getElementById('bootResetBtn');
+    if(br){br.disabled=!j.bootOverride;br.textContent=j.bootOverride?'Ikuti Default Tema (Reset)':'Mengikuti Default Tema';}
+    syncBootSelect();
     var arr=j.reminders||[];
     if(!arr.length){rems.innerHTML='<div class="state-msg">Belum ada pengingat tayangan. Tambahkan lewat kolom di atas.</div>';}
     else{
