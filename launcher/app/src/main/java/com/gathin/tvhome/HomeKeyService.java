@@ -240,11 +240,10 @@ public class HomeKeyService extends AccessibilityService {
         }
         // power_on_home, off by default. Not with boot_to_live_tv, or with Live TV picked as the Open on start app:
         // those open Live TV on purpose at boot.
-        String openOnStart = config.openOnStartChoice
-                ? getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getString(OpenOnStart.KEY, "") : "";
-        powerOnLiveTv = config.powerOnHome && !config.bootToLiveTv && !config.liveTvPackage.equals(openOnStart)
+        String openOnStart = OpenOnStart.effective(this, config.bootToLiveTv, config.liveTvPackage);
+        powerOnLiveTv = config.powerOnHome && !config.liveTvPackage.equals(openOnStart)
                 ? config.liveTvPackage : "";
-        powerOnAlways = config.powerOnHomeAlways && !config.bootToLiveTv && openOnStart.isEmpty();
+        powerOnAlways = config.powerOnHomeAlways && openOnStart.isEmpty();
         if (!powerOnLiveTv.isEmpty() || powerOnAlways) {
             armPowerOnHome();
         } else if (screenOnReceiver != null) {

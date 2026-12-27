@@ -2,6 +2,7 @@ package com.gathin.tvhome;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -17,6 +18,21 @@ final class OpenOnStart {
     static final String BOOT_KEY = "live_tv_boot";
 
     private OpenOnStart() {
+    }
+
+    /** Whether the user explicitly saved a Start on Boot choice (including empty string = Off). */
+    static boolean hasOverride(Context ctx) {
+        return ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE).contains(KEY);
+    }
+
+    /** Manual Start on Boot choice if saved ("" = explicit Off), otherwise theme/config.json boot_to_live_tv. */
+    static String effective(Context ctx, boolean bootToLiveTv, String liveTvPkg) {
+        SharedPreferences sp = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+        if (sp.contains(KEY)) {
+            String v = sp.getString(KEY, "");
+            return v != null ? v.trim() : "";
+        }
+        return bootToLiveTv && liveTvPkg != null ? liveTvPkg.trim() : "";
     }
 
     /** Whether the first Home of this boot opens {@code pkg}: a known boot not handled yet, and an app that is not

@@ -7065,19 +7065,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      *  low-memory TV the app can push the launcher out of memory, and an apply() still in flight was lost then, so
      *  every Home press opened the app again. */
     private boolean openLiveTvAfterBoot() {
-        String app = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
-                .getString(OpenOnStart.KEY, "");
-        if (!bootToLiveTv && app.isEmpty()) return false;
+        String target = OpenOnStart.effective(this, bootToLiveTv, liveTvPkg);
+        if (target.isEmpty()) return false;
         int boot = OpenOnStart.boot(this);
         SharedPreferences prefs = getSharedPreferences(OpenOnStart.BOOT_PREFS, MODE_PRIVATE);
-        String target = bootToLiveTv ? liveTvPkg : app;
         if (!OpenOnStart.due(boot, prefs.getInt(OpenOnStart.BOOT_KEY, -1), target, getPackageName())) return false;
         if (!prefs.edit().putInt(OpenOnStart.BOOT_KEY, boot).commit()) return false;
-        if (bootToLiveTv && bootInputId != null) {
+        boolean isConfigLiveTv = bootToLiveTv && target.equals(liveTvPkg);
+        if (isConfigLiveTv && bootInputId != null && !OpenOnStart.hasOverride(this)) {
             openInput(bootInputId);
             return true;
         }
-        Intent i = bootToLiveTv ? liveTvIntent() : OpenOnStart.intent(getPackageManager(), app);
+        Intent i = isConfigLiveTv ? liveTvIntent() : OpenOnStart.intent(getPackageManager(), target);
         if (i == null) return false;
         return openWhenReady(i);
     }
@@ -7662,8 +7661,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private String startOnBootSummary() {
-        String pkg = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getString(OpenOnStart.KEY, "");
-        if (pkg == null || pkg.isEmpty()) return LauncherLocale.pick(this, "Mati", "Off");
+        String pkg = OpenOnStart.effective(this, bootToLiveTv, liveTvPkg);
+        if (pkg.isEmpty()) return LauncherLocale.pick(this, "Mati", "Off");
         try {
             PackageManager pm = getPackageManager();
             return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
@@ -7691,7 +7690,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         String[] labels = new String[apps.size() + 1];
         labels[0] = LauncherLocale.pick(this, "Mati (Tetap di Beranda)", "Off (Stay on Home)");
         SharedPreferences prefs = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE);
-        String current = prefs.getString(OpenOnStart.KEY, "");
+        String current = OpenOnStart.effective(this, bootToLiveTv, liveTvPkg);
         int checked = 0;
         for (int i = 0; i < apps.size(); i++) {
             labels[i + 1] = apps.get(i)[0];
@@ -7702,7 +7701,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
                     if (which == 0) {
-                        prefs.edit().remove(OpenOnStart.KEY).apply();
+                        prefs.edit().putString(OpenOnStart.KEY, "").apply();
                         Toast.makeText(this, LauncherLocale.pick(this,
                                 "Start on Boot dimatikan (buka Beranda)", "Start on Boot disabled"), Toast.LENGTH_SHORT).show();
                     } else {
