@@ -2,11 +2,15 @@ package com.gathin.tvhome;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Base64;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
@@ -45,12 +49,10 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 /**
- * Pure-Java Android TV Remote Protocol v2 client connecting to the STB's own
- * com.google.android.tv.remote.service on 127.0.0.1:6467 (PIN pairing) and
- * 127.0.0.1:6466 (full hardware-equivalent key & IME injection across ALL apps).
- *
- * Uses zero external libraries: hand-coded minimal protobuf wire framing and a
- * self-signed X.509 v3 RSA-2048 client certificate stored in private filesDir.
+ * Pure-Java dual-protocol Android TV Remote client (v1 JSON/Binary + v2 Protobuf)
+ * connecting to the STB's own com.google.android.tv.remote.service on:
+ * - 127.0.0.1:6467 (PIN pairing: 4-char hex for v1 / 6-char hex for v2)
+ * - 127.0.0.1:6466 (full hardware-equivalent key & IME injection across ALL apps)
  */
 final class AtvRemoteV2 {
     private static final String TAG = "AtvRemoteV2";
@@ -59,19 +61,27 @@ final class AtvRemoteV2 {
     private static final int REMOTE_PORT = 6466;
     private static final String PREFS = "atv_remote_v2";
     private static final String KEY_PAIRED = "paired";
+    private static final String KEY_PROTO = "proto_ver"; // 1 or 2
     private static final String KEY_SERVER_NAME = "server_name";
     private static final String CERT_FILE = "atv_v2_cert.der";
     private static final String PRIV_FILE = "atv_v2_key.pk8";
 
-    // Feature flags from androidtvremote2: PING|KEY|IME|UNKNOWN_1|POWER|VOLUME|APP_LINK
+    // v2 feature flags: PING|KEY|IME|UNKNOWN_1|POWER|VOLUME|APP_LINK
     private static final int DESIRED_FEATURES = 1 | 2 | 4 | 16 | 32 | 64 | 512;
+
+    // v1 configuration packet (from androidtvremote v1 spec)
+    private static final byte[] V1_CONFIG = {
+            1, 0, 0, 21, 0, 0, 0, 1, 0, 0, 0, 1, 32, 3, 0, 0, 0, 0, 0, 0, 4, 't', 'e', 's', 't'
+    };
 
     private static Context appCtx;
     private static SSLContext sslCtx;
     private static X509Certificate clientCert;
     private static volatile boolean paired;
+    private static volatile int protoVer = 1;
     private static volatile boolean connected;
     private static volatile boolean pairing;
+    private static volatile int pairProtoVer = 1;
     private static volatile String lastError = "";
     private static volatile String serverName = "";
 
@@ -83,6 +93,7 @@ final class AtvRemoteV2 {
     // Remote control session state (port 6466)
     private static SSLSocket remoteSock;
     private static OutputStream remoteOut;
+    private static volatile boolean v1Configured;
     private static volatile int activeFeatures = DESIRED_FEATURES;
     private static volatile int imeCounter;
     private static volatile int imeFieldCounter;
@@ -101,23 +112,17 @@ final class AtvRemoteV2 {
         appCtx = ctx.getApplicationContext();
         SharedPreferences sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         paired = sp.getBoolean(KEY_PAIRED, false);
+        protoVer = sp.getInt(KEY_PROTO, 1);
         serverName = sp.getString(KEY_SERVER_NAME, "");
         if (paired) {
             ensureIdentityAndConnectAsync();
         }
     }
 
-    static boolean isPaired() {
-        return paired;
-    }
-
-    static boolean isConnected() {
-        return connected && remoteOut != null;
-    }
-
-    static boolean isPairing() {
-        return pairing;
-    }
+    static boolean isPaired() { return paired; }
+    static boolean isConnected() { return connected && remoteOut != null; }
+    static boolean isPairing() { return pairing; }
+    static int getPinLength() { return (pairing ? pairProtoVer : protoVer) == 1 ? 4 : 6; }
 
     static JSONObject statusJson() {
         JSONObject o = new JSONObject();
@@ -125,6 +130,8 @@ final class AtvRemoteV2 {
             o.put("paired", paired);
             o.put("connected", isConnected());
             o.put("pairing", pairing);
+            o.put("proto", protoVer);
+            o.put("pinLen", getPinLength());
             o.put("serverName", serverName == null ? "" : serverName);
             o.put("error", lastError == null ? "" : lastError);
         } catch (Throwable ignored) {}
@@ -136,23 +143,17 @@ final class AtvRemoteV2 {
         File dir = appCtx.getFilesDir();
         File certF = new File(dir, CERT_FILE);
         File keyF = new File(dir, PRIV_FILE);
-        PrivateKey priv;
-        X509Certificate cert;
+        PrivateKey priv = null;
+        X509Certificate cert = null;
         if (certF.exists() && keyF.exists()) {
             try {
-                byte[] cBytes = readAll(certF);
-                byte[] kBytes = readAll(keyF);
                 CertificateFactory cf = CertificateFactory.getInstance("X.509");
-                cert = (X509Certificate) cf.generateCertificate(new java.io.ByteArrayInputStream(cBytes));
-                priv = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(kBytes));
+                cert = (X509Certificate) cf.generateCertificate(new java.io.ByteArrayInputStream(readAll(certF)));
+                priv = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(readAll(keyF)));
             } catch (Throwable t) {
                 Log.w(TAG, "Regenerating client cert: " + t.getMessage());
-                cert = null;
-                priv = null;
+                cert = null; priv = null;
             }
-        } else {
-            cert = null;
-            priv = null;
         }
         if (cert == null || priv == null) {
             KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
@@ -190,10 +191,13 @@ final class AtvRemoteV2 {
                 lastError = "Cert error: " + t.getMessage();
                 Log.w(TAG, "init failed: " + t);
             }
-        }, "atv-v2-init").start();
+        }, "atv-remote-init").start();
     }
 
-    /** Starts pairing on 127.0.0.1:6467 so the TV shows the official 6-character hex PIN. */
+    /**
+     * Starts PIN pairing on 127.0.0.1:6467.
+     * Auto-detects Remote Service v1 (JSON Polo, 4-char hex PIN) vs v2 (Protobuf, 6-char hex PIN).
+     */
     static JSONObject startPairing() {
         final JSONObject[] res = {new JSONObject()};
         try {
@@ -205,61 +209,20 @@ final class AtvRemoteV2 {
                     lastError = "";
                     pairing = false;
 
-                    SSLSocket s = (SSLSocket) sslCtx.getSocketFactory().createSocket();
-                    s.setSoTimeout(10_000);
-                    s.connect(new InetSocketAddress(HOST, PAIRING_PORT), 4000);
-                    s.startHandshake();
-                    Certificate[] peerCerts = s.getSession().getPeerCertificates();
-                    if (peerCerts.length == 0 || !(peerCerts[0] instanceof X509Certificate)) {
-                        throw new IOException("Sertifikat TV tidak ditemukan");
-                    }
-                    synchronized (PAIR_LOCK) {
-                        pairSock = s;
-                        pairServerCert = (X509Certificate) peerCerts[0];
+                    // Try v1 JSON Polo first (Android TV Remote Service 4.x)
+                    if (tryStartPairingV1()) {
+                        pairProtoVer = 1;
+                        pairing = true;
+                        res[0].put("ok", true).put("pairing", true).put("proto", 1).put("pinLen", 4)
+                                .put("msg", "Lihat kode 4 karakter di layar TV, lalu masukkan di sini.");
+                        return;
                     }
 
-                    OutputStream out = s.getOutputStream();
-                    InputStream in = s.getInputStream();
-
-                    // 1. PairingRequest
-                    Proto req = new Proto().varint(1, 2).varint(2, 200)
-                            .msg(10, new Proto().str(1, "atvremote").str(2, "CleanYourTV Web Remote"));
-                    writeFrame(out, req.toByteArray());
-
-                    // 2. Expect PairingRequestAck (field 11)
-                    byte[] f1 = readFrame(in);
-                    int st1 = readStatus(f1);
-                    if (st1 != 200) throw new IOException("PairingRequest ditolak (" + st1 + ")");
-                    String srvName = readNestedString(f1, 11, 1);
-                    if (srvName != null && !srvName.isEmpty()) serverName = srvName;
-
-                    // 3. Options (input HEX len 6, preferred role INPUT=1)
-                    Proto opts = new Proto().varint(1, 2).varint(2, 200)
-                            .msg(20, new Proto()
-                                    .msg(1, new Proto().varint(1, 3).varint(2, 6))
-                                    .varint(3, 1));
-                    writeFrame(out, opts.toByteArray());
-
-                    // 4. Expect Options (field 20)
-                    byte[] f2 = readFrame(in);
-                    int st2 = readStatus(f2);
-                    if (st2 != 200) throw new IOException("Options ditolak (" + st2 + ")");
-
-                    // 5. Configuration (HEX len 6, client_role INPUT=1)
-                    Proto cfg = new Proto().varint(1, 2).varint(2, 200)
-                            .msg(30, new Proto()
-                                    .msg(1, new Proto().varint(1, 3).varint(2, 6))
-                                    .varint(2, 1));
-                    writeFrame(out, cfg.toByteArray());
-
-                    // 6. Expect ConfigurationAck (field 31) -> TV displays 6-char hex PIN!
-                    byte[] f3 = readFrame(in);
-                    int st3 = readStatus(f3);
-                    if (st3 != 200) throw new IOException("Configuration ditolak (" + st3 + ")");
-
-                    s.setSoTimeout(90_000);
+                    // Fallback to v2 Protobuf (Android TV Remote Service 5.x+)
+                    tryStartPairingV2();
+                    pairProtoVer = 2;
                     pairing = true;
-                    res[0].put("ok", true).put("pairing", true)
+                    res[0].put("ok", true).put("pairing", true).put("proto", 2).put("pinLen", 6)
                             .put("msg", "Lihat kode 6 karakter di layar TV, lalu masukkan di sini.");
                 } catch (Throwable t) {
                     closePairSock();
@@ -278,13 +241,121 @@ final class AtvRemoteV2 {
         return res[0];
     }
 
-    /** Completes pairing using the 6-character hex PIN shown on the TV screen. */
+    private static SSLSocket openPairSocket() throws Exception {
+        SSLSocket s = (SSLSocket) sslCtx.getSocketFactory().createSocket();
+        s.setSoTimeout(8_000);
+        s.connect(new InetSocketAddress(HOST, PAIRING_PORT), 4000);
+        s.startHandshake();
+        Certificate[] peerCerts = s.getSession().getPeerCertificates();
+        if (peerCerts.length == 0 || !(peerCerts[0] instanceof X509Certificate)) {
+            s.close();
+            throw new IOException("Sertifikat TV tidak ditemukan");
+        }
+        synchronized (PAIR_LOCK) {
+            pairSock = s;
+            pairServerCert = (X509Certificate) peerCerts[0];
+        }
+        return s;
+    }
+
+    private static boolean tryStartPairingV1() {
+        try {
+            SSLSocket s = openPairSocket();
+            OutputStream out = s.getOutputStream();
+            InputStream in = s.getInputStream();
+
+            JSONObject req = new JSONObject()
+                    .put("protocol_version", 1)
+                    .put("status", 200)
+                    .put("type", 10)
+                    .put("payload", new JSONObject()
+                            .put("service_name", "androidtvremote")
+                            .put("client_name", "CleanYourTV Remote"));
+            writeV1Json(out, req);
+            JSONObject r1 = readV1Json(in);
+            if (r1.optInt("status", -1) != 200 || r1.optInt("type", -1) != 11) {
+                closePairSock();
+                return false;
+            }
+
+            JSONObject enc = new JSONObject().put("symbol_length", 4).put("type", 3);
+            JSONObject opts = new JSONObject()
+                    .put("protocol_version", 1)
+                    .put("status", 200)
+                    .put("type", 20)
+                    .put("payload", new JSONObject()
+                            .put("output_encodings", new JSONArray().put(enc))
+                            .put("input_encodings", new JSONArray().put(enc))
+                            .put("preferred_role", 1));
+            writeV1Json(out, opts);
+            JSONObject r2 = readV1Json(in);
+            if (r2.optInt("status", -1) != 200 || r2.optInt("type", -1) != 20) {
+                closePairSock();
+                return false;
+            }
+
+            JSONObject cfg = new JSONObject()
+                    .put("protocol_version", 1)
+                    .put("status", 200)
+                    .put("type", 30)
+                    .put("payload", new JSONObject()
+                            .put("encoding", new JSONObject().put("symbol_length", 4).put("type", 3))
+                            .put("client_role", 1));
+            writeV1Json(out, cfg);
+            JSONObject r3 = readV1Json(in);
+            if (r3.optInt("status", -1) != 200 || r3.optInt("type", -1) != 31) {
+                closePairSock();
+                return false;
+            }
+
+            s.setSoTimeout(90_000);
+            Log.i(TAG, "Pairing v1 ready — 4-char hex PIN shown on TV");
+            return true;
+        } catch (Throwable t) {
+            Log.i(TAG, "v1 pairing probe skipped: " + t.getMessage());
+            closePairSock();
+            return false;
+        }
+    }
+
+    private static void tryStartPairingV2() throws Exception {
+        SSLSocket s = openPairSocket();
+        OutputStream out = s.getOutputStream();
+        InputStream in = s.getInputStream();
+
+        Proto req = new Proto().varint(1, 2).varint(2, 200)
+                .msg(10, new Proto().str(1, "atvremote").str(2, "CleanYourTV Remote"));
+        writeVarintFrame(out, req.toByteArray());
+        byte[] f1 = readVarintFrame(in);
+        if (readStatus(f1) != 200) throw new IOException("PairingRequest v2 ditolak (" + readStatus(f1) + ")");
+        String srv = readNestedString(f1, 11, 1);
+        if (srv != null && !srv.isEmpty()) serverName = srv;
+
+        Proto opts = new Proto().varint(1, 2).varint(2, 200)
+                .msg(20, new Proto().msg(1, new Proto().varint(1, 3).varint(2, 6)).varint(3, 1));
+        writeVarintFrame(out, opts.toByteArray());
+        byte[] f2 = readVarintFrame(in);
+        if (readStatus(f2) != 200) throw new IOException("Options v2 ditolak (" + readStatus(f2) + ")");
+
+        Proto cfg = new Proto().varint(1, 2).varint(2, 200)
+                .msg(30, new Proto().msg(1, new Proto().varint(1, 3).varint(2, 6)).varint(2, 1));
+        writeVarintFrame(out, cfg.toByteArray());
+        byte[] f3 = readVarintFrame(in);
+        if (readStatus(f3) != 200) throw new IOException("Configuration v2 ditolak (" + readStatus(f3) + ")");
+
+        s.setSoTimeout(90_000);
+        Log.i(TAG, "Pairing v2 ready — 6-char hex PIN shown on TV");
+    }
+
+    /** Completes pairing using the 4-char (v1) or 6-char (v2) hex PIN shown on the TV screen. */
     static JSONObject finishPairing(String rawPin) {
         final JSONObject[] res = {new JSONObject()};
+        final int expectedLen = pairProtoVer == 1 ? 4 : 6;
         final String pin = rawPin == null ? "" : rawPin.trim().replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
-        if (!pin.matches("[0-9A-F]{6}")) {
+        if (!pin.matches("[0-9A-F]{" + expectedLen + "}")) {
             try {
-                return res[0].put("ok", false).put("msg", "PIN harus tepat 6 karakter heksadesimal (0-9, A-F).");
+                return res[0].put("ok", false)
+                        .put("msg", "PIN harus tepat " + expectedLen + " karakter heksadesimal (0-9, A-F).");
             } catch (Throwable ignored) { return res[0]; }
         }
         try {
@@ -297,7 +368,7 @@ final class AtvRemoteV2 {
                         srvCert = pairServerCert;
                     }
                     if (s == null || srvCert == null || s.isClosed()) {
-                        throw new IOException("Sesi pairing belum aktif atau kedaluwarsa. Tekan Mulai Pairing lagi.");
+                        throw new IOException("Sesi pairing belum aktif atau kedaluwarsa. Tekan Tampilkan PIN lagi.");
                     }
 
                     RSAPublicKey cliPub = (RSAPublicKey) clientCert.getPublicKey();
@@ -314,36 +385,49 @@ final class AtvRemoteV2 {
                     byte[] hash = md.digest();
 
                     if ((hash[0] & 0xFF) != expectedFirst) {
-                        throw new IOException("PIN tidak cocok. Periksa kembali 6 karakter di layar TV.");
+                        throw new IOException("PIN tidak cocok. Periksa kembali " + expectedLen + " karakter di layar TV.");
                     }
 
-                    Proto secret = new Proto().varint(1, 2).varint(2, 200)
-                            .msg(40, new Proto().bytes(1, hash));
-                    writeFrame(s.getOutputStream(), secret.toByteArray());
-
-                    byte[] ack = readFrame(s.getInputStream());
-                    int st = readStatus(ack);
-                    if (st != 200) {
-                        throw new IOException("PIN ditolak TV (" + st + "). Ulangi pairing.");
+                    if (pairProtoVer == 1) {
+                        JSONObject sec = new JSONObject()
+                                .put("protocol_version", 1)
+                                .put("status", 200)
+                                .put("type", 40)
+                                .put("payload", new JSONObject()
+                                        .put("secret", Base64.encodeToString(hash, Base64.NO_WRAP)));
+                        writeV1Json(s.getOutputStream(), sec);
+                        JSONObject ack = readV1Json(s.getInputStream());
+                        if (ack.optInt("status", -1) != 200 || ack.optInt("type", -1) != 41) {
+                            throw new IOException("PIN ditolak TV (status " + ack.optInt("status", -1) + ").");
+                        }
+                    } else {
+                        Proto secret = new Proto().varint(1, 2).varint(2, 200)
+                                .msg(40, new Proto().bytes(1, hash));
+                        writeVarintFrame(s.getOutputStream(), secret.toByteArray());
+                        byte[] ack = readVarintFrame(s.getInputStream());
+                        int st = readStatus(ack);
+                        if (st != 200) {
+                            throw new IOException("PIN ditolak TV (" + st + ").");
+                        }
                     }
 
                     closePairSock();
                     pairing = false;
                     paired = true;
+                    protoVer = pairProtoVer;
                     lastError = "";
                     appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                             .putBoolean(KEY_PAIRED, true)
+                            .putInt(KEY_PROTO, protoVer)
                             .putString(KEY_SERVER_NAME, serverName == null ? "" : serverName)
                             .apply();
                     startRemoteLoop();
-                    res[0].put("ok", true).put("paired", true)
-                            .put("msg", "Pairing berhasil! Remote penuh kini aktif di semua aplikasi.");
+                    res[0].put("ok", true).put("paired", true).put("proto", protoVer)
+                            .put("msg", "Pairing berhasil (TV Remote v" + protoVer + ")! Remote penuh kini aktif di semua aplikasi.");
                 } catch (Throwable t) {
                     lastError = t.getMessage() == null ? "PIN salah" : t.getMessage();
                     Log.w(TAG, "finishPairing err: " + t);
-                    try {
-                        res[0].put("ok", false).put("msg", lastError);
-                    } catch (Throwable ignored) {}
+                    try { res[0].put("ok", false).put("msg", lastError); } catch (Throwable ignored) {}
                 }
             }).get();
         } catch (Throwable t) {
@@ -356,6 +440,7 @@ final class AtvRemoteV2 {
         paired = false;
         pairing = false;
         connected = false;
+        v1Configured = false;
         lastError = "";
         closePairSock();
         closeRemoteSock();
@@ -368,17 +453,42 @@ final class AtvRemoteV2 {
 
     static boolean sendKey(int keyCode) {
         if (!paired || !connected || remoteOut == null) return false;
+        if (protoVer == 1) {
+            if (keyCode < 0 || keyCode > 255) return false;
+            final byte code = (byte) keyCode;
+            SEND_EXEC.execute(() -> {
+                try {
+                    synchronized (WRITE_LOCK) {
+                        if (remoteOut == null) return;
+                        byte[] press = {1, 2, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, code};
+                        remoteOut.write(press);
+                        remoteOut.flush();
+                    }
+                    Thread.sleep(45L);
+                    synchronized (WRITE_LOCK) {
+                        if (remoteOut == null) return;
+                        byte[] release = {1, 2, 0, 16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, code};
+                        remoteOut.write(release);
+                        remoteOut.flush();
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "v1 sendKey failed: " + t.getMessage());
+                    closeRemoteSock();
+                }
+            });
+            return true;
+        }
         try {
             byte[] payload = new Proto()
-                    .msg(10, new Proto().varint(1, keyCode).varint(2, 3)) // direction = SHORT(3)
+                    .msg(10, new Proto().varint(1, keyCode).varint(2, 3))
                     .toByteArray();
             SEND_EXEC.execute(() -> {
                 try {
                     synchronized (WRITE_LOCK) {
-                        if (remoteOut != null) writeFrame(remoteOut, payload);
+                        if (remoteOut != null) writeVarintFrame(remoteOut, payload);
                     }
                 } catch (Throwable t) {
-                    Log.w(TAG, "sendKey failed: " + t.getMessage());
+                    Log.w(TAG, "v2 sendKey failed: " + t.getMessage());
                     closeRemoteSock();
                 }
             });
@@ -390,14 +500,10 @@ final class AtvRemoteV2 {
 
     static boolean sendText(String text) {
         if (!paired || !connected || remoteOut == null || text == null || text.isEmpty()) return false;
+        if (protoVer != 2) return false; // v1 text uses Accessibility fallback
         try {
-            Proto editObj = new Proto()
-                    .varint(1, 0) // start
-                    .varint(2, 0) // end
-                    .str(3, text);
-            Proto editInfo = new Proto()
-                    .varint(1, 1) // insert
-                    .msg(2, editObj);
+            Proto editObj = new Proto().varint(1, 0).varint(2, 0).str(3, text);
+            Proto editInfo = new Proto().varint(1, 1).msg(2, editObj);
             Proto batch = new Proto()
                     .varint(1, hasImeCounter ? imeCounter : 1)
                     .varint(2, hasImeFieldCounter ? imeFieldCounter : 1)
@@ -406,10 +512,10 @@ final class AtvRemoteV2 {
             SEND_EXEC.execute(() -> {
                 try {
                     synchronized (WRITE_LOCK) {
-                        if (remoteOut != null) writeFrame(remoteOut, payload);
+                        if (remoteOut != null) writeVarintFrame(remoteOut, payload);
                     }
                 } catch (Throwable t) {
-                    Log.w(TAG, "sendText failed: " + t.getMessage());
+                    Log.w(TAG, "v2 sendText failed: " + t.getMessage());
                     closeRemoteSock();
                 }
             });
@@ -429,26 +535,45 @@ final class AtvRemoteV2 {
                     ensureIdentity();
                     SSLSocket s = (SSLSocket) sslCtx.getSocketFactory().createSocket();
                     s.setTcpNoDelay(true);
-                    s.setSoTimeout(30_000);
+                    s.setSoTimeout(protoVer == 1 ? 0 : 30_000);
                     s.connect(new InetSocketAddress(HOST, REMOTE_PORT), 4000);
                     s.startHandshake();
                     synchronized (WRITE_LOCK) {
                         remoteSock = s;
                         remoteOut = s.getOutputStream();
+                        v1Configured = false;
                     }
                     InputStream in = s.getInputStream();
-                    Log.i(TAG, "Connected to Android TV Remote v2 port " + REMOTE_PORT);
+                    Log.i(TAG, "Connected to Android TV Remote v" + protoVer + " port " + REMOTE_PORT);
                     backoffMs = 1000L;
 
-                    while (paired && !shuttingDown && !s.isClosed()) {
-                        byte[] frame = readFrame(in);
-                        handleRemoteMessage(frame);
+                    if (protoVer == 1) {
+                        synchronized (WRITE_LOCK) {
+                            remoteOut.write(V1_CONFIG);
+                            remoteOut.flush();
+                        }
+                        byte[] buf = new byte[1024];
+                        while (paired && !shuttingDown && !s.isClosed()) {
+                            int n = in.read(buf);
+                            if (n < 0) break;
+                            if (!v1Configured && n >= 3 && buf[0] == 1 && buf[1] == 7 && buf[2] == 0) {
+                                v1Configured = true;
+                                connected = true;
+                                lastError = "";
+                                Log.i(TAG, "Remote v1 ACTIVE on port " + REMOTE_PORT);
+                            }
+                        }
+                    } else {
+                        while (paired && !shuttingDown && !s.isClosed()) {
+                            byte[] frame = readVarintFrame(in);
+                            handleRemoteV2Message(frame);
+                        }
                     }
                 } catch (Throwable t) {
                     String m = t.getMessage();
                     if (paired) {
                         lastError = m == null ? "Terputus" : m;
-                        Log.w(TAG, "Remote v2 loop disconnected: " + lastError);
+                        Log.w(TAG, "Remote loop disconnected: " + lastError);
                     }
                 } finally {
                     closeRemoteSock();
@@ -457,12 +582,12 @@ final class AtvRemoteV2 {
                 try { Thread.sleep(backoffMs); } catch (InterruptedException ignored) { break; }
                 backoffMs = Math.min(8000L, backoffMs * 2L);
             }
-        }, "atv-v2-remote");
+        }, "atv-remote-conn");
         remoteLoopThread.setDaemon(true);
         remoteLoopThread.start();
     }
 
-    private static void handleRemoteMessage(byte[] frame) throws IOException {
+    private static void handleRemoteV2Message(byte[] frame) throws IOException {
         int[] p = {0};
         while (p[0] < frame.length) {
             long tag = readVarintLong(frame, p);
@@ -473,29 +598,23 @@ final class AtvRemoteV2 {
                 if (p[0] + len > frame.length) break;
                 byte[] sub = Arrays.copyOfRange(frame, p[0], p[0] + len);
                 p[0] += len;
-                if (field == 1) { // remote_configure
+                if (field == 1) {
                     int sup = (int) readNestedVarint(sub, 1, DESIRED_FEATURES);
                     activeFeatures = (sup & DESIRED_FEATURES);
                     if (activeFeatures == 0) activeFeatures = DESIRED_FEATURES;
                     Proto reply = new Proto().msg(1, new Proto()
                             .varint(1, activeFeatures)
-                            .msg(2, new Proto()
-                                    .varint(3, 1)
-                                    .str(4, "1")
-                                    .str(5, "atvremote")
-                                    .str(6, "1.0.0")));
-                    sendRaw(reply.toByteArray());
-                } else if (field == 2) { // remote_set_active
-                    Proto reply = new Proto().msg(2, new Proto().varint(1, activeFeatures));
-                    sendRaw(reply.toByteArray());
+                            .msg(2, new Proto().varint(3, 1).str(4, "1").str(5, "atvremote").str(6, "1.0.0")));
+                    sendRawV2(reply.toByteArray());
+                } else if (field == 2) {
+                    sendRawV2(new Proto().msg(2, new Proto().varint(1, activeFeatures)).toByteArray());
                     connected = true;
                     lastError = "";
                     Log.i(TAG, "Remote v2 ACTIVE features=" + activeFeatures);
-                } else if (field == 8) { // remote_ping_request
+                } else if (field == 8) {
                     int val1 = (int) readNestedVarint(sub, 1, 0);
-                    Proto reply = new Proto().msg(9, new Proto().varint(1, val1));
-                    sendRaw(reply.toByteArray());
-                } else if (field == 20) { // remote_ime_key_inject
+                    sendRawV2(new Proto().msg(9, new Proto().varint(1, val1)).toByteArray());
+                } else if (field == 20) {
                     byte[] appInfo = readNestedBytes(sub, 1);
                     if (appInfo != null) {
                         imeCounter = (int) readNestedVarint(appInfo, 1, 0);
@@ -506,17 +625,15 @@ final class AtvRemoteV2 {
                         imeFieldCounter = (int) readNestedVarint(tfs, 1, 0);
                         hasImeFieldCounter = imeFieldCounter > 0;
                     }
-                } else if (field == 22) { // remote_ime_show_request
+                } else if (field == 22) {
                     byte[] tfs = readNestedBytes(sub, 2);
                     if (tfs != null) {
                         imeFieldCounter = (int) readNestedVarint(tfs, 1, 0);
                         hasImeFieldCounter = imeFieldCounter > 0;
                     }
-                } else if (field == 40) { // remote_start
+                } else if (field == 40) {
                     connected = true;
                     lastError = "";
-                } else if (field == 3) { // remote_error
-                    Log.w(TAG, "Received remote_error from TV");
                 }
             } else if (wt == 0) {
                 readVarintLong(frame, p);
@@ -530,9 +647,9 @@ final class AtvRemoteV2 {
         }
     }
 
-    private static void sendRaw(byte[] data) throws IOException {
+    private static void sendRawV2(byte[] data) throws IOException {
         synchronized (WRITE_LOCK) {
-            if (remoteOut != null) writeFrame(remoteOut, data);
+            if (remoteOut != null) writeVarintFrame(remoteOut, data);
         }
     }
 
@@ -548,6 +665,7 @@ final class AtvRemoteV2 {
 
     private static void closeRemoteSock() {
         connected = false;
+        v1Configured = false;
         synchronized (WRITE_LOCK) {
             remoteOut = null;
             if (remoteSock != null) {
@@ -557,8 +675,26 @@ final class AtvRemoteV2 {
         }
     }
 
-    // ---- Varint-prefixed protobuf framing ----
-    private static void writeFrame(OutputStream out, byte[] payload) throws IOException {
+    // ---- v1 4-byte Big-Endian JSON framing ----
+    private static void writeV1Json(OutputStream out, JSONObject obj) throws IOException {
+        byte[] b = obj.toString().getBytes(StandardCharsets.UTF_8);
+        DataOutputStream dos = new DataOutputStream(out);
+        dos.writeInt(b.length);
+        dos.write(b);
+        dos.flush();
+    }
+
+    private static JSONObject readV1Json(InputStream in) throws Exception {
+        DataInputStream dis = new DataInputStream(in);
+        int len = dis.readInt();
+        if (len <= 0 || len > 65536) throw new IOException("Invalid v1 frame len: " + len);
+        byte[] b = new byte[len];
+        dis.readFully(b);
+        return new JSONObject(new String(b, StandardCharsets.UTF_8));
+    }
+
+    // ---- v2 varint-prefixed protobuf framing ----
+    private static void writeVarintFrame(OutputStream out, byte[] payload) throws IOException {
         ByteArrayOutputStream bos = new ByteArrayOutputStream(payload.length + 5);
         writeVarint(bos, payload.length);
         bos.write(payload);
@@ -566,9 +702,8 @@ final class AtvRemoteV2 {
         out.flush();
     }
 
-    private static byte[] readFrame(InputStream in) throws IOException {
-        int len = 0;
-        int shift = 0;
+    private static byte[] readVarintFrame(InputStream in) throws IOException {
+        int len = 0, shift = 0;
         while (true) {
             int b = in.read();
             if (b < 0) throw new EOFException("EOF reading frame length");
@@ -598,23 +733,11 @@ final class AtvRemoteV2 {
     }
 
     private static int readVarint(byte[] b, int[] posRef) {
-        long res = 0;
-        int shift = 0;
-        int pos = posRef[0];
-        while (pos < b.length) {
-            int v = b[pos++] & 0xFF;
-            res |= (long) (v & 0x7F) << shift;
-            if ((v & 0x80) == 0) break;
-            shift += 7;
-        }
-        posRef[0] = pos;
-        return (int) res;
+        return (int) readVarintLong(b, posRef);
     }
 
     private static long readVarintLong(byte[] b, int[] posRef) {
-        long res = 0;
-        int shift = 0;
-        int pos = posRef[0];
+        long res = 0; int shift = 0; int pos = posRef[0];
         while (pos < b.length) {
             int v = b[pos++] & 0xFF;
             res |= (long) (v & 0x7F) << shift;
@@ -625,9 +748,7 @@ final class AtvRemoteV2 {
         return res;
     }
 
-    private static int readStatus(byte[] frame) {
-        return (int) readNestedVarint(frame, 2, -1);
-    }
+    private static int readStatus(byte[] frame) { return (int) readNestedVarint(frame, 2, -1); }
 
     private static long readNestedVarint(byte[] b, int wantField, long def) {
         int[] p = {0};
@@ -637,9 +758,8 @@ final class AtvRemoteV2 {
             if (wt == 0) {
                 long v = readVarintLong(b, p);
                 if (f == wantField) return v;
-            } else if (wt == 2) {
-                int len = readVarint(b, p); p[0] += len;
-            } else if (wt == 5) p[0] += 4;
+            } else if (wt == 2) { p[0] += readVarint(b, p); }
+            else if (wt == 5) p[0] += 4;
             else if (wt == 1) p[0] += 8;
             else break;
         }
@@ -656,9 +776,8 @@ final class AtvRemoteV2 {
                 if (p[0] + len > b.length) break;
                 if (f == wantField) return Arrays.copyOfRange(b, p[0], p[0] + len);
                 p[0] += len;
-            } else if (wt == 0) {
-                readVarintLong(b, p);
-            } else if (wt == 5) p[0] += 4;
+            } else if (wt == 0) { readVarintLong(b, p); }
+            else if (wt == 5) p[0] += 4;
             else if (wt == 1) p[0] += 8;
             else break;
         }
@@ -674,63 +793,41 @@ final class AtvRemoteV2 {
 
     private static final class Proto {
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Proto varint(int field, long val) {
-            writeVarint(out, ((long) field << 3));
-            writeVarint(out, val);
-            return this;
-        }
-        Proto bytes(int field, byte[] data) {
-            writeVarint(out, ((long) field << 3) | 2);
-            writeVarint(out, data.length);
-            out.write(data, 0, data.length);
-            return this;
-        }
-        Proto str(int field, String s) {
-            return bytes(field, s.getBytes(StandardCharsets.UTF_8));
-        }
-        Proto msg(int field, Proto child) {
-            return bytes(field, child.toByteArray());
-        }
+        Proto varint(int field, long val) { writeVarint(out, ((long) field << 3)); writeVarint(out, val); return this; }
+        Proto bytes(int field, byte[] data) { writeVarint(out, ((long) field << 3) | 2); writeVarint(out, data.length); out.write(data, 0, data.length); return this; }
+        Proto str(int field, String s) { return bytes(field, s.getBytes(StandardCharsets.UTF_8)); }
+        Proto msg(int field, Proto child) { return bytes(field, child.toByteArray()); }
         byte[] toByteArray() { return out.toByteArray(); }
     }
 
     // ---- Pure-Java ASN.1 DER self-signed X.509 v3 certificate generator ----
     private static byte[] buildSelfSignedX509Der(KeyPair kp, String cn) throws Exception {
-        byte[] sigAlg = derSeq(derOid(1, 2, 840, 113549, 1, 1, 11), derNull()); // sha256WithRSAEncryption
+        byte[] sigAlg = derSeq(derOid(1, 2, 840, 113549, 1, 1, 11), derNull());
         byte[] name = derSeq(derSet(derSeq(derOid(2, 5, 4, 3), derUtf8(cn))));
         SimpleDateFormat sdf = new SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US);
         sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
         long now = System.currentTimeMillis();
         byte[] validity = derSeq(
                 derUtcTime(sdf.format(new Date(now - 86_400_000L))),
-                derUtcTime(sdf.format(new Date(now + 10L * 365L * 86_400_000L)))
-        );
-        byte[] spki = kp.getPublic().getEncoded(); // already valid SubjectPublicKeyInfo DER
+                derUtcTime(sdf.format(new Date(now + 10L * 365L * 86_400_000L))));
+        byte[] spki = kp.getPublic().getEncoded();
         byte[] serial = derInt(new BigInteger(63, new SecureRandom()).add(BigInteger.ONE));
-        byte[] version = derCtx(0, derInt(BigInteger.valueOf(2))); // v3
-
+        byte[] version = derCtx(0, derInt(BigInteger.valueOf(2)));
         byte[] tbs = derSeq(version, serial, sigAlg, name, validity, name, spki);
         Signature sig = Signature.getInstance("SHA256withRSA");
         sig.initSign(kp.getPrivate());
         sig.update(tbs);
-        byte[] sigBytes = sig.sign();
-        return derSeq(tbs, sigAlg, derBitStr(sigBytes));
+        return derSeq(tbs, sigAlg, derBitStr(sig.sign()));
     }
 
     private static byte[] derTlv(int tag, byte[]... parts) {
-        int len = 0;
-        for (byte[] p : parts) len += p.length;
+        int len = 0; for (byte[] p : parts) len += p.length;
         ByteArrayOutputStream o = new ByteArrayOutputStream(len + 6);
         o.write(tag);
-        if (len < 128) {
-            o.write(len);
-        } else if (len < 256) {
-            o.write(0x81); o.write(len);
-        } else if (len < 65536) {
-            o.write(0x82); o.write((len >> 8) & 0xFF); o.write(len & 0xFF);
-        } else {
-            o.write(0x83); o.write((len >> 16) & 0xFF); o.write((len >> 8) & 0xFF); o.write(len & 0xFF);
-        }
+        if (len < 128) o.write(len);
+        else if (len < 256) { o.write(0x81); o.write(len); }
+        else if (len < 65536) { o.write(0x82); o.write((len >> 8) & 0xFF); o.write(len & 0xFF); }
+        else { o.write(0x83); o.write((len >> 16) & 0xFF); o.write((len >> 8) & 0xFF); o.write(len & 0xFF); }
         for (byte[] p : parts) o.write(p, 0, p.length);
         return o.toByteArray();
     }
@@ -751,13 +848,10 @@ final class AtvRemoteV2 {
         o.write(arcs[0] * 40 + arcs[1]);
         for (int i = 2; i < arcs.length; i++) {
             int v = arcs[i];
-            if (v < 128) {
-                o.write(v);
-            } else {
-                byte[] tmp = new byte[5];
-                int k = 0;
-                tmp[k++] = (byte) (v & 0x7F);
-                v >>>= 7;
+            if (v < 128) o.write(v);
+            else {
+                byte[] tmp = new byte[5]; int k = 0;
+                tmp[k++] = (byte) (v & 0x7F); v >>>= 7;
                 while (v > 0) { tmp[k++] = (byte) ((v & 0x7F) | 0x80); v >>>= 7; }
                 for (int j = k - 1; j >= 0; j--) o.write(tmp[j]);
             }
@@ -769,7 +863,6 @@ final class AtvRemoteV2 {
         byte[] b = v.toByteArray();
         return (b.length > 1 && b[0] == 0) ? Arrays.copyOfRange(b, 1, b.length) : b;
     }
-
     private static byte[] hexToBytes(String hex) {
         byte[] out = new byte[hex.length() / 2];
         for (int i = 0; i < out.length; i++) {
@@ -777,7 +870,6 @@ final class AtvRemoteV2 {
         }
         return out;
     }
-
     private static byte[] readAll(File f) throws IOException {
         try (FileInputStream fis = new FileInputStream(f); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[4096]; int n;
@@ -785,10 +877,7 @@ final class AtvRemoteV2 {
             return bos.toByteArray();
         }
     }
-
     private static void writeAll(File f, byte[] data) throws IOException {
-        try (FileOutputStream fos = new FileOutputStream(f)) {
-            fos.write(data);
-        }
+        try (FileOutputStream fos = new FileOutputStream(f)) { fos.write(data); }
     }
 }

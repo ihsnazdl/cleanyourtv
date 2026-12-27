@@ -1827,8 +1827,8 @@ input::placeholder{color:var(--muted);opacity:.85}
     <p class="sheet-desc" id="pairDesc">Aktifkan Remote Android TV v2 resmi (port 6466/6467) agar D-pad, OK, CH, angka, dan ketik teks berjalan di 100% aplikasi (Netflix, YouTube, Vidio, Sparkle TV, dll.).</p>
     <form onsubmit="event.preventDefault();submitPin()">
       <div class="field-group">
-        <label class="field-label" for="pinIn">Kode 6 karakter di layar TV (0-9, A-F)</label>
-        <input id="pinIn" class="pin-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="A1B2C3">
+        <label class="field-label" id="pinLbl" for="pinIn">Kode PIN di layar TV (0-9, A-F)</label>
+        <input id="pinIn" class="pin-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="A1B2">
       </div>
       <div class="sheet-note" id="pairNote" role="status" aria-live="polite"></div>
       <div class="sheet-foot" style="margin-top:14px">
@@ -1954,11 +1954,12 @@ function openPair(){
 }
 function closePair(){document.getElementById('pairBg').classList.remove('open');}
 async function startPair(){
-  var note=document.getElementById('pairNote'),inp=document.getElementById('pinIn');
+  var note=document.getElementById('pairNote'),inp=document.getElementById('pinIn'),lbl=document.getElementById('pinLbl');
   note.textContent='Menghubungi TV untuk menampilkan PIN...';note.classList.remove('err');
   try{
     var r=await fetch('/api/pair/start',{method:'POST'});
     var j=await r.json();
+    if(j.pinLen){window._pinLen=j.pinLen;if(lbl)lbl.textContent='Kode '+j.pinLen+' karakter di layar TV (0-9, A-F)';inp.maxLength=j.pinLen;inp.placeholder=j.pinLen===4?'A1B2':'A1B2C3';}
     note.textContent=j.msg||'';note.classList.toggle('err',j.ok===false);
     if(j.ok){inp.value='';inp.focus();}
   }catch(e){note.textContent='Gagal menghubungi TV.';note.classList.add('err');}
@@ -1966,7 +1967,8 @@ async function startPair(){
 async function submitPin(){
   var inp=document.getElementById('pinIn'),note=document.getElementById('pairNote');
   var pin=(inp.value||'').trim().toUpperCase();
-  if(!/^[0-9A-F]{6}$/.test(pin)){note.textContent='Masukkan tepat 6 karakter (0-9, A-F).';note.classList.add('err');inp.focus();return;}
+  var re=window._pinLen===4?/^[0-9A-F]{4}$/:/^[0-9A-F]{4,6}$/;
+  if(!re.test(pin)){note.textContent='Masukkan tepat '+(window._pinLen||4)+' karakter (0-9, A-F).';note.classList.add('err');inp.focus();return;}
   note.textContent='Memverifikasi PIN dengan TV...';note.classList.remove('err');
   try{
     var r=await fetch('/api/pair/finish',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'pin='+encodeURIComponent(pin)});
