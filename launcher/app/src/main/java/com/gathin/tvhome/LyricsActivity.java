@@ -95,7 +95,9 @@ public class LyricsActivity extends Activity {
     private ImageView btnPrev, btnRew, btnPlayPause, btnFf, btnNext, btnOpen;
     private ScrollView lyricsScroll;
     private LinearLayout lyricsContainer;
+    private GlassScrollBar lyricsScrollBar;
     private TextView translateBtn;
+    private TextView syncNowBtn;
     private boolean translateEnabled;
     private InterludeDotsView interludeDots;
     private int interludeSlotBeforeIdx = -2;
@@ -370,9 +372,11 @@ public class LyricsActivity extends Activity {
         translateBtn.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                userScrolling = true;
-                userScrollUntil = SystemClock.uptimeMillis() + 5000L;
-                lyricsScroll.smoothScrollBy(0, dp(115));
+                scrollLyricsManually(dp(120));
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && syncNowBtn != null && syncNowBtn.getVisibility() == View.VISIBLE) {
+                syncNowBtn.requestFocus();
                 return true;
             }
             return false;
@@ -444,6 +448,35 @@ public class LyricsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         rightBody.addView(lyricsScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Slim Apple-style scroll bar indicator on right edge of lyrics
+        lyricsScrollBar = GlassScrollBar.attach(rightBody, lyricsScroll, 0, false);
+
+        // Floating "Kembali ke lirik aktif" pill when scrolling lyrics manually
+        syncNowBtn = makeHeaderChip("↻ Kembali ke lirik", true, this::resumeLyricSync);
+        syncNowBtn.setId(View.generateViewId());
+        syncNowBtn.setPadding(dp(14), dp(7), dp(14), dp(7));
+        syncNowBtn.setVisibility(View.GONE);
+        syncNowBtn.setAlpha(0f);
+        syncNowBtn.setNextFocusLeftId(translateBtn.getId());
+        syncNowBtn.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                scrollLyricsManually(-dp(120));
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                scrollLyricsManually(dp(120));
+                return true;
+            }
+            return false;
+        });
+        FrameLayout.LayoutParams syncLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        syncLp.rightMargin = dp(16);
+        syncLp.bottomMargin = dp(12);
+        rightBody.addView(syncNowBtn, syncLp);
 
         rightStage.addView(rightBody);
 
@@ -814,6 +847,57 @@ public class LyricsActivity extends Activity {
         });
     }
 
+    private void scrollLyricsManually(int deltaPx) {
+        if (lyricsScroll == null) return;
+        userScrolling = true;
+        userScrollUntil = SystemClock.uptimeMillis() + 9000L;
+        lyricsScroll.smoothScrollBy(0, deltaPx);
+        if (lyricsScrollBar != null) lyricsScrollBar.revealAndInvalidate();
+        updateSyncNowButton(true);
+    }
+
+    private void resumeLyricSync() {
+        userScrolling = false;
+        userScrollUntil = 0L;
+        wasUserScrolling = false;
+        updateSyncNowButton(false);
+        if (syncNowBtn != null && syncNowBtn.isFocused() && translateBtn != null) {
+            translateBtn.requestFocus();
+        }
+        if (currentLyrics != null && currentLyrics.synced && !lineViews.isEmpty()) {
+            int idx = Math.max(0, lastActiveIdx);
+            for (int i = 0; i < lineViews.size(); i++) {
+                lineViews.get(i).setTargetState(i == lastActiveIdx, i - lastActiveIdx, false);
+            }
+            smoothScrollToLine(idx);
+        }
+        if (lyricsScrollBar != null) lyricsScrollBar.revealAndInvalidate();
+    }
+
+    private void updateSyncNowButton(boolean show) {
+        if (syncNowBtn == null) return;
+        if (show) {
+            if (syncNowBtn.getVisibility() != View.VISIBLE) {
+                syncNowBtn.setVisibility(View.VISIBLE);
+                syncNowBtn.animate().cancel();
+                syncNowBtn.setAlpha(0f);
+                syncNowBtn.setTranslationY(dp(8));
+                syncNowBtn.animate().alpha(1f).translationY(0f).setDuration(220L)
+                        .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
+            }
+        } else if (syncNowBtn.getVisibility() == View.VISIBLE) {
+            final boolean hadFocus = syncNowBtn.isFocused();
+            syncNowBtn.animate().cancel();
+            syncNowBtn.animate().alpha(0f).translationY(dp(8)).setDuration(180L)
+                    .withEndAction(() -> {
+                        if (!userScrolling && syncNowBtn != null) {
+                            syncNowBtn.setVisibility(View.GONE);
+                            if (hadFocus && translateBtn != null) translateBtn.requestFocus();
+                        }
+                    }).start();
+        }
+    }
+
     private void applyViewportEdgeFade() {
         if (lyricsScroll == null || lineViews.isEmpty()) return;
         int vh = lyricsScroll.getHeight();
@@ -1034,6 +1118,7 @@ public class LyricsActivity extends Activity {
             int idx = currentLyrics.activeIndexAt(pos);
             boolean scrollModeChanged = (scrollingNow != wasUserScrolling);
             wasUserScrolling = scrollingNow;
+            updateSyncNowButton(scrollingNow);
             if (idx != lastActiveIdx || scrollModeChanged) {
                 int prevIdx = lastActiveIdx;
                 lastActiveIdx = idx;
