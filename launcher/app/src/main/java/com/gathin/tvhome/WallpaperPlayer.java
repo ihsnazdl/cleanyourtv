@@ -170,24 +170,111 @@ final class WallpaperPlayer {
     }
 
     void reloadCustomWallpaper() {
+        AutoWallpaperManager.clearLegacyCache(appContext);
         File f = AutoWallpaperManager.activeFile(appContext);
-        if (f == null || !f.exists() || f.length() < 200) {
-            clearCustomViews();
-            if (current == null) root.setBackgroundColor(backgroundColor);
-            if (AutoWallpaperManager.isAutoEnabled(appContext)) {
-                AutoWallpaperManager.rotateAsync(appContext, false, this::reloadCustomWallpaper);
+        if (f != null && f.exists() && f.length() >= 200) {
+            String key = f.getAbsolutePath() + ":" + f.length() + ":" + f.lastModified();
+            if (customActive && key.equals(activeMediaKey)) return;
+            String kind = AutoWallpaperManager.kindOf(f);
+            if ("video".equals(kind)) {
+                showVideoWallpaper(f, key);
+            } else if ("gif".equals(kind)) {
+                showGifWallpaper(f, key);
+            } else {
+                showImageWallpaper(f, key);
             }
             return;
         }
-        String key = f.getAbsolutePath() + ":" + f.length() + ":" + f.lastModified();
-        if (customActive && key.equals(activeMediaKey)) return;
-        String kind = AutoWallpaperManager.kindOf(f);
-        if ("video".equals(kind)) {
-            showVideoWallpaper(f, key);
-        } else if ("gif".equals(kind)) {
-            showGifWallpaper(f, key);
-        } else {
-            showImageWallpaper(f, key);
+        String onlineUrl = AutoWallpaperManager.activeOnlineUrl(appContext);
+        if (onlineUrl != null && !onlineUrl.isEmpty()) {
+            String key = "url:" + onlineUrl;
+            if (customActive && key.equals(activeMediaKey)) return;
+            showOnlineImageWallpaper(onlineUrl, key);
+            return;
+        }
+        clearCustomViews();
+        if (current == null) root.setBackgroundColor(backgroundColor);
+        if (AutoWallpaperManager.isAutoEnabled(appContext)) {
+            AutoWallpaperManager.rotateAsync(appContext, false, this::reloadCustomWallpaper);
+        }
+    }
+
+    private void showOnlineImageWallpaper(String urlStr, String key) {
+        activeMediaKey = key;
+        decoder.execute(() -> {
+            Bitmap bmp = decodeOnlineBitmap(urlStr);
+            root.post(() -> {
+                if (closed || !key.equals(activeMediaKey)) {
+                    if (bmp != null) bmp.recycle();
+                    return;
+                }
+                if (bmp == null) {
+                    // Online fetch failed: fall back cleanly to normal launcher gradient.
+                    clearCustomViews();
+                    if (current == null) root.setBackgroundColor(backgroundColor);
+                    return;
+                }
+                stopVideo();
+                stopGif();
+                if (videoView.getParent() != null) root.removeView(videoView);
+                if (mediaScrim.getParent() != null) root.removeView(mediaScrim);
+                ensureAttached(customImage, false);
+                Bitmap old = customCurrent;
+                customCurrent = bmp;
+                customActive = true;
+                activeKind = "image";
+                customImage.setVisibility(View.VISIBLE);
+                customImage.setImageBitmap(bmp);
+                if (old != null && old != bmp) customImage.postDelayed(old::recycle, 400);
+            });
+        });
+    }
+
+    private Bitmap decodeOnlineBitmap(String urlStr) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(12000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10)");
+            if (c.getResponseCode() != 200) return null;
+            byte[] data;
+            try (java.io.InputStream is = c.getInputStream();
+                 java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream()) {
+                byte[] buf = new byte[16384];
+                int n, total = 0;
+                while ((n = is.read(buf)) > 0) {
+                    total += n;
+                    if (total > 8 * 1024 * 1024) return null;
+                    bos.write(buf, 0, n);
+                }
+                data = bos.toByteArray();
+            }
+            if (data.length < 10_000) return null;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= Math.max(1280, width)
+                    && o.outHeight / (sample * 2) >= Math.max(720, height)) {
+                sample *= 2;
+            }
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            o.inPreferredColorSpace = android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB);
+            o.inMutable = true;
+            Bitmap decoded = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (decoded == null) return null;
+            new Canvas(decoded).drawColor(0x47000000);
+            return decoded;
+        } catch (Throwable t) {
+            Log.w("TvHome.Wallpaper", "Online wallpaper stream failed, falling back to gradient: " + t.getMessage());
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
         }
     }
 

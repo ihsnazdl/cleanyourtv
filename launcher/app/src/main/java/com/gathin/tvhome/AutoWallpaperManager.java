@@ -15,12 +15,10 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -30,10 +28,10 @@ import java.util.concurrent.Executors;
 
 /**
  * Manages:
- * 1) Automatic rotating online wallpapers (Bing Daily Archive 1920x1080, Lorem Picsum fallback)
- *    with user-selectable ON/OFF and interval in Menu Home / Web Remote / APK Remote.
+ * 1) Zero-cache online rotating wallpapers (Bing Daily Archive 1920x1080 URLs, Lorem Picsum fallback).
+ *    Only tiny URL strings are stored in SharedPreferences — ZERO image files written to STB storage.
+ *    If offline or any error occurs, WallpaperPlayer cleanly falls back to the default gradient.
  * 2) Manual wallpaper selection from STB File Manager (images, animated GIFs, and looping videos).
- * 3) Cache pruning (max 12 cached online images) to keep low-storage STBs healthy.
  */
 final class AutoWallpaperManager {
     private static final String TAG = "TvHome.AutoWP";
@@ -41,12 +39,14 @@ final class AutoWallpaperManager {
     static final String KEY_AUTO_INTERVAL = "wallpaper_auto_interval_min";
     static final String KEY_AUTO_LAST_MS = "wallpaper_auto_last_ms";
     static final String KEY_AUTO_INDEX = "wallpaper_auto_index";
-    static final String KEY_AUTO_CURRENT = "wallpaper_auto_current";
+    static final String KEY_AUTO_CURRENT_URL = "wallpaper_auto_current_url";
+    static final String KEY_AUTO_URLS_JSON = "wallpaper_auto_urls_json";
+    static final String KEY_AUTO_FETCH_MS = "wallpaper_auto_fetch_ms";
     static final String KEY_MANUAL_PATH = "wallpaper_manual_path";
 
     static final int[] INTERVAL_MINUTES = {5, 15, 30, 60, 360, 1440};
     static final int DEFAULT_INTERVAL_MIN = 30;
-    private static final int MAX_CACHED_FILES = 12;
+    private static final String PICSUM_BASE = "https://picsum.photos/1920/1080?random=";
 
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -79,24 +79,35 @@ final class AutoWallpaperManager {
     static void setAutoEnabled(Context ctx, boolean enabled) {
         SharedPreferences.Editor ed = prefs(ctx).edit().putBoolean(KEY_AUTO_ENABLED, enabled);
         if (enabled) {
-            // Turning ON Auto Wallpaper clears manual pin so rotating wallpapers appear right away.
             ed.remove(KEY_MANUAL_PATH);
             deleteUploadedMedia(ctx);
+        } else {
+            ed.remove(KEY_AUTO_CURRENT_URL);
         }
         ed.apply();
+        clearLegacyCache(ctx);
     }
 
     static void setIntervalMinutes(Context ctx, int minutes) {
         prefs(ctx).edit().putInt(KEY_AUTO_INTERVAL, Math.max(5, minutes)).apply();
     }
 
-    static File cacheDir(Context ctx) {
-        File d = new File(ctx.getApplicationContext().getFilesDir(), "auto_wallpapers");
-        if (!d.exists()) {
+    /** Removes any legacy auto_wallpapers disk cache so zero storage is used for online wallpapers. */
+    static void clearLegacyCache(Context ctx) {
+        try {
+            File d = new File(ctx.getApplicationContext().getFilesDir(), "auto_wallpapers");
+            if (!d.exists()) return;
+            File[] arr = d.listFiles();
+            if (arr != null) {
+                for (File f : arr) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
             //noinspection ResultOfMethodCallIgnored
-            d.mkdirs();
+            d.delete();
+        } catch (Throwable ignored) {
         }
-        return d;
     }
 
     static String kindOf(File f) {
@@ -147,25 +158,30 @@ final class AutoWallpaperManager {
     static void setManualFile(Context ctx, File file) {
         if (file == null || !isSupportedMedia(file)) return;
         deleteUploadedMedia(ctx);
+        clearLegacyCache(ctx);
         prefs(ctx).edit()
                 .putString(KEY_MANUAL_PATH, file.getAbsolutePath())
                 .putBoolean(KEY_AUTO_ENABLED, false)
+                .remove(KEY_AUTO_CURRENT_URL)
                 .apply();
     }
 
     static void markUploadedManual(Context ctx) {
+        clearLegacyCache(ctx);
         prefs(ctx).edit()
                 .remove(KEY_MANUAL_PATH)
                 .putBoolean(KEY_AUTO_ENABLED, false)
+                .remove(KEY_AUTO_CURRENT_URL)
                 .apply();
     }
 
     static void clearAllManual(Context ctx) {
         deleteUploadedMedia(ctx);
-        prefs(ctx).edit().remove(KEY_MANUAL_PATH).apply();
+        clearLegacyCache(ctx);
+        prefs(ctx).edit().remove(KEY_MANUAL_PATH).remove(KEY_AUTO_CURRENT_URL).apply();
     }
 
-    /** Active wallpaper file according to precedence: Uploaded (HP) -> Manual STB -> Auto Online. */
+    /** Active local file (Uploaded HP -> Manual STB). Null when using online Auto Wallpaper or Default. */
     static File activeFile(Context ctx) {
         File uploaded = uploadedMediaFile(ctx);
         if (uploaded != null) return uploaded;
@@ -175,17 +191,15 @@ final class AutoWallpaperManager {
             File mf = new File(mp);
             if (isSupportedMedia(mf)) return mf;
         }
-
-        if (isAutoEnabled(ctx)) {
-            String cur = prefs(ctx).getString(KEY_AUTO_CURRENT, "");
-            if (cur != null && !cur.isEmpty()) {
-                File cf = new File(cacheDir(ctx), cur);
-                if (isSupportedMedia(cf)) return cf;
-            }
-            List<File> list = cachedFiles(ctx);
-            if (!list.isEmpty()) return list.get(0);
-        }
         return null;
+    }
+
+    /** Active online wallpaper URL (streamed straight to RAM, zero disk cache). */
+    static String activeOnlineUrl(Context ctx) {
+        if (activeFile(ctx) != null) return null;
+        if (!isAutoEnabled(ctx)) return null;
+        String cur = prefs(ctx).getString(KEY_AUTO_CURRENT_URL, "");
+        return (cur != null && cur.startsWith("http")) ? cur : null;
     }
 
     static String statusLabel(Context ctx) {
@@ -200,34 +214,33 @@ final class AutoWallpaperManager {
             if (isSupportedMedia(mf)) return "STB: " + mf.getName();
         }
         if (isAutoEnabled(ctx)) {
-            return "Auto · " + intervalLabel(getIntervalMinutes(ctx));
+            return "Online · " + intervalLabel(getIntervalMinutes(ctx));
         }
         return "Default";
     }
 
     static boolean hasCustomOrAuto(Context ctx) {
-        return activeFile(ctx) != null;
+        return activeFile(ctx) != null || isAutoEnabled(ctx);
     }
 
-    static List<File> cachedFiles(Context ctx) {
-        File[] arr = cacheDir(ctx).listFiles();
-        List<File> out = new ArrayList<>();
-        if (arr == null) return out;
-        for (File f : arr) {
-            if (f.isFile() && f.length() > 10_000 && !f.getName().endsWith(".part")) {
-                out.add(f);
+    private static List<String> loadUrls(Context ctx) {
+        List<String> out = new ArrayList<>();
+        try {
+            String raw = prefs(ctx).getString(KEY_AUTO_URLS_JSON, "[]");
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String u = arr.optString(i, "");
+                if (u.startsWith("http")) out.add(u);
             }
+        } catch (Throwable ignored) {
         }
-        Collections.sort(out, Comparator.comparing(File::getName));
         return out;
     }
 
     static boolean isDue(Context ctx) {
         if (!isAutoEnabled(ctx)) return false;
-        if (uploadedMediaFile(ctx) != null) return false;
-        String mp = manualPath(ctx);
-        if (mp != null && !mp.isEmpty() && isSupportedMedia(new File(mp))) return false;
-        File cur = activeFile(ctx);
+        if (activeFile(ctx) != null) return false;
+        String cur = activeOnlineUrl(ctx);
         if (cur == null) return true;
         long last = prefs(ctx).getLong(KEY_AUTO_LAST_MS, 0L);
         long intervalMs = getIntervalMinutes(ctx) * 60_000L;
@@ -241,39 +254,45 @@ final class AutoWallpaperManager {
         final Context app = ctx.getApplicationContext();
         EXEC.execute(() -> {
             try {
-                List<File> local = cachedFiles(app);
+                clearLegacyCache(app);
                 long now = System.currentTimeMillis();
-                // Fetch fresh Bing archive when empty or every 6 hours so wallpapers stay fresh.
-                long lastFetch = prefs(app).getLong("wallpaper_auto_fetch_ms", 0L);
-                if (local.size() < 4 || now - lastFetch > 6L * 3600_000L || (force && local.size() < 8)) {
-                    int downloaded = fetchBingBatch(app, 0);
-                    if (downloaded < 2 && local.isEmpty()) {
-                        fetchLoremPicsumFallback(app);
+                List<String> urls = loadUrls(app);
+                long lastFetch = prefs(app).getLong(KEY_AUTO_FETCH_MS, 0L);
+                if (urls.isEmpty() || now - lastFetch > 6L * 3600_000L) {
+                    List<String> fresh = fetchBingUrls();
+                    if (!fresh.isEmpty()) {
+                        urls = fresh;
+                        JSONArray arr = new JSONArray();
+                        for (String u : urls) arr.put(u);
+                        prefs(app).edit()
+                                .putString(KEY_AUTO_URLS_JSON, arr.toString())
+                                .putLong(KEY_AUTO_FETCH_MS, now)
+                                .apply();
                     }
-                    prefs(app).edit().putLong("wallpaper_auto_fetch_ms", now).apply();
-                    pruneCache(app);
-                    local = cachedFiles(app);
                 }
-                if (local.isEmpty()) {
-                    // Last-resort single random fallback
-                    fetchLoremPicsumFallback(app);
-                    local = cachedFiles(app);
-                }
-                if (!local.isEmpty()) {
+                String chosen;
+                if (!urls.isEmpty()) {
                     int idx = prefs(app).getInt(KEY_AUTO_INDEX, -1);
-                    String curName = prefs(app).getString(KEY_AUTO_CURRENT, "");
-                    int next = (idx + 1) % local.size();
-                    if (local.size() > 1 && local.get(next).getName().equals(curName)) {
-                        next = (next + 1) % local.size();
+                    String curUrl = prefs(app).getString(KEY_AUTO_CURRENT_URL, "");
+                    int next = (idx + 1) % urls.size();
+                    if (urls.size() > 1 && urls.get(next).equals(curUrl)) {
+                        next = (next + 1) % urls.size();
                     }
-                    File chosen = local.get(next);
+                    chosen = urls.get(next);
                     prefs(app).edit()
                             .putInt(KEY_AUTO_INDEX, next)
-                            .putString(KEY_AUTO_CURRENT, chosen.getName())
+                            .putString(KEY_AUTO_CURRENT_URL, chosen)
                             .putLong(KEY_AUTO_LAST_MS, now)
                             .apply();
-                    if (onUpdated != null) MAIN.post(onUpdated);
+                } else {
+                    // Fallback URL (streamed on demand; if offline too, WallpaperPlayer falls back to gradient)
+                    chosen = PICSUM_BASE + (now / 1000L);
+                    prefs(app).edit()
+                            .putString(KEY_AUTO_CURRENT_URL, chosen)
+                            .putLong(KEY_AUTO_LAST_MS, now)
+                            .apply();
                 }
+                if (onUpdated != null) MAIN.post(onUpdated);
             } catch (Throwable t) {
                 Log.w(TAG, "Auto wallpaper rotate failed", t);
             } finally {
@@ -282,70 +301,37 @@ final class AutoWallpaperManager {
         });
     }
 
-    private static int fetchBingBatch(Context ctx, int idx) {
-        int saved = 0;
-        try {
-            String api = "https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + idx + "&n=8&mkt=en-US";
-            String json = httpGetString(api);
-            if (json == null || json.isEmpty()) return 0;
-            JSONObject obj = new JSONObject(json);
-            JSONArray imgs = obj.optJSONArray("images");
-            if (imgs == null) return 0;
-            File dir = cacheDir(ctx);
-            for (int i = 0; i < imgs.length(); i++) {
-                JSONObject it = imgs.optJSONObject(i);
-                if (it == null) continue;
-                String base = it.optString("urlbase", "");
-                String date = it.optString("startdate", String.valueOf(i));
-                if (base.isEmpty()) continue;
-                String fileName = "bing_" + date + ".jpg";
-                File dest = new File(dir, fileName);
-                if (dest.exists() && dest.length() > 15_000) {
-                    saved++;
-                    continue;
+    private static List<String> fetchBingUrls() {
+        List<String> out = new ArrayList<>();
+        for (int idx : new int[]{0, 8}) {
+            try {
+                String api = "https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + idx + "&n=8&mkt=en-US";
+                String json = httpGetString(api);
+                if (json == null || json.isEmpty()) continue;
+                JSONObject obj = new JSONObject(json);
+                JSONArray imgs = obj.optJSONArray("images");
+                if (imgs == null) continue;
+                for (int i = 0; i < imgs.length(); i++) {
+                    JSONObject it = imgs.optJSONObject(i);
+                    if (it == null) continue;
+                    String base = it.optString("urlbase", "");
+                    if (base.isEmpty()) continue;
+                    String fullUrl = "https://www.bing.com" + base + "_1920x1080.jpg";
+                    if (!out.contains(fullUrl)) out.add(fullUrl);
                 }
-                String fullUrl = "https://www.bing.com" + base + "_1920x1080.jpg";
-                if (downloadFile(fullUrl, dest)) {
-                    saved++;
-                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Bing list fetch failed: " + t.getMessage());
             }
-        } catch (Throwable t) {
-            Log.w(TAG, "Bing fetch failed: " + t.getMessage());
         }
-        return saved;
-    }
-
-    private static boolean fetchLoremPicsumFallback(Context ctx) {
-        try {
-            File dir = cacheDir(ctx);
-            String fileName = "picsum_" + (System.currentTimeMillis() / 1000L) + ".jpg";
-            File dest = new File(dir, fileName);
-            return downloadFile("https://picsum.photos/1920/1080", dest);
-        } catch (Throwable t) {
-            Log.w(TAG, "Picsum fallback failed: " + t.getMessage());
-            return false;
-        }
-    }
-
-    private static void pruneCache(Context ctx) {
-        List<File> list = cachedFiles(ctx);
-        if (list.size() <= MAX_CACHED_FILES) return;
-        String cur = prefs(ctx).getString(KEY_AUTO_CURRENT, "");
-        Collections.sort(list, Comparator.comparingLong(File::lastModified));
-        int toRemove = list.size() - MAX_CACHED_FILES;
-        for (File f : list) {
-            if (toRemove <= 0) break;
-            if (f.getName().equals(cur)) continue;
-            if (f.delete()) toRemove--;
-        }
+        return out;
     }
 
     private static String httpGetString(String urlStr) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(urlStr).openConnection();
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(10000);
+            c.setConnectTimeout(7000);
+            c.setReadTimeout(9000);
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10)");
             if (c.getResponseCode() != 200) return null;
             try (InputStream is = c.getInputStream(); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
@@ -361,51 +347,12 @@ final class AutoWallpaperManager {
         }
     }
 
-    private static boolean downloadFile(String urlStr, File dest) {
-        HttpURLConnection c = null;
-        File tmp = new File(dest.getParentFile(), dest.getName() + ".part");
-        try {
-            c = (HttpURLConnection) new URL(urlStr).openConnection();
-            c.setInstanceFollowRedirects(true);
-            c.setConnectTimeout(10000);
-            c.setReadTimeout(15000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10)");
-            if (c.getResponseCode() != 200) return false;
-            long total = 0;
-            try (InputStream is = c.getInputStream(); FileOutputStream fos = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = is.read(buf)) > 0) {
-                    fos.write(buf, 0, n);
-                    total += n;
-                    if (total > 8L * 1024 * 1024) break;
-                }
-            }
-            if (total < 15_000) {
-                //noinspection ResultOfMethodCallIgnored
-                tmp.delete();
-                return false;
-            }
-            if (dest.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                dest.delete();
-            }
-            return tmp.renameTo(dest);
-        } catch (Throwable ignored) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            return false;
-        } finally {
-            if (c != null) c.disconnect();
-        }
-    }
-
     // ---- Remote-friendly Menu Home dialogs ----
     static void showSettingsDialog(Activity act, WallpaperPlayer player) {
         boolean autoOn = isAutoEnabled(act);
         int interval = getIntervalMinutes(act);
         String[] items = {
-                "Wallpaper Otomatis (Bing HD): " + (autoOn ? "AKTIF" : "MATI"),
+                "Wallpaper Otomatis (Online, tanpa cache): " + (autoOn ? "AKTIF" : "MATI"),
                 "Interval Ganti: " + intervalLabel(interval),
                 "Ganti Wallpaper Sekarang",
                 "Pilih File dari STB (Gambar / Video / GIF)",
@@ -419,7 +366,7 @@ final class AutoWallpaperManager {
                         setAutoEnabled(act, next);
                         if (player != null) player.reloadCustomWallpaper();
                         if (next) {
-                            Toast.makeText(act, "Wallpaper Otomatis AKTIF (" + intervalLabel(interval) + ") — memuat...", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(act, "Wallpaper Online AKTIF (" + intervalLabel(interval) + ")", Toast.LENGTH_SHORT).show();
                             rotateAsync(act, true, () -> {
                                 if (player != null) player.reloadCustomWallpaper();
                             });
@@ -430,10 +377,9 @@ final class AutoWallpaperManager {
                         showIntervalDialog(act, player);
                     } else if (which == 2) {
                         if (!autoOn) setAutoEnabled(act, true);
-                        Toast.makeText(act, "Mengambil wallpaper baru...", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(act, "Memuat wallpaper online baru...", Toast.LENGTH_SHORT).show();
                         rotateAsync(act, true, () -> {
                             if (player != null) player.reloadCustomWallpaper();
-                            Toast.makeText(act, "Wallpaper diperbarui", Toast.LENGTH_SHORT).show();
                         });
                     } else if (which == 3) {
                         showStbQuickFolders(act, player);
