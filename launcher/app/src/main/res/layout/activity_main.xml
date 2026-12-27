@@ -1541,15 +1541,16 @@
                         android:layout_width="1dp"
                         android:layout_height="34dp"
                         android:layout_gravity="center_vertical"
-                        android:layout_marginStart="14dp"
-                        android:layout_marginEnd="14dp"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginEnd="10dp"
                         android:background="#55FFFFFF"
                         android:visibility="gone" />
 
                     <!-- Clean 2-line Apple TV-style Weather + color-coded AQI badge beside the Date block. -->
                     <LinearLayout
                         android:id="@+id/weatherHeader"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
                         android:layout_height="wrap_content"
                         android:layout_gravity="center_vertical"
                         android:gravity="center_vertical"
@@ -1559,19 +1560,20 @@
 
                         <ImageView
                             android:id="@+id/weatherIcon"
-                            android:layout_width="25dp"
-                            android:layout_height="25dp"
+                            android:layout_width="23dp"
+                            android:layout_height="23dp"
                             android:scaleType="fitCenter"
                             android:importantForAccessibility="no" />
 
                         <LinearLayout
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="9dp"
+                            android:layout_marginStart="7dp"
                             android:orientation="vertical">
 
                             <LinearLayout
-                                android:layout_width="wrap_content"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal">
@@ -1583,33 +1585,33 @@
                                     android:singleLine="true"
                                     android:includeFontPadding="false"
                                     android:textColor="#FFFFFFFF"
-                                    android:textSize="15sp"
+                                    android:textSize="14.5sp"
                                     android:fontFamily="@string/font_medium" />
 
                                 <TextView
                                     android:id="@+id/weatherCond"
-                                    android:layout_width="wrap_content"
+                                    android:layout_width="0dp"
+                                    android:layout_weight="1"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="6dp"
-                                    android:maxWidth="140dp"
                                     android:singleLine="true"
                                     android:ellipsize="marquee"
                                     android:marqueeRepeatLimit="marquee_forever"
                                     android:scrollHorizontally="true"
                                     android:includeFontPadding="false"
                                     android:textColor="#DCFFFFFF"
-                                    android:textSize="13sp"
+                                    android:textSize="12.5sp"
                                     android:fontFamily="@string/font_regular" />
 
                                 <TextView
                                     android:id="@+id/weatherAqiBadge"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="7dp"
+                                    android:layout_marginStart="6dp"
                                     android:paddingStart="6dp"
                                     android:paddingEnd="6dp"
-                                    android:paddingTop="1dp"
-                                    android:paddingBottom="1dp"
+                                    android:paddingTop="1.5dp"
+                                    android:paddingBottom="1.5dp"
                                     android:singleLine="true"
                                     android:includeFontPadding="false"
                                     android:textSize="10.5sp"
@@ -1619,10 +1621,9 @@
 
                             <TextView
                                 android:id="@+id/weatherSub"
-                                android:layout_width="wrap_content"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:maxWidth="240dp"
                                 android:singleLine="true"
                                 android:ellipsize="marquee"
                                 android:marqueeRepeatLimit="marquee_forever"
