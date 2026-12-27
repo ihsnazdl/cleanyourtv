@@ -230,9 +230,11 @@ public class LyricsActivity extends Activity {
         leftCard.addView(artView, artLp);
 
         sourceBadge = label("NOW PLAYING · LRC.RED", 10f, 600, 0xFF7DD3FC);
+        sourceBadge.setGravity(Gravity.CENTER);
         sourceBadge.setLetterSpacing(0.14f);
         sourceBadge.setSingleLine(true);
-        leftCard.addView(sourceBadge);
+        leftCard.addView(sourceBadge, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         titleView = label("Memuat lagu...", 18.5f, 600, Color.WHITE);
         titleView.setGravity(Gravity.CENTER);

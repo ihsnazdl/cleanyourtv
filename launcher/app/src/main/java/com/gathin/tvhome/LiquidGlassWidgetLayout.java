@@ -24,6 +24,7 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
     private int glowPrimary = 0x2238BDF8;
     private int glowSecondary = 0x0C818CF8;
     private float glowCenterXRatio = 0.22f;
+    private boolean highlightBorder;
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -76,6 +77,12 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
         invalidate();
     }
 
+    public void setHighlightBorder(boolean on) {
+        if (this.highlightBorder == on) return;
+        this.highlightBorder = on;
+        invalidate();
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -112,7 +119,7 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
         canvas.drawRoundRect(bounds, radius, radius, fillPaint);
         canvas.drawRoundRect(bounds, radius, radius, glowPaint);
         canvas.drawRoundRect(bounds, radius, radius, sheenPaint);
-        if (isFocused()) {
+        if (isFocused() || highlightBorder) {
             canvas.drawRoundRect(focusRimBounds, radius, radius, focusRimPaint);
         } else {
             canvas.drawRoundRect(rimBounds, radius, radius, rimPaint);

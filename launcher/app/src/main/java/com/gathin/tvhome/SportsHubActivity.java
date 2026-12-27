@@ -217,16 +217,10 @@ public class SportsHubActivity extends Activity {
         leftCard.setLiquidAccent(0x1C38BDF8, 0x0A4ADE80, 0.25f);
         leftCard.setOrientation(LinearLayout.VERTICAL);
         leftCard.setPadding(dp(18), dp(14), dp(18), dp(14));
-        LinearLayout stHdrRow = new LinearLayout(this);
-        stHdrRow.setOrientation(LinearLayout.HORIZONTAL);
-        stHdrRow.setGravity(Gravity.CENTER_VERTICAL);
-        stHdrRow.setPadding(0, 0, 0, dp(6));
         standingsTitle = label("KLASEMEN", 11f, 600, 0xFF7DD3FC);
         standingsTitle.setLetterSpacing(0.12f);
-        stHdrRow.addView(standingsTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView stHint = label("▲▼ Gulir · ▶ Skor", 9.5f, 500, 0x73FFFFFF);
-        stHdrRow.addView(stHint);
-        leftCard.addView(stHdrRow);
+        standingsTitle.setPadding(0, 0, 0, dp(6));
+        leftCard.addView(standingsTitle);
 
         tableHeaderHost = new LinearLayout(this);
         tableHeaderHost.setOrientation(LinearLayout.VERTICAL);
@@ -236,10 +230,7 @@ public class SportsHubActivity extends Activity {
         ScrollView stScroll = new ScrollView(this);
         stScroll.setVerticalScrollBarEnabled(false);
         stScroll.setFocusable(true);
-        stScroll.setOnFocusChangeListener((v, f) -> {
-            stHint.setText(f ? "▲▼ Gulir · ▶ Panel Skor" : "▲▼ Gulir · ▶ Skor");
-            stHint.setTextColor(f ? 0xFFE0F2FE : 0x73FFFFFF);
-        });
+        stScroll.setOnFocusChangeListener((v, f) -> leftCard.setHighlightBorder(f));
         standingsList = new LinearLayout(this);
         standingsList.setOrientation(LinearLayout.VERTICAL);
         standingsList.setPadding(0, 0, dp(10), 0);
@@ -260,25 +251,16 @@ public class SportsHubActivity extends Activity {
         rightCard.setLiquidAccent(0x1CFBBF24, 0x0A4ADE80, 0.78f);
         rightCard.setOrientation(LinearLayout.VERTICAL);
         rightCard.setPadding(dp(18), dp(14), dp(18), dp(14));
-        LinearLayout scHdrRow = new LinearLayout(this);
-        scHdrRow.setOrientation(LinearLayout.HORIZONTAL);
-        scHdrRow.setGravity(Gravity.CENTER_VERTICAL);
-        scHdrRow.setPadding(0, 0, 0, dp(8));
         scoresTitle = label("SKOR & JADWAL TERBARU", 11f, 600, 0xFFFDE68A);
         scoresTitle.setLetterSpacing(0.12f);
-        scHdrRow.addView(scoresTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView scHint = label("▲▼ Gulir · ◀ Klasemen", 9.5f, 500, 0x73FFFFFF);
-        scHdrRow.addView(scHint);
-        rightCard.addView(scHdrRow);
+        scoresTitle.setPadding(0, 0, 0, dp(8));
+        rightCard.addView(scoresTitle);
 
         FrameLayout scWrap = new FrameLayout(this);
         ScrollView scScroll = new ScrollView(this);
         scScroll.setVerticalScrollBarEnabled(false);
         scScroll.setFocusable(true);
-        scScroll.setOnFocusChangeListener((v, f) -> {
-            scHint.setText(f ? "▲▼ Gulir · ◀ Klasemen" : "▲▼ Gulir · ◀ Klasemen");
-            scHint.setTextColor(f ? 0xFFFEF3C7 : 0x73FFFFFF);
-        });
+        scScroll.setOnFocusChangeListener((v, f) -> rightCard.setHighlightBorder(f));
         scoresList = new LinearLayout(this);
         scoresList.setOrientation(LinearLayout.VERTICAL);
         scoresList.setPadding(0, 0, dp(10), 0);
