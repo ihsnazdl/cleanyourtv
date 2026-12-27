@@ -79,13 +79,235 @@ public class LiveScoreService extends Service {
     static final String EXTRA_BANNER_SECONDS = "banner_seconds";
 
     private static final String[][] LEAGUES = {
-            {"idn.1", "BRI SUPER LEAGUE"},
-            {"eng.1", "PREMIER LEAGUE"},
-            {"uefa.champions", "CHAMPIONS LEAGUE"},
-            {"esp.1", "LA LIGA"},
-            {"ita.1", "SERIE A"},
-            {"fifa.friendly", "TIMNAS INDONESIA"}
+            {"idn.1", "BRI Super League"},
+            {"idn.2", "Pegadaian Championship"},
+            {"eng.1", "Premier League"},
+            {"uefa.champions", "Champions League"},
+            {"uefa.europa", "Europa League"},
+            {"esp.1", "La Liga"},
+            {"ita.1", "Serie A"},
+            {"fifa.friendly", "Timnas Indonesia"}
     };
+    private static final String KEY_EV_KICKOFF = "ev_kickoff";
+    private static final String KEY_EV_GOAL = "ev_goal";
+    private static final String KEY_EV_FT = "ev_ft";
+
+    private static boolean defaultLeagueEnabled(String slug) {
+        return !"idn.2".equals(slug) && !"uefa.europa".equals(slug);
+    }
+
+    public static boolean isLeagueEnabled(Context ctx, String slug) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean("lg_" + slug, defaultLeagueEnabled(slug));
+    }
+
+    public static void setLeagueEnabled(Context ctx, String slug, boolean on) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("lg_" + slug, on).apply();
+    }
+
+    public static boolean isEventEnabled(Context ctx, String key) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(key, true);
+    }
+
+    public static void setEventEnabled(Context ctx, String key, boolean on) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(key, on).apply();
+    }
+
+    public static String filterSummary(Context ctx) {
+        if (!isEnabled(ctx)) return "Mati";
+        int on = 0;
+        for (String[] lg : LEAGUES) {
+            if (isLeagueEnabled(ctx, lg[0])) on++;
+        }
+        return on + "/" + LEAGUES.length + " liga";
+    }
+
+    static void showFilterDialog(android.app.Activity host, Runnable onSaved) {
+        if (host == null || host.isFinishing()) return;
+        final float d = host.getResources().getDisplayMetrics().density;
+        final android.app.Dialog dlg = new android.app.Dialog(host, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xDE040810));
+            dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+        }
+
+        final boolean[] master = {isEnabled(host)};
+        final boolean[] ev = {
+                isEventEnabled(host, KEY_EV_KICKOFF),
+                isEventEnabled(host, KEY_EV_GOAL),
+                isEventEnabled(host, KEY_EV_FT)
+        };
+        final boolean[] lgOn = new boolean[LEAGUES.length];
+        for (int i = 0; i < LEAGUES.length; i++) lgOn[i] = isLeagueEnabled(host, LEAGUES[i][0]);
+
+        FrameLayout outer = new FrameLayout(host);
+        LinearLayout modal = new LinearLayout(host);
+        modal.setOrientation(LinearLayout.VERTICAL);
+        modal.setPadding(Math.round(24 * d), Math.round(16 * d), Math.round(24 * d), Math.round(16 * d));
+        GradientDrawable mbg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xF60F1D2C, 0xF60B111E});
+        mbg.setCornerRadius(20 * d);
+        mbg.setStroke(Math.max(1, Math.round(d)), 0x48FFFFFF);
+        modal.setBackground(mbg);
+
+        TextView kicker = staticTv(host, "CONTROL CENTER · POPUP PERTANDINGAN", 10f, 600, 0xFFFBBF24);
+        kicker.setLetterSpacing(0.12f);
+        modal.addView(kicker);
+        TextView hdr = staticTv(host, "Pilih Liga & Momen Popup Skor", 18f, 700, Color.WHITE);
+        hdr.setPadding(0, Math.round(2 * d), 0, Math.round(8 * d));
+        modal.addView(hdr);
+
+        // Master + Event toggles row
+        LinearLayout evRow = new LinearLayout(host);
+        evRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] evLabels = {"Popup Skor", "Kickoff", "GOL!", "Full Time"};
+        final TextView[] evBtns = new TextView[4];
+        for (int i = 0; i < 4; i++) {
+            final int fi = i;
+            boolean active = (i == 0) ? master[0] : ev[i - 1];
+            TextView b = filterChip(host, d, evLabels[i], active);
+            b.setOnClickListener(v -> {
+                if (fi == 0) master[0] = !master[0];
+                else ev[fi - 1] = !ev[fi - 1];
+                boolean cur = (fi == 0) ? master[0] : ev[fi - 1];
+                styleFilterChip(d, b, cur, b.isFocused());
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.round(36 * d), 1f);
+            if (i < 3) lp.setMarginEnd(Math.round(6 * d));
+            evBtns[i] = b;
+            evRow.addView(b, lp);
+        }
+        modal.addView(evRow);
+
+        TextView subLbl = staticTv(host, "Liga yang Memunculkan Popup (Polling ESPN 60 detik):", 11f, 600, 0xB8FFFFFF);
+        subLbl.setPadding(0, Math.round(12 * d), 0, Math.round(6 * d));
+        modal.addView(subLbl);
+
+        // 2-column league toggle grid
+        LinearLayout grid = new LinearLayout(host);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < LEAGUES.length; i += 2) {
+            LinearLayout r = new LinearLayout(host);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 2; c++) {
+                int idx = i + c;
+                if (idx < LEAGUES.length) {
+                    final int fidx = idx;
+                    TextView b = filterChip(host, d, LEAGUES[idx][1], lgOn[idx]);
+                    b.setOnClickListener(v -> {
+                        lgOn[fidx] = !lgOn[fidx];
+                        styleFilterChip(d, b, lgOn[fidx], b.isFocused());
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.round(38 * d), 1f);
+                    if (c == 0) lp.setMarginEnd(Math.round(6 * d));
+                    r.addView(b, lp);
+                } else {
+                    r.addView(new View(host), new LinearLayout.LayoutParams(0, Math.round(38 * d), 1f));
+                }
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = Math.round(6 * d);
+            grid.addView(r, rlp);
+        }
+        modal.addView(grid);
+
+        // Action Buttons: Batal | Simpan
+        LinearLayout foot = new LinearLayout(host);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.END);
+        foot.setPadding(0, Math.round(10 * d), 0, 0);
+
+        TextView btnCancel = staticTv(host, "Batal", 12.5f, 600, Color.WHITE);
+        btnCancel.setGravity(Gravity.CENTER);
+        btnCancel.setPadding(Math.round(18 * d), Math.round(8 * d), Math.round(18 * d), Math.round(8 * d));
+        btnCancel.setFocusable(true);
+        styleFilterChip(d, btnCancel, false, false);
+        btnCancel.setOnFocusChangeListener((v, f) -> styleFilterChip(d, btnCancel, false, f));
+        btnCancel.setOnClickListener(v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.setMarginEnd(Math.round(8 * d));
+        foot.addView(btnCancel, clp);
+
+        TextView btnSave = staticTv(host, "Simpan", 12.5f, 700, 0xFF0A0D14);
+        btnSave.setGravity(Gravity.CENTER);
+        btnSave.setPadding(Math.round(22 * d), Math.round(8 * d), Math.round(22 * d), Math.round(8 * d));
+        btnSave.setFocusable(true);
+        styleFilterChip(d, btnSave, true, false);
+        btnSave.setOnFocusChangeListener((v, f) -> styleFilterChip(d, btnSave, true, f));
+        btnSave.setOnClickListener(v -> {
+            setEventEnabled(host, KEY_EV_KICKOFF, ev[0]);
+            setEventEnabled(host, KEY_EV_GOAL, ev[1]);
+            setEventEnabled(host, KEY_EV_FT, ev[2]);
+            for (int i = 0; i < LEAGUES.length; i++) setLeagueEnabled(host, LEAGUES[i][0], lgOn[i]);
+            setEnabled(host, master[0]);
+            android.widget.Toast.makeText(host, "Filter popup pertandingan disimpan (" + filterSummary(host) + ")",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            if (onSaved != null) onSaved.run();
+            dlg.dismiss();
+        });
+        foot.addView(btnSave);
+        modal.addView(foot);
+
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(Math.round(620 * d), FrameLayout.LayoutParams.WRAP_CONTENT);
+        mlp.gravity = Gravity.CENTER;
+        outer.addView(modal, mlp);
+        dlg.setContentView(outer);
+        dlg.show();
+        evBtns[0].post(evBtns[0]::requestFocus);
+    }
+
+    private static TextView filterChip(Context ctx, float d, String text, boolean active) {
+        TextView b = staticTv(ctx, text, 11.5f, 600, Color.WHITE);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setFocusable(true);
+        b.setClickable(true);
+        Marquee.apply(b);
+        styleFilterChip(d, b, active, false);
+        b.setOnFocusChangeListener((v, f) -> {
+            boolean cur = Boolean.TRUE.equals(v.getTag());
+            styleFilterChip(d, b, cur, f);
+            float s = f ? 1.03f : 1f;
+            v.animate().scaleX(s).scaleY(s).setDuration(100).start();
+        });
+        b.setTag(active);
+        return b;
+    }
+
+    private static void styleFilterChip(float d, TextView b, boolean active, boolean focused) {
+        b.setTag(active);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(10 * d);
+        if (focused) {
+            bg.setColor(0xF5FFFFFF);
+            bg.setStroke(Math.max(1, Math.round(1.5f * d)), active ? 0xFFF59E0B : 0xFFFFFFFF);
+            b.setTextColor(active ? 0xFF065F46 : 0xFF0A0D14);
+        } else if (active) {
+            bg.setColor(0x3334D399);
+            bg.setStroke(Math.max(1, Math.round(d)), 0x804ADE80);
+            b.setTextColor(0xFF86EFAC);
+        } else {
+            bg.setColor(0x1EFFFFFF);
+            bg.setStroke(Math.max(1, Math.round(d)), 0x38FFFFFF);
+            b.setTextColor(0xB8FFFFFF);
+        }
+        b.setBackground(bg);
+    }
+
+    private static TextView staticTv(Context ctx, String text, float sp, int weight, int color) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        tv.setTextColor(color);
+        try {
+            Typeface base = ctx.getResources().getFont(R.font.google_sans_flex);
+            tv.setTypeface(Build.VERSION.SDK_INT >= 28 ? Typeface.create(base, weight, false) : base);
+        } catch (Throwable ignored) {}
+        return tv;
+    }
 
     private static final class MatchState {
         String id;
@@ -291,20 +513,24 @@ public class LiveScoreService extends Service {
     }
 
     private void pollAllLeagues() {
+        boolean wantKo = isEventEnabled(this, KEY_EV_KICKOFF);
+        boolean wantGoal = isEventEnabled(this, KEY_EV_GOAL);
+        boolean wantFt = isEventEnabled(this, KEY_EV_FT);
         for (String[] lg : LEAGUES) {
+            if (!isLeagueEnabled(this, lg[0])) continue;
             try {
-                for (MatchState cur : fetchLeague(lg[0], lg[1])) {
+                for (MatchState cur : fetchLeague(lg[0], lg[1].toUpperCase(Locale.ROOT))) {
                     MatchState prev = known.get(cur.id);
                     known.put(cur.id, cur);
                     if (!seeded || prev == null) continue;
 
                     String alertBadge = null;
-                    if ("pre".equals(prev.state) && "in".equals(cur.state)) {
+                    if (wantKo && "pre".equals(prev.state) && "in".equals(cur.state)) {
                         alertBadge = "KICKOFF · " + cur.league;
-                    } else if ("in".equals(cur.state)
+                    } else if (wantGoal && "in".equals(cur.state)
                             && (cur.homeScore > prev.homeScore || cur.awayScore > prev.awayScore)) {
                         alertBadge = "⚽ GOL! · " + cur.league;
-                    } else if ("in".equals(prev.state) && "post".equals(cur.state)) {
+                    } else if (wantFt && "in".equals(prev.state) && "post".equals(cur.state)) {
                         alertBadge = "FULL TIME · " + cur.league;
                     }
 
@@ -465,7 +691,7 @@ public class LiveScoreService extends Service {
 
         TextView tvBadge = label(badge.toUpperCase(Locale.ROOT), 9.5f, 700, 0xFFFBBF24);
         tvBadge.setLetterSpacing(0.09f);
-        tvBadge.setSingleLine(true);
+        Marquee.apply(tvBadge);
         tvBadge.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         top.addView(tvBadge);
 
@@ -552,14 +778,17 @@ public class LiveScoreService extends Service {
         top.setOrientation(LinearLayout.HORIZONTAL);
         TextView ey = label(title.toUpperCase(Locale.ROOT), 10f, 600, 0xFF7DD3FC);
         ey.setLetterSpacing(0.09f);
+        Marquee.apply(ey);
         ey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         top.addView(ey);
         timerView = label(secondsRemaining + "d", 10f, 400, 0x80FFFFFF);
         top.addView(timerView);
         pad.addView(top);
 
-        TextView msg = label(bodyText, 14.5f, 500, Color.WHITE);
+        TextView msg = label(bodyText, 14f, 500, Color.WHITE);
         msg.setPadding(0, dp(4), 0, 0);
+        msg.setMaxLines(3);
+        msg.setLineSpacing(dp(1.5f), 1f);
         pad.addView(msg);
         body.addView(pad);
 
@@ -599,10 +828,10 @@ public class LiveScoreService extends Service {
         col.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
         TextView tv = label(name, 11.5f, 500, 0xE6FFFFFF);
-        tv.setSingleLine(true);
+        Marquee.apply(tv);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(0, dp(4), 0, 0);
-        col.addView(tv);
+        col.addView(tv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return col;
     }
 
@@ -625,6 +854,7 @@ public class LiveScoreService extends Service {
         lp.y = dp(28) - shadowPad;
 
         try {
+            Marquee.applyTree(card);
             wm.addView(wrapper, lp);
             overlayRoot = wrapper;
         } catch (Throwable t) {

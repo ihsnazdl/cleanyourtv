@@ -1762,7 +1762,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
             <span>Gemini AI</span>
           </button>
-          <button type="button" class="assist-btn g-assist" aria-label="Buka Asisten Google dan suara di TV" onclick="post('/api/assistant','')">
+          <button type="button" class="assist-btn g-assist" aria-label="Ketik atau bicara ke Asisten Google di TV" onclick="openCmd('assistant')">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M8.5 9.5v5M15.5 9.5v5"/></svg>
             <span>Asisten Google</span>
           </button>
@@ -1878,7 +1878,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" onclick="go('_monitor')">Monitor TV</button>
             <button type="button" class="btn" onclick="openCmd('reminder')">Pengingat TV</button>
             <button type="button" class="btn" onclick="openCmd('gemini')">Gemini AI</button>
-            <button type="button" class="btn" onclick="post('/api/assistant','')">Asisten Google</button>
+            <button type="button" class="btn" onclick="openCmd('assistant')">Asisten Google</button>
             <button type="button" class="btn" onclick="post('/api/boost')">Boost RAM</button>
             <button type="button" class="btn" onclick="k('SPEED_TEST')">Speed Test</button>
             <button type="button" class="btn" onclick="post('/api/bmkg_latest')">Info BMKG</button>
@@ -2087,22 +2087,25 @@ function k(c){
 function openCmd(mode){
   _cmdMode=mode||'gemini';
   stopMic();
-  fetch('/api/focus_tv',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'target='+encodeURIComponent(_cmdMode)}).catch(function(){});
+  if(_cmdMode!=='assistant'){
+    fetch('/api/focus_tv',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'target='+encodeURIComponent(_cmdMode)}).catch(function(){});
+  }
   var bg=document.getElementById('cmdBg'),tt=document.getElementById('cmdTitle'),dd=document.getElementById('cmdDesc'),
       inp=document.getElementById('cmdIn'),send=document.getElementById('cmdSend'),openTv=document.getElementById('cmdOpenTv'),
       chips=document.getElementById('cmdChips'),note=document.getElementById('cmdNote');
-  var isRem=_cmdMode==='reminder';
-  tt.textContent=isRem?'Pengingat TV':'Gemini AI di TV';
-  dd.textContent=isRem?'Menu sudah terbuka di TV. Ketik atau ucapkan jam, nama tayangan, dan channel.':'Menu sudah terbuka di TV. Ketik atau ucapkan perintah langsung dari HP.';
+  var isRem=_cmdMode==='reminder',isAs=_cmdMode==='assistant';
+  tt.textContent=isRem?'Pengingat TV':(isAs?'Asisten Google di TV':'Gemini AI di TV');
+  dd.textContent=isRem?'Menu sudah terbuka di TV. Ketik atau ucapkan jam, nama tayangan, dan channel.':(isAs?'Ketik atau ucapkan pertanyaan untuk langsung dijalankan Asisten Google di TV.':'Menu sudah terbuka di TV. Ketik atau ucapkan perintah langsung dari HP.');
   inp.value='';
-  inp.placeholder=isRem?'Contoh: 19:30 Berita Malam di TVRI':'Contoh: Buka RCTI+ atau putar TVRI Sports';
+  inp.placeholder=isRem?'Contoh: 19:30 Berita Malam di TVRI':(isAs?'Contoh: Cuaca hari ini atau buka YouTube':'Contoh: Buka RCTI+ atau putar TVRI Sports');
   send.textContent=isRem?'Setel Pengingat':'Kirim ke TV';
-  openTv.textContent=isRem?'Aktifkan Suara TV':'Aktifkan Suara TV';
+  openTv.textContent=isAs?'Buka Asisten di TV':'Aktifkan Suara TV';
   openTv.onclick=function(){triggerTvVoice();};
   note.textContent='';note.classList.remove('err');
   var list=isRem
     ?['19:30 Berita Malam di TVRI','20:00 Film di Trans TV','21:00 Bola di Indosiar','07:00 Kartun di RCTI']
-    :['Buka RCTI+','Putar TVRI Sports','Jadwal sholat hari ini','Cuaca sekarang'];
+    :(isAs?['Cuaca hari ini','Jadwal bola hari ini','Berita terbaru Indonesia','Buka YouTube']
+          :['Buka RCTI+','Putar TVRI Sports','Jadwal sholat hari ini','Cuaca sekarang']);
   var ch='';
   list.forEach(function(txt){ch+='<button type="button" class="chip" data-txt="'+esc(txt)+'" onclick="pickChip(this.dataset.txt)">'+esc(txt)+'</button>';});
   chips.innerHTML=ch;
@@ -2114,8 +2117,10 @@ function closeCmd(){stopMic();document.getElementById('cmdBg').classList.remove(
 function pickChip(txt){var el=document.getElementById('cmdIn');el.value=txt;el.focus();}
 function triggerTvVoice(){
   var note=document.getElementById('cmdNote');
-  note.textContent='Mengaktifkan mode suara di TV...';note.classList.remove('err');
-  fetch('/api/voice_tv',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'target='+encodeURIComponent(_cmdMode)})
+  var url=_cmdMode==='assistant'?'/api/assistant':'/api/voice_tv';
+  var body=_cmdMode==='assistant'?'':'target='+encodeURIComponent(_cmdMode);
+  note.textContent=_cmdMode==='assistant'?'Membuka Asisten Google di TV...':'Mengaktifkan mode suara di TV...';note.classList.remove('err');
+  fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
     .then(function(r){return r.json();})
     .then(function(j){tip(j.msg,j.ok===false);note.textContent=j.msg||'';})
     .catch(function(){tip('Gagal menghubungi TV.',true);});
@@ -2164,8 +2169,8 @@ async function submitCmd(){
   stopMic();
   note.textContent='Mengirim ke TV...';note.classList.remove('err');
   try{
-    var url=_cmdMode==='reminder'?'/api/reminder':'/api/gemini';
-    var body=_cmdMode==='reminder'?('text='+encodeURIComponent(v)):('prompt='+encodeURIComponent(v));
+    var url=_cmdMode==='reminder'?'/api/reminder':(_cmdMode==='assistant'?'/api/assistant':'/api/gemini');
+    var body=_cmdMode==='reminder'?('text='+encodeURIComponent(v)):(_cmdMode==='assistant'?('q='+encodeURIComponent(v)):('prompt='+encodeURIComponent(v)));
     var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body});
     var j=await r.json();
     tip(j.msg,j.ok===false);

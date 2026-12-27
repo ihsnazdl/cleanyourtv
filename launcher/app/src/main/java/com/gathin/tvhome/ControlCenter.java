@@ -67,6 +67,8 @@ final class ControlCenter {
         void openPopupDurations();
         String channelSourcesSummary();
         void openChannelSources();
+        String liveScoreFilterSummary();
+        void openLiveScoreFilter();
         void openTvSettings();
         void openLauncherMenu();
         void onClosed();
@@ -90,6 +92,7 @@ final class ControlCenter {
     private TextView reminderSub;
     private TextView popupDurSub;
     private TextView channelSourcesSub;
+    private TextView liveScoreFilterSub;
     private View firstTile;
     private TextView tabControlBtn;
     private TextView tabNotifBtn;
@@ -250,6 +253,10 @@ final class ControlCenter {
         if (channelSourcesSub != null) {
             String cs = actions.channelSourcesSummary();
             channelSourcesSub.setText(cs == null || cs.isEmpty() ? "Atur" : cs + "  ›");
+        }
+        if (liveScoreFilterSub != null) {
+            String lf = actions.liveScoreFilterSummary();
+            liveScoreFilterSub.setText(lf == null || lf.isEmpty() ? "Atur" : lf + "  ›");
         }
         updateTabStyles();
     }
@@ -816,11 +823,14 @@ final class ControlCenter {
         popupDurSub = popupDurTile.findViewWithTag("sub");
         controlPage.addView(makeRow(reminderTile, popupDurTile));
 
-        // 5c. Compact full-width toggle row: Channel Beranda (Enable/Disable channel apps)
+        // 5c. Compact 2-column row: Channel Beranda | Filter Popup Bola
+        LinearLayout quickPair = new LinearLayout(ctx);
+        quickPair.setOrientation(LinearLayout.HORIZONTAL);
+
         LinearLayout chRow = new LinearLayout(ctx);
         chRow.setOrientation(LinearLayout.HORIZONTAL);
         chRow.setGravity(Gravity.CENTER_VERTICAL);
-        chRow.setPadding(dp(12), 0, dp(12), 0);
+        chRow.setPadding(dp(10), 0, dp(10), 0);
         chRow.setFocusable(true);
         chRow.setClickable(true);
         chRow.setId(View.generateViewId());
@@ -835,14 +845,14 @@ final class ControlCenter {
         ImageView chIcon = new ImageView(ctx);
         chIcon.setImageResource(R.drawable.ic_recent_apps);
         chIcon.setColorFilter(0xFF7DD3FC);
-        LinearLayout.LayoutParams chilp = new LinearLayout.LayoutParams(dp(15), dp(15));
-        chilp.rightMargin = dp(8);
+        LinearLayout.LayoutParams chilp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        chilp.rightMargin = dp(6);
         chRow.addView(chIcon, chilp);
-        TextView chTitle = label("Channel Beranda", 11.5f, 600, Color.WHITE);
+        TextView chTitle = label("Channel", 11f, 600, Color.WHITE);
         chTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         chRow.addView(chTitle);
-        channelSourcesSub = label("Atur", 10f, 600, 0xCC7DD3FC);
-        channelSourcesSub.setSingleLine(true);
+        channelSourcesSub = label("Atur", 9.5f, 600, 0xCC7DD3FC);
+        Marquee.apply(channelSourcesSub);
         chRow.addView(channelSourcesSub);
         chRow.setOnFocusChangeListener((v, f) -> {
             chRow.setBackground(f ? chFocus : chIdle);
@@ -852,11 +862,54 @@ final class ControlCenter {
             v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
         });
         chRow.setOnClickListener(v -> { close(); actions.openChannelSources(); });
+        LinearLayout.LayoutParams chLeftLp = new LinearLayout.LayoutParams(0, dp(29), 1f);
+        chLeftLp.rightMargin = dp(4);
+        quickPair.addView(chRow, chLeftLp);
+
+        LinearLayout lfRow = new LinearLayout(ctx);
+        lfRow.setOrientation(LinearLayout.HORIZONTAL);
+        lfRow.setGravity(Gravity.CENTER_VERTICAL);
+        lfRow.setPadding(dp(10), 0, dp(10), 0);
+        lfRow.setFocusable(true);
+        lfRow.setClickable(true);
+        lfRow.setId(View.generateViewId());
+        GradientDrawable lfIdle = new GradientDrawable();
+        lfIdle.setCornerRadius(dp(12));
+        lfIdle.setColor(0x1EFFFFFF);
+        lfIdle.setStroke(dp(1), 0x36FFFFFF);
+        GradientDrawable lfFocus = new GradientDrawable();
+        lfFocus.setCornerRadius(dp(12));
+        lfFocus.setColor(0xEBFFFFFF);
+        lfRow.setBackground(lfIdle);
+        ImageView lfIcon = new ImageView(ctx);
+        lfIcon.setImageResource(R.drawable.ic_trophy);
+        lfIcon.setColorFilter(0xFFFBBF24);
+        LinearLayout.LayoutParams lfilp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        lfilp.rightMargin = dp(6);
+        lfRow.addView(lfIcon, lfilp);
+        TextView lfTitle = label("Popup Bola", 11f, 600, Color.WHITE);
+        lfTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        lfRow.addView(lfTitle);
+        liveScoreFilterSub = label("Atur", 9.5f, 600, 0xCCFBBF24);
+        Marquee.apply(liveScoreFilterSub);
+        lfRow.addView(liveScoreFilterSub);
+        lfRow.setOnFocusChangeListener((v, f) -> {
+            lfRow.setBackground(f ? lfFocus : lfIdle);
+            lfTitle.setTextColor(f ? 0xFF0A0F1A : Color.WHITE);
+            liveScoreFilterSub.setTextColor(f ? 0xFFB45309 : 0xCCFBBF24);
+            lfIcon.setColorFilter(f ? 0xFFD97706 : 0xFFFBBF24);
+            v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
+        });
+        lfRow.setOnClickListener(v -> { close(); actions.openLiveScoreFilter(); });
+        LinearLayout.LayoutParams lfRightLp = new LinearLayout.LayoutParams(0, dp(29), 1f);
+        lfRightLp.leftMargin = dp(4);
+        quickPair.addView(lfRow, lfRightLp);
+
         LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(29));
         chLp.topMargin = dp(1);
         chLp.bottomMargin = dp(3);
-        controlPage.addView(chRow, chLp);
+        controlPage.addView(quickPair, chLp);
 
         View spacer = new View(ctx);
         controlPage.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -900,7 +953,7 @@ final class ControlCenter {
                 if (r + 1 < grid.length) {
                     cell.setNextFocusDownId(grid[r + 1][c].getId());
                 } else {
-                    cell.setNextFocusDownId(chRow.getId());
+                    cell.setNextFocusDownId(c == 0 ? chRow.getId() : lfRow.getId());
                 }
                 cell.setNextFocusLeftId(c == 1 ? grid[r][0].getId() : cell.getId());
                 cell.setNextFocusRightId(c == 0 ? grid[r][1].getId() : cell.getId());
@@ -910,7 +963,12 @@ final class ControlCenter {
         chRow.setNextFocusUpId(reminderTile.getId());
         chRow.setNextFocusDownId(sleepPill.getId());
         chRow.setNextFocusLeftId(chRow.getId());
-        chRow.setNextFocusRightId(chRow.getId());
+        chRow.setNextFocusRightId(lfRow.getId());
+
+        lfRow.setNextFocusUpId(popupDurTile.getId());
+        lfRow.setNextFocusDownId(tvSettings.getId());
+        lfRow.setNextFocusLeftId(chRow.getId());
+        lfRow.setNextFocusRightId(lfRow.getId());
 
         sleepPill.setNextFocusUpId(chRow.getId());
         sleepPill.setNextFocusDownId(sleepPill.getId());

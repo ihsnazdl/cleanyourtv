@@ -1783,6 +1783,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             @Override public void openChannelSources() {
                 handler.postDelayed(MainActivity.this::showChannelSourcesDialog, 180L);
             }
+            @Override public String liveScoreFilterSummary() {
+                return LiveScoreService.filterSummary(MainActivity.this);
+            }
+            @Override public void openLiveScoreFilter() {
+                handler.postDelayed(() -> LiveScoreService.showFilterDialog(MainActivity.this, () -> {
+                    if (controlCenter != null) controlCenter.refreshDynamicInfo();
+                }), 180L);
+            }
             @Override public void openTvSettings() { open(systemIntent(Settings.ACTION_SETTINGS)); }
             @Override public void openLauncherMenu() {
                 handler.postDelayed(MainActivity.this::showSettingsMenu, 210L);
@@ -5581,6 +5589,32 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             } else {
                 weatherAqiBadge.setVisibility(View.GONE);
             }
+        }
+        // Keep AQI badge snugly right next to weatherCond when short, while capping weatherCond
+        // so long conditions marquee cleanly without ever clipping the AQI badge.
+        View condRow = findViewById(R.id.weatherCondRow);
+        if (condRow != null && weatherCond != null) {
+            Runnable clampCond = () -> {
+                int rw = condRow.getWidth();
+                if (rw <= 0) return;
+                int bw = 0;
+                if (weatherAqiBadge != null && weatherAqiBadge.getVisibility() == View.VISIBLE) {
+                    int mw = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+                    weatherAqiBadge.measure(mw, mw);
+                    bw = weatherAqiBadge.getMeasuredWidth() + Math.round(6f * density);
+                }
+                int maxW = Math.max(Math.round(48f * density), rw - bw);
+                if (weatherCond.getMaxWidth() != maxW) {
+                    weatherCond.setMaxWidth(maxW);
+                }
+            };
+            if (condRow.getTag() == null) {
+                condRow.setTag(Boolean.TRUE);
+                condRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                    if ((r - l) != (or - ol)) clampCond.run();
+                });
+            }
+            condRow.post(clampCond);
         }
         if (weatherSub != null) {
             StringBuilder line2 = new StringBuilder();

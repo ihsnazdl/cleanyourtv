@@ -383,11 +383,11 @@ public class ShowReminderActivity extends Activity {
         info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvTitle = label(it.title, 15f, 600, Color.WHITE);
-        tvTitle.setSingleLine(true);
+        Marquee.apply(tvTitle);
         info.addView(tvTitle);
 
         TextView tvCh = label(it.channel.isEmpty() ? "Pengingat TV" : "Saluran: " + it.channel, 11.5f, 400, 0xB3FFFFFF);
-        tvCh.setSingleLine(true);
+        Marquee.apply(tvCh);
         tvCh.setPadding(0, dp(2), 0, 0);
         info.addView(tvCh);
         row.addView(info);
