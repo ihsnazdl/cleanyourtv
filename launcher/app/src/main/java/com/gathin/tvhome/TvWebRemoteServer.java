@@ -198,9 +198,9 @@ final class TvWebRemoteServer {
                 return;
             }
             if ("POST".equals(method) && "/api/wallpaper".equals(path)) {
-                s.setSoTimeout(30_000);
+                s.setSoTimeout(90_000);
                 sendResponse(out, 200, "application/json; charset=utf-8",
-                        handleWallpaperUpload(bis, contentLen));
+                        handleWallpaperUpload(bis, contentLen, params.get("name")));
                 return;
             }
             if ("POST".equals(method) && "/api/gemini_audio".equals(path)) {
@@ -263,15 +263,42 @@ final class TvWebRemoteServer {
                         new JSONObject().put("ok", ok)
                                 .put("msg", ok ? "File dihapus dari TV" : "File tidak ditemukan").toString());
             } else if ("/api/wallpaper_clear".equals(path)) {
-                File wf = WallpaperPlayer.customFile(appCtx);
-                if (wf.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    wf.delete();
-                }
+                AutoWallpaperManager.clearAllManual(appCtx);
+                AutoWallpaperManager.setAutoEnabled(appCtx, false);
                 notifyWallpaperChanged();
                 LiveScoreService.showCustomBanner(appCtx, "Wallpaper TV", "Wallpaper dikembalikan ke tampilan default", 6);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         "{\"ok\":true,\"msg\":\"Wallpaper TV dikembalikan ke default\"}");
+            } else if ("/api/wallpaper_auto".equals(path)) {
+                String en = params.get("enabled");
+                String iv = params.get("interval");
+                if (iv != null && !iv.trim().isEmpty()) {
+                    try {
+                        AutoWallpaperManager.setIntervalMinutes(appCtx, Integer.parseInt(iv.trim()));
+                    } catch (Throwable ignored) {}
+                }
+                if ("1".equals(en) || "true".equalsIgnoreCase(en)) {
+                    AutoWallpaperManager.setAutoEnabled(appCtx, true);
+                    AutoWallpaperManager.rotateAsync(appCtx, true, this::notifyWallpaperChanged);
+                } else if ("0".equals(en) || "false".equalsIgnoreCase(en)) {
+                    AutoWallpaperManager.setAutoEnabled(appCtx, false);
+                }
+                notifyWallpaperChanged();
+                boolean on = AutoWallpaperManager.isAutoEnabled(appCtx);
+                int curIv = AutoWallpaperManager.getIntervalMinutes(appCtx);
+                String msg = on
+                        ? "Wallpaper Otomatis AKTIF (" + AutoWallpaperManager.intervalLabel(curIv) + ")"
+                        : "Wallpaper Otomatis dimatikan";
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("enabled", on).put("interval", curIv)
+                                .put("label", AutoWallpaperManager.statusLabel(appCtx)).put("msg", msg).toString());
+            } else if ("/api/wallpaper_next".equals(path)) {
+                if (!AutoWallpaperManager.isAutoEnabled(appCtx)) {
+                    AutoWallpaperManager.setAutoEnabled(appCtx, true);
+                }
+                AutoWallpaperManager.rotateAsync(appCtx, true, this::notifyWallpaperChanged);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        "{\"ok\":true,\"msg\":\"Mengambil wallpaper baru dari Bing HD...\"}");
             } else if ("/api/tmdb_key".equals(path)) {
                 String k = params.get("key");
                 if (k != null && !k.trim().isEmpty()) {
@@ -566,45 +593,63 @@ final class TvWebRemoteServer {
             String sz = formatSize(written);
             String loc = dest.getParentFile() != null && dest.getParentFile().getPath().contains("/Download/")
                     ? "Download/CleanYourTV" : "Folder CleanYourTV";
-            LiveScoreService.showCustomBanner(appCtx, "File Diterima dari HP",
-                    safeName + " (" + sz + ") · tersimpan di " + loc, 10);
+            boolean isApk = safeName.toLowerCase(Locale.ROOT).endsWith(".apk");
+            if (isApk) {
+                LiveScoreService.showCustomBanner(appCtx, "APK Diterima dari HP",
+                        safeName + " (" + sz + ") · membuka pemasang aplikasi...", 8);
+                MAIN.postDelayed(() -> openUploadedFile(safeName), 350L);
+            } else {
+                LiveScoreService.showCustomBanner(appCtx, "File Diterima dari HP",
+                        safeName + " (" + sz + ") · tersimpan di " + loc, 10);
+            }
             return new JSONObject()
                     .put("ok", true)
                     .put("name", safeName)
                     .put("size", sz)
+                    .put("isApk", isApk)
                     .put("path", dest.getAbsolutePath())
-                    .put("msg", "Terkirim ke TV: " + safeName + " (" + sz + ")")
+                    .put("msg", isApk
+                            ? "APK diterima (" + sz + ") — membuka pemasang di TV..."
+                            : "Terkirim ke TV: " + safeName + " (" + sz + ")")
                     .toString();
         } catch (Throwable e) {
             return "{\"ok\":false,\"msg\":\"Gagal simpan file di TV\"}";
         }
     }
 
-    private String handleWallpaperUpload(InputStream in, long contentLen) {
+    private String handleWallpaperUpload(InputStream in, long contentLen, String rawName) {
         try {
-            if (contentLen <= 0 || contentLen > 12L * 1024 * 1024) {
-                return "{\"ok\":false,\"msg\":\"Ukuran gambar tidak valid (maks 12 MB)\"}";
+            if (contentLen <= 0 || contentLen > 40L * 1024 * 1024) {
+                return "{\"ok\":false,\"msg\":\"Ukuran media tidak valid (maks 40 MB)\"}";
             }
-            File dest = WallpaperPlayer.customFile(appCtx);
-            File tmp = new File(dest.getParentFile(), "custom_wallpaper.tmp");
+            String ext = ".jpg";
+            if (rawName != null && !rawName.trim().isEmpty()) {
+                String low = rawName.trim().toLowerCase(Locale.ROOT);
+                for (String cand : new String[]{".mp4", ".webm", ".mkv", ".m4v", ".gif", ".png", ".webp", ".jpeg", ".jpg"}) {
+                    if (low.endsWith(cand)) { ext = cand; break; }
+                }
+            }
+            File dir = appCtx.getFilesDir();
+            File tmp = new File(dir, "custom_wallpaper.tmp");
             long written = streamToFile(in, contentLen, tmp);
             if (written < 200) {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
-                return "{\"ok\":false,\"msg\":\"Gagal menerima gambar\"}";
+                return "{\"ok\":false,\"msg\":\"Gagal menerima file wallpaper\"}";
             }
-            if (dest.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                dest.delete();
-            }
+            AutoWallpaperManager.deleteUploadedMedia(appCtx);
+            File dest = new File(dir, "custom_wallpaper" + ext);
             //noinspection ResultOfMethodCallIgnored
             tmp.renameTo(dest);
+            AutoWallpaperManager.markUploadedManual(appCtx);
             notifyWallpaperChanged();
+            String kind = AutoWallpaperManager.kindOfName(ext).toUpperCase(Locale.ROOT);
             LiveScoreService.showCustomBanner(appCtx, "Wallpaper TV Diperbarui",
-                    "Foto dari HP (" + formatSize(written) + ") langsung terpasang di beranda", 8);
+                    kind + " dari HP (" + formatSize(written) + ") langsung terpasang di beranda", 8);
             return new JSONObject()
                     .put("ok", true)
-                    .put("msg", "Wallpaper baru langsung terpasang di layar TV!")
+                    .put("kind", kind)
+                    .put("msg", "Wallpaper " + kind + " langsung terpasang di layar TV!")
                     .toString();
         } catch (Throwable e) {
             return "{\"ok\":false,\"msg\":\"Gagal memasang wallpaper\"}";
@@ -1127,7 +1172,10 @@ final class TvWebRemoteServer {
             o.put("ambientMusic", StorageMonitor.isAmbientMusicEnabled(appCtx));
             o.put("weeklyClean", StorageMonitor.isWeeklyCleanEnabled(appCtx));
             o.put("bmkg", BmkgQuakeMonitor.isEnabled(appCtx));
-            o.put("hasWallpaper", WallpaperPlayer.customFile(appCtx).exists());
+            o.put("hasWallpaper", AutoWallpaperManager.hasCustomOrAuto(appCtx));
+            o.put("wpAuto", AutoWallpaperManager.isAutoEnabled(appCtx));
+            o.put("wpInterval", AutoWallpaperManager.getIntervalMinutes(appCtx));
+            o.put("wpLabel", AutoWallpaperManager.statusLabel(appCtx));
             o.put("v2Paired", AtvRemoteV2.isPaired());
             o.put("v2Connected", AtvRemoteV2.isConnected());
             o.put("v2Pairing", AtvRemoteV2.isPairing());
@@ -1909,13 +1957,25 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" style="min-height:44px;padding:0 12px" onclick="loadFiles()">Muat Ulang</button>
           </div>
           <input type="file" id="fAny" multiple class="sr-only" onchange="sendFiles(this.files)">
-          <input type="file" id="fWall" accept="image/*" class="sr-only" onchange="sendWall(this.files[0])">
+          <input type="file" id="fWall" accept="image/*,video/*,.gif,.mp4,.webm,.mkv,.m4v" class="sr-only" onchange="sendWall(this.files[0])">
           <div class="grid2">
             <button type="button" class="btn primary" onclick="document.getElementById('fAny').click()">Kirim File / APK</button>
             <button type="button" class="btn" onclick="document.getElementById('fWall').click()">Pasang Wallpaper</button>
           </div>
           <div class="row" style="margin-top:8px">
-            <button type="button" class="btn" id="wpReset" style="flex:1" onclick="post('/api/wallpaper_clear')">Reset Wallpaper ke Default</button>
+            <button type="button" class="btn" id="wpAutoBtn" aria-pressed="false" style="flex:1" onclick="toggleWpAuto()">Auto Wallpaper: Mati</button>
+            <button type="button" class="btn" onclick="nextWp()">Ganti</button>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <select id="wpIvSel" aria-label="Interval wallpaper otomatis" onchange="setWpInterval()">
+              <option value="5">Tiap 5 Menit</option>
+              <option value="15">Tiap 15 Menit</option>
+              <option value="30">Tiap 30 Menit</option>
+              <option value="60">Tiap 1 Jam</option>
+              <option value="360">Tiap 6 Jam</option>
+              <option value="1440">Tiap 24 Jam</option>
+            </select>
+            <button type="button" class="btn" id="wpReset" onclick="post('/api/wallpaper_clear')">Reset</button>
           </div>
           <div class="prog-wrap" id="fProg" role="status" aria-live="polite">
             <div class="prog-bar"><i id="fBar"></i></div>
@@ -2418,8 +2478,20 @@ async function sendFiles(list){
   setTimeout(function(){document.getElementById('fProg').classList.remove('show');},1400);
   loadFiles();
 }
-function sendWall(f){
+function toggleWpAuto(){var next=window._wpAuto?0:1;post('/api/wallpaper_auto','enabled='+next);}
+function setWpInterval(){var el=document.getElementById('wpIvSel');if(!el)return;post('/api/wallpaper_auto','interval='+encodeURIComponent(el.value));}
+function nextWp(){post('/api/wallpaper_next','');}
+async function sendWall(f){
   if(!f)return;
+  var nm=(f.name||'wallpaper.jpg'),low=nm.toLowerCase();
+  var isRaw=low.endsWith('.gif')||low.endsWith('.mp4')||low.endsWith('.webm')||low.endsWith('.mkv')||low.endsWith('.m4v')||(f.type||'').startsWith('video/')||(f.type==='image/gif');
+  if(isRaw){
+    try{var j=await xhrUpload('/api/wallpaper?name='+encodeURIComponent(nm),f,'Wallpaper '+nm);tip(j.msg,j.ok===false);load();}
+    catch(err){tip('Gagal memasang wallpaper.',true);}
+    document.getElementById('fWall').value='';
+    setTimeout(function(){document.getElementById('fProg').classList.remove('show');},1200);
+    return;
+  }
   var rd=new FileReader();
   rd.onload=function(e){
     var im=new Image();
@@ -2428,7 +2500,7 @@ function sendWall(f){
       var cv=document.createElement('canvas');cv.width=Math.round(im.width*sc);cv.height=Math.round(im.height*sc);
       cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
       cv.toBlob(async function(bl){
-        try{var j=await xhrUpload('/api/wallpaper',bl,'Wallpaper TV');tip(j.msg,j.ok===false);load();}
+        try{var j=await xhrUpload('/api/wallpaper?name=wallpaper.jpg',bl,'Wallpaper TV');tip(j.msg,j.ok===false);load();}
         catch(err){tip('Gagal memasang wallpaper.',true);}
         document.getElementById('fWall').value='';
         setTimeout(function(){document.getElementById('fProg').classList.remove('show');},1200);
@@ -2488,7 +2560,10 @@ async function load(){
     setToggle('bmkgBtn','BMKG',!!j.bmkg);
     setToggle('ambBtn','Ambient',!!j.ambientMusic);
     setToggle('acBtn','AutoClean',!!j.weeklyClean);
-    var wr=document.getElementById('wpReset');if(wr){wr.disabled=!j.hasWallpaper;wr.textContent=j.hasWallpaper?'Reset Wallpaper ke Default':'Wallpaper Default Aktif';}
+    window._wpAuto=!!j.wpAuto;
+    setToggle('wpAutoBtn','Auto Wallpaper',!!j.wpAuto);
+    var wiv=document.getElementById('wpIvSel');if(wiv&&j.wpInterval)wiv.value=String(j.wpInterval);
+    var wr=document.getElementById('wpReset');if(wr){wr.disabled=!j.hasWallpaper;wr.textContent=j.hasWallpaper?'Reset':'Default';}
     window._v2Paired=!!j.v2Paired;
     window._v2Blocked=!!j.v2Blocked;
     var vb=document.getElementById('v2Bar'),vt=document.getElementById('v2Txt'),vbtn=document.getElementById('v2Btn');

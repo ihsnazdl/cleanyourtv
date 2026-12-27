@@ -32,10 +32,11 @@ public final class LocalFileProvider extends ContentProvider {
     static String mimeFor(String name) {
         String low = name == null ? "" : name.toLowerCase(Locale.ROOT);
         if (low.endsWith(".apk")) return "application/vnd.android.package-archive";
-        if (low.endsWith(".mp4") || low.endsWith(".mkv") || low.endsWith(".webm") || low.endsWith(".avi")) return "video/*";
+        if (low.endsWith(".mp4") || low.endsWith(".mkv") || low.endsWith(".webm") || low.endsWith(".m4v") || low.endsWith(".avi")) return "video/*";
         if (low.endsWith(".mp3") || low.endsWith(".m4a") || low.endsWith(".flac") || low.endsWith(".ogg")) return "audio/*";
         if (low.endsWith(".jpg") || low.endsWith(".jpeg")) return "image/jpeg";
         if (low.endsWith(".png")) return "image/png";
+        if (low.endsWith(".gif")) return "image/gif";
         if (low.endsWith(".webp")) return "image/webp";
         if (low.endsWith(".pdf")) return "application/pdf";
         if (low.endsWith(".m3u") || low.endsWith(".m3u8")) return "audio/x-mpegurl";

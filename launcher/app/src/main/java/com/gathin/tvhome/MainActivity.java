@@ -6438,7 +6438,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (t.f1) {
             raceBar.setBackgroundResource(R.drawable.race_bar);
             if (teamLogos != null) teamLogos.bindLeague(raceLeagueLogo, "Formula 1");
-            setRaceBarHeight(Math.round(13 * density));
+            setRaceBarHeight(Math.round(11 * density));
             raceWhen.setVisibility(View.GONE);
             if (raceMatchup != null) raceMatchup.setVisibility(View.GONE);
             raceHeadline.setVisibility(View.VISIBLE);
@@ -6455,7 +6455,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             String kicker = league.isEmpty() ? watch : (watch.isEmpty() ? league : league + "  ·  " + watch);
             raceKicker.setText(kicker);
             raceWhen.setVisibility(View.GONE);
-            setRaceBarHeight(Math.round(12 * density));
+            setRaceBarHeight(Math.round(11 * density));
 
             String matchTitle = cleanMatchTitle(t.topLine);
             int vsIdx = matchTitle.indexOf(" vs ");
@@ -7753,6 +7753,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 "Bahasa Launcher: " + LauncherLocale.summaryLabel(this),
                 "Launcher Language: " + LauncherLocale.summaryLabel(this)), this::showLauncherLanguageDialog);
         addSettingsMenuTextRow(rows, popup, "Start on Boot: " + startOnBootSummary(), this::showStartOnBootDialog);
+        addSettingsMenuTextRow(rows, popup, "Wallpaper: " + AutoWallpaperManager.statusLabel(this),
+                () -> AutoWallpaperManager.showSettingsDialog(this, wallpaperPlayer));
         // Firmware that ships its own settings app next to the AOSP one (Xiaomi China is one): the
         // vendor app holds pages the AOSP settings has no row for, such as Account & Security with
         // the ADB switch. Offered here only while one of them is installed.

@@ -142,7 +142,7 @@
             <!-- A short kerb-red bar, the panel's one accent. -->
             <View
                 android:layout_width="3dp"
-                android:layout_height="13dp"
+                android:layout_height="11dp"
                 android:layout_marginEnd="8dp"
                 android:id="@+id/raceBar"
                 android:background="@drawable/race_bar" />
@@ -174,9 +174,9 @@
                     android:shadowColor="#66000000"
                     android:shadowDy="1"
                     android:shadowRadius="3"
-                    android:textSize="11sp"
+                    android:textSize="9.5sp"
                     android:fontFamily="@string/font_medium"
-                    android:letterSpacing="0.20"
+                    android:letterSpacing="0.11"
                     android:textAllCaps="true" />
 
                 <!-- game_day: when the game starts, under its top line; the bar grows to cover both. -->
@@ -855,9 +855,9 @@
                     android:shadowColor="#66000000"
                     android:shadowDy="1"
                     android:shadowRadius="3"
-                    android:textSize="10sp"
+                    android:textSize="9.5sp"
                     android:fontFamily="@string/font_medium"
-                    android:letterSpacing="0.12"
+                    android:letterSpacing="0.11"
                     android:textAllCaps="true" />
             </LinearLayout>
 
@@ -975,7 +975,7 @@
                 android:textColor="#D9FFFFFF"
                 android:textSize="9.5sp"
                 android:fontFamily="@string/font_medium"
-                android:letterSpacing="0.13"
+                android:letterSpacing="0.11"
                 android:textAllCaps="true" />
 
             <TextView

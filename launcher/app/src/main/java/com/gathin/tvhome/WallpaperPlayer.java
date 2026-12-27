@@ -5,11 +5,21 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.text.TextUtils;
+import android.graphics.ImageDecoder;
+import android.graphics.Matrix;
+import android.graphics.SurfaceTexture;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.Drawable;
+import android.media.MediaPlayer;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -29,14 +39,34 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Displays and rotates a theme's local wallpaper images while Home is visible. */
+/**
+ * Displays and rotates theme wallpapers, automatic online wallpapers (Bing HD / Picsum),
+ * and manual wallpapers (static image, animated GIF, or muted looping video) while Home is visible.
+ */
 final class WallpaperPlayer {
     private final FrameLayout root;
     private final Context appContext;
     private final ImageView image;
     private final ImageView customImage;
+    private final TextureView videoView;
+    private final View mediaScrim;
+    private MediaPlayer mediaPlayer;
+    private Surface videoSurface;
+    private String activeMediaKey = "";
+    private String activeKind = "none";
+    private Drawable activeGif;
     private Bitmap customCurrent;
     private boolean customActive;
+    private final Handler autoHandler = new Handler(Looper.getMainLooper());
+    private final Runnable autoTick = new Runnable() {
+        @Override public void run() {
+            if (closed || !active) return;
+            if (AutoWallpaperManager.isDue(appContext)) {
+                AutoWallpaperManager.rotateAsync(appContext, false, WallpaperPlayer.this::reloadCustomWallpaper);
+            }
+            autoHandler.postDelayed(this, 60_000L);
+        }
+    };
     private final int backgroundColor;
     private final List<File> files;
     private final long interval;
@@ -75,15 +105,12 @@ final class WallpaperPlayer {
         files = new ArrayList<>(config.wallpapers);
         interval = config.wallpaperRotationMinutes * 60_000L;
         bitmapConfig = config.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
-        // The dim is painted into the picture (decode), so no full-screen shade layer is drawn on every frame.
         dimColor = config.wallpaperDim > 0 ? (config.wallpaperDim * 255 / 100) << 24 : 0;
         order = config.wallpaperOrder;
         preferences = context.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE);
         moods = config.wallpaperMoods;
         latitude = moods.isEmpty() ? "" : context.getString(R.string.latitude);
         longitude = moods.isEmpty() ? "" : context.getString(R.string.longitude);
-        // Playback state belongs to one collection. Changing the collection starts from its first
-        // picture instead of resuming a filename that belonged to the previous one.
         String collection = collectionKey(files);
         if (!collection.equals(preferences.getString("collection", ""))) {
             preferences.edit().putString("collection", collection)
@@ -98,6 +125,11 @@ final class WallpaperPlayer {
         customImage = new ImageView(context);
         customImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         customImage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        videoView = new TextureView(context);
+        videoView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        mediaScrim = new View(context);
+        mediaScrim.setBackgroundColor(0x47000000);
+        mediaScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         names = config.wallpaperCaptions && config.wallpaperEnabled && !files.isEmpty()
                 ? WallpaperCaptions.read(files.get(0).getParentFile()) : Collections.emptyMap();
         caption = names.isEmpty() ? null : makeCaption(context, root);
@@ -110,6 +142,8 @@ final class WallpaperPlayer {
     }
 
     static File customFile(Context ctx) {
+        File existing = AutoWallpaperManager.uploadedMediaFile(ctx);
+        if (existing != null) return existing;
         return new File(ctx.getApplicationContext().getFilesDir(), "custom_wallpaper.jpg");
     }
 
@@ -119,23 +153,77 @@ final class WallpaperPlayer {
 
     void setCustomWallpaperHidden(boolean hidden) {
         if (!customActive) return;
-        customImage.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        int vis = hidden ? View.GONE : View.VISIBLE;
+        if ("video".equals(activeKind)) {
+            videoView.setVisibility(vis);
+            mediaScrim.setVisibility(vis);
+            try {
+                if (mediaPlayer != null) {
+                    if (hidden && mediaPlayer.isPlaying()) mediaPlayer.pause();
+                    else if (!hidden && active && !mediaPlayer.isPlaying()) mediaPlayer.start();
+                }
+            } catch (Throwable ignored) {}
+        } else {
+            customImage.setVisibility(vis);
+            mediaScrim.setVisibility("gif".equals(activeKind) ? vis : View.GONE);
+        }
     }
 
     void reloadCustomWallpaper() {
-        File f = customFile(appContext);
-        if (!f.exists() || f.length() < 200) {
-            if (customImage.getParent() != null) {
-                root.removeView(customImage);
-            }
-            Bitmap old = customCurrent;
-            customCurrent = null;
-            customActive = false;
-            customImage.setImageDrawable(null);
-            if (old != null) customImage.postDelayed(old::recycle, 400);
+        File f = AutoWallpaperManager.activeFile(appContext);
+        if (f == null || !f.exists() || f.length() < 200) {
+            clearCustomViews();
             if (current == null) root.setBackgroundColor(backgroundColor);
+            if (AutoWallpaperManager.isAutoEnabled(appContext)) {
+                AutoWallpaperManager.rotateAsync(appContext, false, this::reloadCustomWallpaper);
+            }
             return;
         }
+        String key = f.getAbsolutePath() + ":" + f.length() + ":" + f.lastModified();
+        if (customActive && key.equals(activeMediaKey)) return;
+        String kind = AutoWallpaperManager.kindOf(f);
+        if ("video".equals(kind)) {
+            showVideoWallpaper(f, key);
+        } else if ("gif".equals(kind)) {
+            showGifWallpaper(f, key);
+        } else {
+            showImageWallpaper(f, key);
+        }
+    }
+
+    private void clearCustomViews() {
+        activeMediaKey = "";
+        activeKind = "none";
+        customActive = false;
+        stopVideo();
+        stopGif();
+        if (videoView.getParent() != null) root.removeView(videoView);
+        if (customImage.getParent() != null) root.removeView(customImage);
+        if (mediaScrim.getParent() != null) root.removeView(mediaScrim);
+        Bitmap old = customCurrent;
+        customCurrent = null;
+        customImage.setImageDrawable(null);
+        if (old != null) customImage.postDelayed(old::recycle, 400);
+    }
+
+    private int insertIndexUnderScrim() {
+        View scrim = root.findViewById(R.id.heroScrim);
+        return scrim != null ? Math.max(0, root.indexOfChild(scrim)) : 0;
+    }
+
+    private void ensureAttached(View v, boolean addScrimAfter) {
+        if (v.getParent() == null) {
+            root.addView(v, insertIndexUnderScrim(), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        if (addScrimAfter && mediaScrim.getParent() == null) {
+            int idx = root.indexOfChild(v);
+            root.addView(mediaScrim, Math.max(0, idx + 1), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
+
+    private void showImageWallpaper(File f, String key) {
         decoder.execute(() -> {
             Bitmap bmp = decodeCustom(f);
             root.post(() -> {
@@ -144,20 +232,177 @@ final class WallpaperPlayer {
                     return;
                 }
                 if (bmp == null) return;
-                if (customImage.getParent() == null) {
-                    View scrim = root.findViewById(R.id.heroScrim);
-                    int idx = scrim != null ? Math.max(0, root.indexOfChild(scrim)) : 0;
-                    root.addView(customImage, idx, new FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                }
+                stopVideo();
+                stopGif();
+                if (videoView.getParent() != null) root.removeView(videoView);
+                if (mediaScrim.getParent() != null) root.removeView(mediaScrim);
+                ensureAttached(customImage, false);
                 Bitmap old = customCurrent;
                 customCurrent = bmp;
                 customActive = true;
+                activeKind = "image";
+                activeMediaKey = key;
                 customImage.setVisibility(View.VISIBLE);
                 customImage.setImageBitmap(bmp);
                 if (old != null && old != bmp) customImage.postDelayed(old::recycle, 400);
             });
         });
+    }
+
+    private void showGifWallpaper(File f, String key) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            showImageWallpaper(f, key);
+            return;
+        }
+        decoder.execute(() -> {
+            Drawable dr = null;
+            try {
+                ImageDecoder.Source src = ImageDecoder.createSource(f);
+                dr = ImageDecoder.decodeDrawable(src, (decoder1, info, s) -> {
+                    int tw = Math.max(640, width);
+                    int th = Math.max(360, height);
+                    int iw = info.getSize().getWidth();
+                    int ih = info.getSize().getHeight();
+                    if (iw > tw * 1.2 || ih > th * 1.2) {
+                        float scale = Math.min((float) tw / iw, (float) th / ih);
+                        decoder1.setTargetSize(Math.max(1, Math.round(iw * scale)), Math.max(1, Math.round(ih * scale)));
+                    }
+                });
+            } catch (Throwable t) {
+                Log.w("TvHome.Wallpaper", "GIF decode failed: " + t.getMessage());
+            }
+            Drawable finalDr = dr;
+            root.post(() -> {
+                if (closed) {
+                    if (finalDr instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) finalDr).stop();
+                    return;
+                }
+                if (finalDr == null) {
+                    showImageWallpaper(f, key);
+                    return;
+                }
+                stopVideo();
+                stopGif();
+                if (videoView.getParent() != null) root.removeView(videoView);
+                ensureAttached(customImage, true);
+                Bitmap old = customCurrent;
+                customCurrent = null;
+                activeGif = finalDr;
+                customActive = true;
+                activeKind = "gif";
+                activeMediaKey = key;
+                customImage.setVisibility(View.VISIBLE);
+                mediaScrim.setVisibility(View.VISIBLE);
+                customImage.setImageDrawable(finalDr);
+                if (finalDr instanceof AnimatedImageDrawable && active) {
+                    ((AnimatedImageDrawable) finalDr).setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+                    ((AnimatedImageDrawable) finalDr).start();
+                }
+                if (old != null) customImage.postDelayed(old::recycle, 400);
+            });
+        });
+    }
+
+    private void showVideoWallpaper(File f, String key) {
+        root.post(() -> {
+            if (closed) return;
+            stopGif();
+            stopVideo();
+            if (customImage.getParent() != null) root.removeView(customImage);
+            Bitmap old = customCurrent;
+            customCurrent = null;
+            customImage.setImageDrawable(null);
+            if (old != null) customImage.postDelayed(old::recycle, 400);
+            ensureAttached(videoView, true);
+            videoView.setVisibility(View.VISIBLE);
+            mediaScrim.setVisibility(View.VISIBLE);
+            customActive = true;
+            activeKind = "video";
+            activeMediaKey = key;
+
+            videoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+                @Override
+                public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
+                    startMediaPlayer(f, st, w, h);
+                }
+                @Override
+                public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {
+                    if (mediaPlayer != null) {
+                        applyCenterCrop(w, h, mediaPlayer.getVideoWidth(), mediaPlayer.getVideoHeight());
+                    }
+                }
+                @Override
+                public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+                    stopVideo();
+                    return true;
+                }
+                @Override
+                public void onSurfaceTextureUpdated(SurfaceTexture st) {}
+            });
+            if (videoView.isAvailable() && videoView.getSurfaceTexture() != null) {
+                startMediaPlayer(f, videoView.getSurfaceTexture(), videoView.getWidth(), videoView.getHeight());
+            }
+        });
+    }
+
+    private void startMediaPlayer(File f, SurfaceTexture st, int vw, int vh) {
+        stopVideo();
+        try {
+            videoSurface = new Surface(st);
+            MediaPlayer mp = new MediaPlayer();
+            mp.setSurface(videoSurface);
+            mp.setVolume(0f, 0f);
+            mp.setLooping(true);
+            mp.setDataSource(f.getAbsolutePath());
+            mp.setOnVideoSizeChangedListener((p, w, h) -> applyCenterCrop(videoView.getWidth(), videoView.getHeight(), w, h));
+            mp.setOnPreparedListener(p -> {
+                if (closed || mp != mediaPlayer) return;
+                applyCenterCrop(vw > 0 ? vw : width, vh > 0 ? vh : height, p.getVideoWidth(), p.getVideoHeight());
+                if (active) p.start();
+            });
+            mp.setOnErrorListener((p, what, extra) -> {
+                Log.w("TvHome.Wallpaper", "Video wallpaper error " + what + "/" + extra);
+                return true;
+            });
+            mediaPlayer = mp;
+            mp.prepareAsync();
+        } catch (Throwable t) {
+            Log.w("TvHome.Wallpaper", "Failed to start video wallpaper: " + t.getMessage());
+        }
+    }
+
+    private void applyCenterCrop(int viewW, int viewH, int videoW, int videoH) {
+        if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return;
+        float sx = (float) viewW / videoW;
+        float sy = (float) viewH / videoH;
+        float scale = Math.max(sx, sy);
+        float scaledW = videoW * scale;
+        float scaledH = videoH * scale;
+        Matrix m = new Matrix();
+        m.setScale(scaledW / viewW, scaledH / viewH, viewW / 2f, viewH / 2f);
+        videoView.setTransform(m);
+    }
+
+    private void stopVideo() {
+        MediaPlayer mp = mediaPlayer;
+        mediaPlayer = null;
+        if (mp != null) {
+            try { mp.stop(); } catch (Throwable ignored) {}
+            try { mp.reset(); } catch (Throwable ignored) {}
+            try { mp.release(); } catch (Throwable ignored) {}
+        }
+        Surface s = videoSurface;
+        videoSurface = null;
+        if (s != null) {
+            try { s.release(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void stopGif() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && activeGif instanceof AnimatedImageDrawable) {
+            try { ((AnimatedImageDrawable) activeGif).stop(); } catch (Throwable ignored) {}
+        }
+        activeGif = null;
     }
 
     private Bitmap decodeCustom(File file) {
@@ -177,7 +422,6 @@ final class WallpaperPlayer {
             o.inMutable = true;
             Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), o);
             if (decoded == null) return null;
-            // Subtle 28% dark readability veil so clock, widgets, and app tiles stay razor sharp
             new Canvas(decoded).drawColor(0x47000000);
             return decoded;
         } catch (Throwable ignored) {
@@ -185,11 +429,6 @@ final class WallpaperPlayer {
         }
     }
 
-    /**
-     * The picture Home opens with is decoded right here, on the main thread, as the single wallpaper always was:
-     * Home's first frame already has it instead of drawing the plain colour and the picture popping in later.
-     * Only the later changes of a rotation decode in the background.
-     */
     private void showFirst() {
         String previous = preferences.getString("image", "");
         List<File> playable = playable();
@@ -199,7 +438,6 @@ final class WallpaperPlayer {
             Bitmap bitmap = decode(first);
             if (bitmap != null) {
                 show(bitmap);
-                // The picture covers the whole screen: the root's plain colour under it is overdraw.
                 root.setBackground(null);
                 displayed = first.getName();
                 showCaption(false);
@@ -209,7 +447,7 @@ final class WallpaperPlayer {
                 }
                 return;
             }
-            files.remove(first);   // unreadable or over 4K: try another, or keep the plain colour
+            files.remove(first);
             playable = playable();
             first = WallpaperRotation.pick(playable, previous, order, random);
         }
@@ -218,24 +456,40 @@ final class WallpaperPlayer {
     void start() {
         active = true;
         update();
+        reloadCustomWallpaper();
+        try {
+            if ("video".equals(activeKind) && mediaPlayer != null && videoView.getVisibility() == View.VISIBLE) {
+                mediaPlayer.start();
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && activeGif instanceof AnimatedImageDrawable) {
+                ((AnimatedImageDrawable) activeGif).start();
+            }
+        } catch (Throwable ignored) {}
+        autoHandler.removeCallbacks(autoTick);
+        autoHandler.postDelayed(autoTick, 30_000L);
+        if (AutoWallpaperManager.isDue(appContext)) {
+            AutoWallpaperManager.rotateAsync(appContext, false, this::reloadCustomWallpaper);
+        }
     }
 
     void stop() {
         active = false;
+        autoHandler.removeCallbacks(autoTick);
+        try {
+            if (mediaPlayer != null && mediaPlayer.isPlaying()) mediaPlayer.pause();
+        } catch (Throwable ignored) {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && activeGif instanceof AnimatedImageDrawable) {
+            try { ((AnimatedImageDrawable) activeGif).stop(); } catch (Throwable ignored) {}
+        }
     }
 
-    /** Drops the wallpaper texture when Home is hidden and Android asks the process to free memory. */
     void releaseForMemoryPressure() {
         if (current == null) return;
         image.setImageDrawable(null);
-        // The renderer may still have a queued frame that references this hardware bitmap. Drop our references and
-        // let Android reclaim its native buffer after rendering releases it instead of recycling it mid-frame.
         current = null;
         displayed = "";
         root.setBackgroundColor(backgroundColor);
     }
 
-    /** The pictures the rotation picks from now: wallpaper_moods' group for the time of day, or the whole collection. */
     private List<File> playable() {
         if (moods.isEmpty()) return files;
         LocalDateTime now = LocalDateTime.now();
@@ -249,13 +503,15 @@ final class WallpaperPlayer {
     void close() {
         active = false;
         closed = true;
+        autoHandler.removeCallbacks(autoTick);
+        stopVideo();
+        stopGif();
         decoder.shutdownNow();
     }
 
     void update() {
         if (!active || closed || loading || files.isEmpty()) return;
         String previous = preferences.getString("image", "");
-        // A picture outside the time of day's group (the group changed) is replaced at once, not after the interval.
         List<File> playable = playable();
         File selected = WallpaperRotation.find(playable, previous);
         long changed = preferences.getLong("changed", 0);
@@ -290,20 +546,12 @@ final class WallpaperPlayer {
         });
     }
 
-    /**
-     * Small light text under the top-right buttons, above everything else and never focusable. It sits a gap
-     * below the buttons' row rather than flush against it; the offset is fixed, so a taller top bar (font scale,
-     * an extra date line) eats into that gap — and it has to stay clear of the clock block and of the tiles.
-     */
     private static TextView makeCaption(Context context, FrameLayout root) {
         float dp = context.getResources().getDisplayMetrics().density;
         TextView text = new TextView(context);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         text.setTextColor(0xD9FFFFFF);
         text.setShadowLayer(6 * dp, 0, dp, 0xCC000000);
-        // Room for the shadow (6 dp of blur, 1 dp down) inside the view: Home's root, and the layer a fade draws
-        // through, cut everything at the view's edges, which left a hard-edged dark box around the text. The
-        // margins below take the padding back, so the text stays where it was.
         int pad = Math.round(8 * dp);
         text.setPadding(pad, pad, pad, pad);
         text.setSingleLine(true);
@@ -314,13 +562,11 @@ final class WallpaperPlayer {
         try {
             text.setTypeface(UiFont.get(context, R.string.font_regular));
         } catch (Exception ignored) {
-            // the system font is fine
         }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         params.topMargin = Math.round(137 * dp) - pad;
         params.setMarginEnd(Math.round(62 * dp) - pad);
-        // In a holder of its own, so scrolling can fade it (scrolledAway) without fighting the picture-change fade.
         FrameLayout holder = new FrameLayout(context);
         holder.addView(text, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -328,10 +574,6 @@ final class WallpaperPlayer {
         return text;
     }
 
-    /**
-     * Home scrolled away from the dock (true) or back to it (false). The caption sits on the screen, not in the
-     * grid, so rows scrolled up under it would put the text over the tiles: it fades out while the grid is scrolled.
-     */
     void scrolledAway(boolean away) {
         if (caption == null || away == captionAway) return;
         captionAway = away;
@@ -340,7 +582,6 @@ final class WallpaperPlayer {
         holder.animate().alpha(away ? 0f : 1f).setDuration(away ? 150 : 300).start();
     }
 
-    /** The displayed picture's name, faded across a change; a picture without a name hides the caption. */
     private void showCaption(boolean fade) {
         if (caption == null) return;
         String name = names.get(displayed);
@@ -361,18 +602,15 @@ final class WallpaperPlayer {
         }).start();
     }
 
-    /** Names plus sizes: enough to notice a different collection without hashing every image. */
     private static String collectionKey(List<File> images) {
         StringBuilder key = new StringBuilder();
         for (File file : images) key.append(file.getName()).append(':').append(file.length()).append(';');
         return key.toString();
     }
 
-    /** Puts a picture on screen and releases the previous one after a frame has drawn the new one. */
     private void show(Bitmap bitmap) {
         Bitmap old = current;
         current = bitmap;
-        // The wallpaper covers the whole root; avoid drawing the fallback colour under it.
         root.setBackground(null);
         image.setImageBitmap(bitmap);
         if (old != null && old != bitmap) image.postDelayed(old::recycle, 500);
@@ -396,16 +634,11 @@ final class WallpaperPlayer {
                 options.inTargetDensity = scale[1];
             }
             options.inPreferredConfig = bitmapConfig;
-            // Into sRGB once, here. A photo with an Adobe RGB or Display P3 profile otherwise keeps that colour space
-            // and the GPU converts the full-screen picture on every frame: ~90% late frames on a MiTV-MOOQ1 (Mali,
-            // Android 10) against 0% for the same picture without the profile.
             options.inPreferredColorSpace = android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB);
             options.inMutable = dimColor != 0;
             Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
             if (decoded == null) return null;
             if (dimColor != 0) new Canvas(decoded).drawColor(dimColor);
-            // One copy in GPU memory instead of a software bitmap plus its texture; the decode stays off the UI
-            // thread for rotations, and Home's return no longer uploads 4-8 MB to the GPU.
             Bitmap gpu = decoded.copy(Bitmap.Config.HARDWARE, false);
             if (gpu == null) return decoded;
             decoded.recycle();
