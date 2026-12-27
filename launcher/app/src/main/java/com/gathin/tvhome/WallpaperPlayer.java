@@ -230,6 +230,52 @@ final class WallpaperPlayer {
         });
     }
 
+    private static final int MAX_WALLPAPER_W = 1920;
+    private static final int MAX_WALLPAPER_H = 1080;
+
+    private Bitmap finalizeWallpaperBitmap(Bitmap decoded) {
+        if (decoded == null) return null;
+        Bitmap working = decoded;
+        int bw = working.getWidth();
+        int bh = working.getHeight();
+        if (bw > MAX_WALLPAPER_W || bh > MAX_WALLPAPER_H) {
+            float sc = Math.min((float) MAX_WALLPAPER_W / bw, (float) MAX_WALLPAPER_H / bh);
+            int tw = Math.max(1, Math.round(bw * sc));
+            int th = Math.max(1, Math.round(bh * sc));
+            Bitmap scaled = Bitmap.createScaledBitmap(working, tw, th, true);
+            if (scaled != working) {
+                working.recycle();
+                working = scaled;
+            }
+        }
+        // Subtle 28% dark veil painted directly onto the bitmap so zero extra shade layer is composited.
+        if (!working.isMutable()) {
+            Bitmap mut = working.copy(Bitmap.Config.RGB_565, true);
+            if (mut != null) {
+                working.recycle();
+                working = mut;
+            }
+        }
+        if (working.isMutable()) {
+            new Canvas(working).drawColor(0x47000000);
+        }
+        // Single GPU copy instead of CPU+GPU duplicate buffers.
+        Bitmap gpu = working.copy(Bitmap.Config.HARDWARE, false);
+        if (gpu != null) {
+            working.recycle();
+            return gpu;
+        }
+        return working;
+    }
+
+    private static int calcSampleSize(int w, int h) {
+        int sample = 1;
+        while (w / sample > MAX_WALLPAPER_W * 1.5 || h / sample > MAX_WALLPAPER_H * 1.5) {
+            sample *= 2;
+        }
+        return sample;
+    }
+
     private Bitmap decodeOnlineBitmap(String urlStr) {
         java.net.HttpURLConnection c = null;
         try {
@@ -246,7 +292,7 @@ final class WallpaperPlayer {
                 int n, total = 0;
                 while ((n = is.read(buf)) > 0) {
                     total += n;
-                    if (total > 8 * 1024 * 1024) return null;
+                    if (total > 10 * 1024 * 1024) return null;
                     bos.write(buf, 0, n);
                 }
                 data = bos.toByteArray();
@@ -256,20 +302,13 @@ final class WallpaperPlayer {
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(data, 0, data.length, o);
             if (o.outWidth <= 0 || o.outHeight <= 0) return null;
-            int sample = 1;
-            while (o.outWidth / (sample * 2) >= Math.max(1280, width)
-                    && o.outHeight / (sample * 2) >= Math.max(720, height)) {
-                sample *= 2;
-            }
             o.inJustDecodeBounds = false;
-            o.inSampleSize = sample;
-            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            o.inSampleSize = calcSampleSize(o.outWidth, o.outHeight);
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
             o.inPreferredColorSpace = android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB);
             o.inMutable = true;
             Bitmap decoded = BitmapFactory.decodeByteArray(data, 0, data.length, o);
-            if (decoded == null) return null;
-            new Canvas(decoded).drawColor(0x47000000);
-            return decoded;
+            return finalizeWallpaperBitmap(decoded);
         } catch (Throwable t) {
             Log.w("TvHome.Wallpaper", "Online wallpaper stream failed, falling back to gradient: " + t.getMessage());
             return null;
@@ -501,19 +540,13 @@ final class WallpaperPlayer {
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(file.getPath(), o);
             if (o.outWidth <= 0 || o.outHeight <= 0) return null;
-            int sample = 1;
-            while (o.outWidth / (sample * 2) >= Math.max(1280, width)
-                    && o.outHeight / (sample * 2) >= Math.max(720, height)) {
-                sample *= 2;
-            }
             o.inJustDecodeBounds = false;
-            o.inSampleSize = sample;
-            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            o.inSampleSize = calcSampleSize(o.outWidth, o.outHeight);
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
+            o.inPreferredColorSpace = android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB);
             o.inMutable = true;
             Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), o);
-            if (decoded == null) return null;
-            new Canvas(decoded).drawColor(0x47000000);
-            return decoded;
+            return finalizeWallpaperBitmap(decoded);
         } catch (Throwable ignored) {
             return null;
         }
@@ -573,10 +606,14 @@ final class WallpaperPlayer {
     }
 
     void releaseForMemoryPressure() {
-        if (current == null) return;
-        image.setImageDrawable(null);
-        current = null;
-        displayed = "";
+        if (current != null) {
+            image.setImageDrawable(null);
+            current = null;
+            displayed = "";
+        }
+        if (customActive || customCurrent != null || mediaPlayer != null || activeGif != null) {
+            clearCustomViews();
+        }
         root.setBackgroundColor(backgroundColor);
     }
 
