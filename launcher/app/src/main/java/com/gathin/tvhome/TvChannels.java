@@ -831,15 +831,36 @@ final class TvChannels {
             float prog = SPARKLE_PKG.equals(p.pkg) ? liveEpg.currentProgress(p.title) : -1f;
             if (prog >= 0f) {
                 final float fp = prog;
+                final float d = epgTrack.getResources().getDisplayMetrics().density;
+                android.graphics.drawable.GradientDrawable trackBg = new android.graphics.drawable.GradientDrawable();
+                trackBg.setCornerRadius(1.5f * d);
+                trackBg.setColor(0x4DFFFFFF);
+                epgTrack.setBackground(trackBg);
+                android.graphics.drawable.GradientDrawable fillBg = new android.graphics.drawable.GradientDrawable();
+                fillBg.setCornerRadius(1.5f * d);
+                fillBg.setColor(0xFF5CE1E6);
+                epgFill.setBackground(fillBg);
                 epgTrack.setVisibility(View.VISIBLE);
-                epgTrack.post(() -> {
+                final Runnable applyFill = () -> {
                     int tw = epgTrack.getWidth();
+                    if (tw <= 0) tw = epgTrack.getMeasuredWidth();
                     if (tw <= 0) return;
                     ViewGroup.LayoutParams flp = epgFill.getLayoutParams();
-                    flp.width = Math.max(Math.round(4f * epgTrack.getResources().getDisplayMetrics().density),
-                            Math.round(tw * fp));
+                    flp.width = Math.max(Math.round(4f * d), Math.round(tw * fp));
                     epgFill.setLayoutParams(flp);
-                });
+                };
+                epgTrack.post(applyFill);
+                if (epgTrack.getWidth() <= 0) {
+                    epgTrack.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                        @Override
+                        public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                            if (r - l > 0) {
+                                v.removeOnLayoutChangeListener(this);
+                                applyFill.run();
+                            }
+                        }
+                    });
+                }
             } else {
                 epgTrack.setVisibility(View.GONE);
             }

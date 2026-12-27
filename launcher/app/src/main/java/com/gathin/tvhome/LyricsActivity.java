@@ -201,19 +201,19 @@ public class LyricsActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dp(44), dp(30), dp(44), dp(30));
+        row.setPadding(dp(44), dp(24), dp(44), dp(24));
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setClipChildren(false);
         row.setClipToPadding(false);
 
-        // LEFT COLUMN: Album art + track info + focusable seek bar + 6 transport buttons
+        // LEFT COLUMN: Album art + track info + focusable seek bar + 6 transport buttons + mode buttons
         LiquidGlassWidgetLayout leftCard = new LiquidGlassWidgetLayout(this);
         leftCard.setLiquidAccent(0x2238BDF8, 0x0C818CF8, 0.25f);
         leftCard.setOrientation(LinearLayout.VERTICAL);
         leftCard.setGravity(Gravity.CENTER_HORIZONTAL);
         leftCard.setClipChildren(false);
         leftCard.setClipToPadding(false);
-        leftCard.setPadding(dp(18), dp(20), dp(18), dp(18));
+        leftCard.setPadding(dp(18), dp(16), dp(18), dp(14));
 
         artView = new ImageView(this);
         artView.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -226,8 +226,8 @@ public class LyricsActivity extends Activity {
             }
         });
         artView.setClipToOutline(true);
-        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(194), dp(194));
-        artLp.bottomMargin = dp(14);
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(172), dp(172));
+        artLp.bottomMargin = dp(10);
         leftCard.addView(artView, artLp);
 
         sourceBadge = label("NOW PLAYING · LRC.RED", 10f, 600, 0xFF7DD3FC);
@@ -318,7 +318,7 @@ public class LyricsActivity extends Activity {
         LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         trLp.topMargin = dp(2);
-        trLp.bottomMargin = dp(12);
+        trLp.bottomMargin = dp(8);
         leftCard.addView(timeRow, trLp);
 
         // Transport controls row: Prev | -10s | Play/Pause | +10s | Next | Open
@@ -327,7 +327,7 @@ public class LyricsActivity extends Activity {
         controls.setGravity(Gravity.CENTER);
         controls.setClipChildren(false);
         controls.setClipToPadding(false);
-        controls.setPadding(dp(6), dp(5), dp(6), dp(5));
+        controls.setPadding(dp(6), dp(4), dp(6), dp(4));
         btnPrev = makeCtrlBtn(R.drawable.ic_np_prev, () -> sendTransport("prev"));
         btnRew = makeCtrlBtn(R.drawable.ic_np_rew, () -> seekBy(-10_000L));
         btnPlayPause = makeCtrlBtn(R.drawable.ic_np_pause, () -> sendTransport("playpause"));
@@ -347,14 +347,88 @@ public class LyricsActivity extends Activity {
         leftCard.addView(controls, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // Mode & translation row directly below Play/Pause controls: Lirik | Antrian | Terjemah (lang)
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setGravity(Gravity.CENTER);
+        modeRow.setClipChildren(false);
+        modeRow.setClipToPadding(false);
+        modeRow.setPadding(dp(6), dp(4), dp(6), dp(4));
+
+        String tlCode = LyricsTranslator.langLabel(LyricsTranslator.targetLang(this));
+        tabLyricsBtn = makeHeaderChip("Lirik", true, () -> switchRightTab(false));
+        tabLyricsBtn.setId(View.generateViewId());
+        tabQueueBtn = makeHeaderChip("Antrian", false, () -> switchRightTab(true));
+        tabQueueBtn.setId(View.generateViewId());
+        translateBtn = makeHeaderChip("Terjemah " + tlCode, false, this::toggleTranslate);
+        translateBtn.setId(View.generateViewId());
+
+        TextView[] modeBtns = new TextView[]{tabLyricsBtn, tabQueueBtn, translateBtn};
+        for (int i = 0; i < modeBtns.length; i++) {
+            TextView mb = modeBtns[i];
+            mb.setGravity(Gravity.CENTER);
+            mb.setPadding(dp(6), dp(6), dp(6), dp(6));
+            Marquee.apply(mb);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, dp(32), i == 2 ? 1.15f : 1f);
+            if (i > 0) mlp.leftMargin = dp(6);
+            modeRow.addView(mb, mlp);
+        }
+
+        // Explicit D-pad wiring: Controls <-> Mode Row <-> Queue / Lyrics
+        btnPrev.setNextFocusDownId(tabLyricsBtn.getId());
+        btnRew.setNextFocusDownId(tabLyricsBtn.getId());
+        btnPlayPause.setNextFocusDownId(tabQueueBtn.getId());
+        btnFf.setNextFocusDownId(tabQueueBtn.getId());
+        btnNext.setNextFocusDownId(translateBtn.getId());
+        btnOpen.setNextFocusDownId(translateBtn.getId());
+
+        tabLyricsBtn.setNextFocusUpId(btnPrev.getId());
+        tabLyricsBtn.setNextFocusLeftId(tabLyricsBtn.getId());
+        tabLyricsBtn.setNextFocusRightId(tabQueueBtn.getId());
+
+        tabQueueBtn.setNextFocusUpId(btnPlayPause.getId());
+        tabQueueBtn.setNextFocusLeftId(tabLyricsBtn.getId());
+        tabQueueBtn.setNextFocusRightId(translateBtn.getId());
+
+        translateBtn.setNextFocusUpId(btnNext.getId());
+        translateBtn.setNextFocusLeftId(tabQueueBtn.getId());
+
+        View.OnKeyListener modeKeyListener = (v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (showingQueue && focusFirstQueueItem()) {
+                    return true;
+                }
+                userScrolling = true;
+                userScrollUntil = SystemClock.uptimeMillis() + 5000L;
+                (showingQueue ? queueScroll : lyricsScroll).smoothScrollBy(0, dp(115));
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && v == translateBtn) {
+                if (showingQueue && focusFirstQueueItem()) {
+                    return true;
+                }
+                return true;
+            }
+            return false;
+        };
+        tabLyricsBtn.setOnKeyListener(modeKeyListener);
+        tabQueueBtn.setOnKeyListener(modeKeyListener);
+        translateBtn.setOnKeyListener(modeKeyListener);
+
+        LinearLayout.LayoutParams modeRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        modeRowLp.topMargin = dp(4);
+        leftCard.addView(modeRow, modeRowLp);
+
         boolean ambient = getIntent().getBooleanExtra(EXTRA_AMBIENT, false);
         TextView hint = label(ambient
                 ? "AMBIENT MUSIK  ·  ▲ Geser Waktu  ·  Back Kembali"
-                : "▲ Geser Waktu (±5d)  ·  ⏪/⏩ ±10d  ·  ▼ Gulir Lirik", 9.5f, 400, 0x99FFFFFF);
+                : "▲ Geser Waktu  ·  ▼ Tab & Lirik  ·  ⏪/⏩ ±10d", 9.5f, 400, 0x99FFFFFF);
         hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = dp(12);
+        hlp.topMargin = dp(8);
         leftCard.addView(hint, hlp);
 
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(dp(334), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -384,25 +458,6 @@ public class LyricsActivity extends Activity {
         interludeDots = new InterludeDotsView(this);
         interludeDots.setVisibility(View.INVISIBLE);
         statusRow.addView(interludeDots, new LinearLayout.LayoutParams(dp(42), dp(14)));
-
-        String tlCode = LyricsTranslator.langLabel(LyricsTranslator.targetLang(this));
-        translateBtn = makeHeaderChip("Terjemahkan (" + tlCode + ")", false, this::toggleTranslate);
-        LinearLayout.LayoutParams trChipLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trChipLp.leftMargin = dp(8);
-        statusRow.addView(translateBtn, trChipLp);
-
-        tabLyricsBtn = makeHeaderChip("Lirik", true, () -> switchRightTab(false));
-        LinearLayout.LayoutParams lTabLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lTabLp.leftMargin = dp(6);
-        statusRow.addView(tabLyricsBtn, lTabLp);
-
-        tabQueueBtn = makeHeaderChip("Antrian", false, () -> switchRightTab(true));
-        LinearLayout.LayoutParams qTabLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        qTabLp.leftMargin = dp(6);
-        statusRow.addView(tabQueueBtn, qTabLp);
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -476,13 +531,6 @@ public class LyricsActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = event.getKeyCode();
-            View focused = getCurrentFocus();
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN && focused != seekWrap) {
-                userScrolling = true;
-                userScrollUntil = SystemClock.uptimeMillis() + 5000L;
-                lyricsScroll.smoothScrollBy(0, dp(115));
-                return true;
-            }
             if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                 sendTransport("playpause");
                 return true;
@@ -861,6 +909,7 @@ public class LyricsActivity extends Activity {
             item.setPadding(dp(14), dp(10), dp(14), dp(10));
             item.setFocusable(true);
             item.setClickable(true);
+            item.setNextFocusLeftId(tabQueueBtn != null ? tabQueueBtn.getId() : View.NO_ID);
             styleQueueRow(item, isCur, false);
 
             TextView num = label(isCur ? "♪" : String.valueOf(i + 1), 13f, 700, isCur ? 0xFF7DD3FC : 0x80FFFFFF);
@@ -903,6 +952,18 @@ public class LyricsActivity extends Activity {
             ilp.bottomMargin = dp(6);
             queueContainer.addView(item, ilp);
         }
+    }
+
+    private boolean focusFirstQueueItem() {
+        if (queueContainer == null) return false;
+        for (int i = 0; i < queueContainer.getChildCount(); i++) {
+            View child = queueContainer.getChildAt(i);
+            if (child != null && child.isFocusable()) {
+                child.requestFocus();
+                return true;
+            }
+        }
+        return false;
     }
 
     private void styleQueueRow(View row, boolean active, boolean focused) {
