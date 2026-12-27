@@ -14,14 +14,17 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
+import android.media.MediaPlayer;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
@@ -33,9 +36,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextPaint;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -87,6 +93,11 @@ public class LyricsActivity extends Activity {
         t.setDaemon(true);
         return t;
     });
+    private final ExecutorService canvasIo = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tvhome-canvas-net");
+        t.setDaemon(true);
+        return t;
+    });
 
     private MediaSessionManager sessionManager;
     private ComponentName listenerComponent;
@@ -94,7 +105,15 @@ public class LyricsActivity extends Activity {
 
     private FrameLayout rootLayout;
     private AnimatedMeshBgView meshBg;
+    private FrameLayout artFrame;
     private ImageView artView;
+    private TextureView canvasView;
+    private MediaPlayer canvasPlayer;
+    private Surface canvasSurface;
+    private String currentCanvasKey = "";
+    private String pendingCanvasUrl = "";
+    private boolean canvasPrepared;
+    private boolean canvasShouldPlay = true;
     private TextView sourceBadge;
     private TextView titleView;
     private TextView artistView;
@@ -185,6 +204,7 @@ public class LyricsActivity extends Activity {
             artistView.setText(pa == null ? "" : pa.trim());
             sourceBadge.setText("APPLE MUSIC STYLE · " + sourceChipLabel(preferredSource).toUpperCase(Locale.ROOT));
             loadLyricsFor(pt.trim(), pa == null ? "" : pa.trim(), "", 0L, false);
+            loadCanvasFor(pt.trim(), pa == null ? "" : pa.trim(), "");
         }
     }
 
@@ -193,6 +213,10 @@ public class LyricsActivity extends Activity {
         super.onResume();
         TvWebRemoteServer.setActiveActivity(this);
         startSessionWatch();
+        if (pendingCanvasUrl != null && !pendingCanvasUrl.isEmpty()
+                && canvasView != null && canvasView.isAvailable() && canvasPlayer == null) {
+            startCanvasPlayback(canvasView.getSurfaceTexture(), pendingCanvasUrl);
+        }
         main.removeCallbacks(syncTick);
         main.post(syncTick);
     }
@@ -202,13 +226,16 @@ public class LyricsActivity extends Activity {
         TvWebRemoteServer.clearActiveActivity(this);
         main.removeCallbacks(syncTick);
         if (scrollAnim != null) scrollAnim.cancel();
+        releaseCanvasPlayer();
         stopSessionWatch();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        releaseCanvasPlayer();
         io.shutdownNow();
+        canvasIo.shutdownNow();
         super.onDestroy();
     }
 
@@ -234,20 +261,57 @@ public class LyricsActivity extends Activity {
         leftCard.setClipToPadding(false);
         leftCard.setPadding(dp(18), dp(16), dp(18), dp(14));
 
-        artView = new ImageView(this);
-        artView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        artView.setBackgroundColor(0xFF141821);
-        artView.setElevation(dp(12));
-        artView.setOutlineProvider(new ViewOutlineProvider() {
+        artFrame = new FrameLayout(this);
+        artFrame.setBackgroundColor(0xFF141821);
+        artFrame.setElevation(dp(12));
+        artFrame.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, Outline o) {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(18));
             }
         });
-        artView.setClipToOutline(true);
+        artFrame.setClipToOutline(true);
+
+        artView = new ImageView(this);
+        artView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artFrame.addView(artView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Apple Music-style online animated artwork (Canvas) — TextureView honors rounded Outline & crossfade
+        canvasView = new TextureView(this);
+        canvasView.setAlpha(0f);
+        canvasView.setVisibility(View.GONE);
+        canvasView.setOpaque(false);
+        canvasView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+                if (pendingCanvasUrl != null && !pendingCanvasUrl.isEmpty()) {
+                    startCanvasPlayback(surface, pendingCanvasUrl);
+                }
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+                if (canvasPlayer != null && canvasPrepared) {
+                    adjustCanvasMatrix(canvasPlayer.getVideoWidth(), canvasPlayer.getVideoHeight());
+                }
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+                releaseCanvasPlayer();
+                return true;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
+        });
+        artFrame.addView(canvasView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(172), dp(172));
         artLp.bottomMargin = dp(10);
-        leftCard.addView(artView, artLp);
+        leftCard.addView(artFrame, artLp);
 
         sourceBadge = label("NOW PLAYING · LRC.RED", 10f, 600, 0xFF7DD3FC);
         sourceBadge.setGravity(Gravity.CENTER);
@@ -689,6 +753,7 @@ public class LyricsActivity extends Activity {
                 || st.getState() == PlaybackState.STATE_BUFFERING);
         btnPlayPause.setImageResource(playing ? R.drawable.ic_np_pause : R.drawable.ic_np_play);
         if (meshBg != null) meshBg.setPlaying(playing);
+        syncCanvasPlayState(playing);
 
         String pkg = activeController.getPackageName();
         String app = resolveProviderLabel(pkg);
@@ -702,7 +767,146 @@ public class LyricsActivity extends Activity {
         if (!key.equals("|") && !key.equals(currentTrackKey)) {
             loadLyricsFor(title, artist, album, dur, false);
         }
+        loadCanvasFor(title, artist, album);
         updatePlaybackSync();
+    }
+
+    private void loadCanvasFor(String title, String artist, String album) {
+        final String k = AnimatedArtworkFetcher.key(title, artist, album);
+        if (k.equals("||") || k.equals(currentCanvasKey)) return;
+        currentCanvasKey = k;
+        pendingCanvasUrl = "";
+        releaseCanvasPlayer();
+        if (canvasView != null) {
+            canvasView.animate().cancel();
+            canvasView.setAlpha(0f);
+            canvasView.setVisibility(View.GONE);
+        }
+        String cached = AnimatedArtworkFetcher.getCached(title, artist, album);
+        if (cached != null) {
+            applyCanvasUrl(k, cached);
+            return;
+        }
+        if (canvasIo.isShutdown()) return;
+        final String t = title == null ? "" : title;
+        final String a = artist == null ? "" : artist;
+        final String al = album == null ? "" : album;
+        canvasIo.execute(() -> {
+            String url = AnimatedArtworkFetcher.fetchBlocking(t, a, al);
+            main.post(() -> applyCanvasUrl(k, url));
+        });
+    }
+
+    private void applyCanvasUrl(String k, String url) {
+        if (!k.equals(currentCanvasKey) || isFinishing() || isDestroyed()) return;
+        if (url == null || url.isEmpty()) {
+            pendingCanvasUrl = "";
+            releaseCanvasPlayer();
+            if (canvasView != null) {
+                canvasView.animate().cancel();
+                canvasView.setAlpha(0f);
+                canvasView.setVisibility(View.GONE);
+            }
+            return;
+        }
+        Log.i("TvHomeCanvas", "Canvas URL resolved: " + url);
+        pendingCanvasUrl = url;
+        if (canvasView == null) return;
+        canvasView.setAlpha(0f);
+        canvasView.setVisibility(View.VISIBLE);
+        if (canvasView.isAvailable()) {
+            startCanvasPlayback(canvasView.getSurfaceTexture(), url);
+        }
+    }
+
+    private void startCanvasPlayback(SurfaceTexture st, String url) {
+        if (st == null || url == null || url.isEmpty() || isFinishing() || isDestroyed()) return;
+        releaseCanvasPlayer();
+        try {
+            canvasSurface = new Surface(st);
+            MediaPlayer mp = new MediaPlayer();
+            canvasPlayer = mp;
+            canvasPrepared = false;
+            mp.setSurface(canvasSurface);
+            mp.setVolume(0f, 0f);
+            mp.setLooping(true);
+            mp.setDataSource(url);
+            mp.setOnVideoSizeChangedListener((p, vw, vh) -> {
+                if (p == canvasPlayer) adjustCanvasMatrix(vw, vh);
+            });
+            mp.setOnPreparedListener(p -> {
+                if (p != canvasPlayer || isFinishing() || isDestroyed()) return;
+                canvasPrepared = true;
+                adjustCanvasMatrix(p.getVideoWidth(), p.getVideoHeight());
+                if (canvasShouldPlay) p.start();
+                if (canvasView != null) {
+                    canvasView.animate().cancel();
+                    canvasView.animate().alpha(1f).setDuration(420L)
+                            .setInterpolator(new DecelerateInterpolator()).start();
+                }
+                Log.i("TvHomeCanvas", "Canvas playing: " + p.getVideoWidth() + "x" + p.getVideoHeight());
+            });
+            mp.setOnErrorListener((p, what, extra) -> {
+                Log.w("TvHomeCanvas", "Canvas playback error what=" + what + " extra=" + extra);
+                if (p == canvasPlayer) {
+                    releaseCanvasPlayer();
+                    if (canvasView != null) {
+                        canvasView.animate().cancel();
+                        canvasView.setAlpha(0f);
+                        canvasView.setVisibility(View.GONE);
+                    }
+                }
+                return true;
+            });
+            mp.prepareAsync();
+        } catch (Throwable t) {
+            Log.w("TvHomeCanvas", "Canvas init failed: " + t.getMessage());
+            releaseCanvasPlayer();
+            if (canvasView != null) {
+                canvasView.setAlpha(0f);
+                canvasView.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void syncCanvasPlayState(boolean playing) {
+        canvasShouldPlay = playing;
+        MediaPlayer mp = canvasPlayer;
+        if (mp == null || !canvasPrepared) return;
+        try {
+            if (playing && !mp.isPlaying()) mp.start();
+            else if (!playing && mp.isPlaying()) mp.pause();
+        } catch (Throwable ignored) {}
+    }
+
+    private void adjustCanvasMatrix(int videoW, int videoH) {
+        if (canvasView == null || videoW <= 0 || videoH <= 0) return;
+        int vw = canvasView.getWidth();
+        int vh = canvasView.getHeight();
+        if (vw <= 0 || vh <= 0) return;
+        float scaleX = (float) vw / videoW;
+        float scaleY = (float) vh / videoH;
+        float scale = Math.max(scaleX, scaleY); // center-crop fills rounded square cleanly
+        float scaledW = videoW * scale;
+        float scaledH = videoH * scale;
+        Matrix m = new Matrix();
+        m.setScale(scaledW / vw, scaledH / vh, vw * 0.5f, vh * 0.5f);
+        canvasView.setTransform(m);
+    }
+
+    private void releaseCanvasPlayer() {
+        canvasPrepared = false;
+        MediaPlayer mp = canvasPlayer;
+        canvasPlayer = null;
+        if (mp != null) {
+            try { mp.reset(); } catch (Throwable ignored) {}
+            try { mp.release(); } catch (Throwable ignored) {}
+        }
+        Surface s = canvasSurface;
+        canvasSurface = null;
+        if (s != null) {
+            try { s.release(); } catch (Throwable ignored) {}
+        }
     }
 
     private void loadLyricsFor(String title, String artist, String album, long durMs, boolean force) {
