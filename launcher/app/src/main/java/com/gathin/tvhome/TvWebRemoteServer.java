@@ -363,6 +363,15 @@ final class TvWebRemoteServer {
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         new JSONObject().put("ok", ok)
                                 .put("msg", ok ? "Mode suara diaktifkan di TV" : "Gagal mengaktifkan suara TV").toString());
+            } else if ("/api/assistant".equals(path)) {
+                String q = params.get("q");
+                boolean ok = launchGoogleAssistant(q);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok)
+                                .put("msg", ok ? (q != null && !q.trim().isEmpty()
+                                        ? "Membuka Asisten Google: " + q.trim()
+                                        : "Asisten Google & suara diaktifkan di TV")
+                                        : "Google Assistant tidak tersedia").toString());
             } else if ("/api/gemini".equals(path)) {
                 String prompt = params.get("prompt");
                 if (prompt == null || prompt.trim().isEmpty()) {
@@ -924,6 +933,64 @@ final class TvWebRemoteServer {
         }
     }
 
+    private boolean launchGoogleAssistant(String query) {
+        try {
+            String q = query == null ? "" : query.trim();
+            if (!q.isEmpty()) {
+                Intent si = new Intent("android.search.action.GLOBAL_SEARCH");
+                si.setPackage("com.google.android.katniss");
+                si.putExtra(android.app.SearchManager.QUERY, q);
+                si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (si.resolveActivity(appCtx.getPackageManager()) != null) {
+                    appCtx.startActivity(si);
+                    return true;
+                }
+                Intent web = new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/search?q=" + Uri.encode(q)));
+                web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                appCtx.startActivity(web);
+                return true;
+            }
+            if (AtvRemoteV2.sendKey(KeyEvent.KEYCODE_VOICE_ASSIST)) {
+                return true;
+            }
+            Activity act = activeRef.get();
+            if (act instanceof MainActivity && !act.isFinishing()) {
+                ((MainActivity) act).triggerAssistantVoiceFromRemote();
+                return true;
+            }
+            Intent[] tries = {
+                    new Intent("android.speech.action.VOICE_SEARCH_HANDS_FREE")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    new Intent().setClassName(
+                            "com.google.android.katniss",
+                            "com.google.android.apps.tvsearch.voice.voiceinput.VoiceInputActivity")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    new Intent(Intent.ACTION_ASSIST)
+                            .setPackage("com.google.android.katniss")
+                            .putExtra("android.intent.extra.ASSIST_INPUT_HINT_KEYBOARD", false)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Asisten Google TV")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            };
+            for (Intent ti : tries) {
+                try {
+                    if (ti.resolveActivity(appCtx.getPackageManager()) != null) {
+                        appCtx.startActivity(ti);
+                        return true;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            return false;
+        } catch (Throwable t) {
+            Log.w(TAG, "launchGoogleAssistant err: " + t.getMessage());
+            return false;
+        }
+    }
+
     private boolean launchWithMode(String target, boolean autoVoice) {
         try {
             Intent i;
@@ -1453,14 +1520,16 @@ button{font-family:inherit;color:inherit}
 .ok:hover{background:var(--key-hover)}
 .ok:active{background:var(--accent);color:var(--accent-ink)}
 /* Volume / AI / Channel Rockers */
-.rockers{display:grid;grid-template-columns:1fr 76px 1fr;gap:12px;align-items:center;margin-bottom:18px}
+.rockers{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch;margin-bottom:10px}
+.ai-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
 .rocker{background:var(--bg);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
 .rocker button{min-height:46px;border:none;background:transparent;color:var(--ink);font-size:20px;font-weight:700;display:flex;align-items:center;justify-content:center;transition:background .1s}
 .rocker button:hover{background:var(--key)}
 .rocker button:active{background:var(--key-active)}
 .r-lbl{text-align:center;font-size:11px;font-weight:600;color:var(--muted);padding:4px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.assist-btn{min-height:60px;border-radius:12px;border:1px solid var(--accent);background:var(--key);color:var(--accent);font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:background .1s,color .1s}
-.assist-btn:hover{background:var(--accent);color:var(--accent-ink)}
+.assist-btn{min-height:50px;border-radius:12px;border:1px solid var(--accent);background:var(--key);color:var(--accent);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:7px;transition:background .1s,color .1s}
+.assist-btn.g-assist{border-color:#60a5fa;color:#93c5fd}
+.assist-btn.g-assist:active{background:#3b82f6;color:#fff}
 .assist-btn:active{background:var(--accent);color:var(--accent-ink)}
 /* Numeric Keypad */
 .numpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -1681,15 +1750,22 @@ input::placeholder{color:var(--muted);opacity:.85}
             <div class="r-lbl">VOL</div>
             <button type="button" aria-label="Kecilkan volume" onclick="vol('down')">-</button>
           </div>
-          <button type="button" class="assist-btn" aria-label="Ketik atau bicara ke Gemini AI di TV" onclick="openCmd('gemini')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
-            <span>Gemini</span>
-          </button>
           <div class="rocker" role="group" aria-label="Channel">
             <button type="button" aria-label="Channel berikutnya" onclick="k('CH_UP')">+</button>
             <div class="r-lbl">CH</div>
             <button type="button" aria-label="Channel sebelumnya" onclick="k('CH_DOWN')">-</button>
           </div>
+        </div>
+
+        <div class="ai-pair" role="group" aria-label="Asisten suara TV">
+          <button type="button" class="assist-btn" aria-label="Ketik atau bicara ke Gemini AI di TV" onclick="openCmd('gemini')">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+            <span>Gemini AI</span>
+          </button>
+          <button type="button" class="assist-btn g-assist" aria-label="Buka Asisten Google dan suara di TV" onclick="post('/api/assistant','')">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M8.5 9.5v5M15.5 9.5v5"/></svg>
+            <span>Asisten Google</span>
+          </button>
         </div>
 
         <div class="numpad" role="group" aria-label="Tombol angka">
@@ -1802,6 +1878,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" onclick="go('_monitor')">Monitor TV</button>
             <button type="button" class="btn" onclick="openCmd('reminder')">Pengingat TV</button>
             <button type="button" class="btn" onclick="openCmd('gemini')">Gemini AI</button>
+            <button type="button" class="btn" onclick="post('/api/assistant','')">Asisten Google</button>
             <button type="button" class="btn" onclick="post('/api/boost')">Boost RAM</button>
             <button type="button" class="btn" onclick="k('SPEED_TEST')">Speed Test</button>
             <button type="button" class="btn" onclick="post('/api/bmkg_latest')">Info BMKG</button>

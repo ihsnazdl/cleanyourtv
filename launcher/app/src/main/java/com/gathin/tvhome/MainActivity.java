@@ -5254,6 +5254,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
+    void triggerAssistantVoiceFromRemote() {
+        runOnUiThread(this::launchSpeechSearchFallback);
+    }
+
     private void launchAssistant() {
         // 1. Try Android TV Global Google Search with non-null calling package (startActivityForResult without NEW_TASK)
         Intent[] searchIntents = {
