@@ -703,10 +703,20 @@ public class LyricsActivity extends Activity {
             AppleMusicLineView lv = new AppleMusicLineView(this, ln, boldTf, subTf, res.synced);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(22);
+            lp.bottomMargin = dp(20);
             lyricsContainer.addView(lv, lp);
             lineViews.add(lv);
         }
+        // Subtle Apple Music-style credit footer matching reference ("Lirik oleh lrc.red")
+        String srcName = (res.source == null || res.source.trim().isEmpty())
+                ? "lrc.red" : res.source.trim().toLowerCase(Locale.ROOT);
+        TextView credit = label("Lirik oleh " + srcName, 11.5f, 500, 0x80FFFFFF);
+        credit.setPaintFlags(credit.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = dp(6);
+        clp.topMargin = dp(10);
+        lyricsContainer.addView(credit, clp);
         lyricsScroll.scrollTo(0, 0);
         if (previewMode && !res.lines.isEmpty()) {
             previewStartElapsed = SystemClock.elapsedRealtime() - Math.max(0L, res.lines.get(0).timeMs - 900L);
@@ -892,8 +902,8 @@ public class LyricsActivity extends Activity {
         lyricsScroll.post(() -> {
             int scrollH = lyricsScroll.getHeight();
             if (scrollH <= 0) return;
-            // am-lyrics / Apple Music focal zone: ~24% from top (matches user reference screenshots!)
-            int wantY = Math.max(0, target.getTop() - Math.round(scrollH * 0.24f));
+            // Apple Music focal zone matching reference: ~21% from top (past line peeks gently above)
+            int wantY = Math.max(0, target.getTop() - Math.round(scrollH * 0.21f));
             int curY = lyricsScroll.getScrollY();
             if (Math.abs(wantY - curY) < dp(3)) return;
             if (scrollAnim != null) scrollAnim.cancel();
@@ -1187,7 +1197,7 @@ public class LyricsActivity extends Activity {
             }
             if (small != bmp) small.recycle();
             int avg = cnt > 0 ? Color.rgb((int) (rSum / cnt), (int) (gSum / cnt), (int) (bSum / cnt)) : 0xFF102038;
-            meshBg.setPalette(darkenColor(avg, 0.24f), brightenOrb(vibrant1), brightenOrb(vibrant2));
+            meshBg.setPalette(darkenColor(avg, 0.34f), brightenOrb(vibrant1), brightenOrb(vibrant2));
         } catch (Throwable ignored) {}
     }
 
@@ -1316,8 +1326,8 @@ public class LyricsActivity extends Activity {
             float y3 = h * (0.18f + 0.12f * (float) Math.cos(phase * 0.91f));
             drawOrb(canvas, x3, y3, w * 0.42f, withAlpha(blendColor(orb1, orb2), 0x3A));
 
-            // Soft vignette for crisp lyric contrast
-            canvas.drawColor(0x40050811);
+            // Soft subtle vignette so rich album colors glow warmly like Apple Music
+            canvas.drawColor(0x2605070E);
             postInvalidateOnAnimation();
         }
 
@@ -1392,17 +1402,17 @@ public class LyricsActivity extends Activity {
             this.line = line;
             this.synced = synced;
             this.density = ctx.getResources().getDisplayMetrics().density;
-            this.textPx = 28f * ctx.getResources().getDisplayMetrics().scaledDensity;
+            this.textPx = 30f * ctx.getResources().getDisplayMetrics().scaledDensity;
             this.subPx = 15f * ctx.getResources().getDisplayMetrics().scaledDensity;
-            this.lineStepPx = textPx * 1.17f; // Exact --am-lyrics-line-height: 1.17
+            this.lineStepPx = textPx * 1.12f; // Tight Apple Music display leading
             this.blurPadPx = 6f * density;
 
             paint.setTypeface(tf);
             paint.setTextSize(textPx);
-            paint.setLetterSpacing(-0.028f);
+            paint.setLetterSpacing(-0.032f);
             glowPaint.setTypeface(tf);
             glowPaint.setTextSize(textPx);
-            glowPaint.setLetterSpacing(-0.028f);
+            glowPaint.setLetterSpacing(-0.032f);
             subPaint.setTypeface(subTf);
             subPaint.setTextSize(subPx);
             subPaint.setLetterSpacing(-0.01f);
@@ -1473,32 +1483,32 @@ public class LyricsActivity extends Activity {
             this.signedDist = signedDistance;
             if (!synced) return;
             if (userScrolling) {
-                targetScale = isActive ? 1.04f : 0.98f;
-                targetAlpha = isActive ? 1.0f : 0.90f;
+                targetScale = 1.00f;
+                targetAlpha = isActive ? 1.0f : 0.88f;
                 curBlurDp = 0f;
             } else if (isActive) {
-                targetScale = 1.04f;
+                targetScale = 1.00f;
                 targetAlpha = 1.0f;
                 curBlurDp = 0f;
             } else if (signedDistance < 0) {
-                targetScale = 0.95f;
-                targetAlpha = 0.40f;
-                curBlurDp = Math.abs(signedDistance) > 4 ? 0f : 2.6f;
+                targetScale = 0.99f;
+                targetAlpha = 0.38f;
+                curBlurDp = Math.abs(signedDistance) > 4 ? 0f : 2.8f;
             } else if (signedDistance == 1) {
-                targetScale = 0.97f;
-                targetAlpha = 0.58f;
-                curBlurDp = 1.3f;
+                targetScale = 0.99f;
+                targetAlpha = 0.50f;
+                curBlurDp = 1.4f;
             } else if (signedDistance == 2) {
-                targetScale = 0.96f;
-                targetAlpha = 0.46f;
-                curBlurDp = 2.3f;
+                targetScale = 0.99f;
+                targetAlpha = 0.38f;
+                curBlurDp = 2.4f;
             } else if (signedDistance <= 5) {
-                targetScale = 0.94f;
-                targetAlpha = 0.34f;
+                targetScale = 0.985f;
+                targetAlpha = 0.28f;
                 curBlurDp = 3.2f;
             } else {
-                targetScale = 0.94f;
-                targetAlpha = 0.25f;
+                targetScale = 0.98f;
+                targetAlpha = 0.22f;
                 curBlurDp = 0f;
             }
             applyBlurLayer();
@@ -1629,49 +1639,43 @@ public class LyricsActivity extends Activity {
                 return;
             }
 
-            // Active line: vivid 60fps Apple Music word spring rise + subtle scale pop + wide glowing light sweep!
+            // Active line: restrained, razor-silky Apple Music character-level light sweep (matches reference!)
             long now = posMs + 100L;
             float wordFreq = (float) Math.sqrt(14.0);
             for (Token t : tokens) {
                 if (now >= t.endMs) {
                     float sinceEnd = Math.min(1.2f, (now - t.endMs) / 1000f);
-                    float rise = -4.2f * density * (1f - sampleSpring(1f, 0f, (t.endMs - t.startMs) / 1000f + sinceEnd, wordFreq, 3.5f));
+                    float rise = -1.6f * density * (1f - sampleSpring(1f, 0f, (t.endMs - t.startMs) / 1000f + sinceEnd, wordFreq, 3.5f));
                     paint.setShader(null);
                     paint.setColor(0xFFFFFFFF);
-                    paint.setShadowLayer(12f * density, 0f, 0f, 0x5CFFFFFF);
+                    paint.setShadowLayer(7f * density, 0f, 0f, 0x44FFFFFF);
                     canvas.drawText(t.text, t.x, t.y + rise, paint);
                 } else if (now >= t.startMs) {
                     float elapsedSec = (now - t.startMs) / 1000f;
                     float springP = Math.max(0f, 1f - sampleSpring(1f, 0f, elapsedSec, wordFreq, 3.5f));
                     float p = Math.max(0f, Math.min(1f, (now - t.startMs) / (float) Math.max(80L, t.endMs - t.startMs)));
-                    float env = (float) Math.sin(p * Math.PI);
-                    float rise = -4.8f * density * springP;
-                    float wordScale = 1f + 0.055f * env;
+                    float rise = -1.9f * density * springP;
                     float sweepEnd = t.x + t.w * p;
-                    float feather = Math.max(18f * density, t.w * 0.42f);
-
-                    canvas.save();
-                    canvas.scale(wordScale, wordScale, t.x + t.w * 0.5f, t.y);
+                    float feather = Math.max(14f * density, t.w * 0.32f);
 
                     glowPaint.setShader(null);
-                    glowPaint.setColor(0x4AFFFFFF);
-                    glowPaint.setShadowLayer(16f * density, 0f, 0f, 0x80FFFFFF);
+                    glowPaint.setColor(0x30FFFFFF);
+                    glowPaint.setShadowLayer(10f * density, 0f, 0f, 0x5CFFFFFF);
                     canvas.drawText(t.text, t.x, t.y + rise, glowPaint);
 
                     paint.clearShadowLayer();
                     paint.setShader(new LinearGradient(
-                            sweepEnd - feather, t.y,
-                            sweepEnd + feather * 0.65f, t.y,
-                            new int[]{0xFFFFFFFF, 0xECFFFFFF, 0x52FFFFFF},
-                            new float[]{0f, 0.46f, 1f},
+                            sweepEnd - feather * 0.55f, t.y,
+                            sweepEnd + feather * 0.55f, t.y,
+                            new int[]{0xFFFFFFFF, 0xDCFFFFFF, 0x5EFFFFFF},
+                            new float[]{0f, 0.45f, 1f},
                             Shader.TileMode.CLAMP
                     ));
                     canvas.drawText(t.text, t.x, t.y + rise, paint);
-                    canvas.restore();
                 } else {
                     paint.setShader(null);
                     paint.clearShadowLayer();
-                    paint.setColor(0x5AFFFFFF);
+                    paint.setColor(0x5EFFFFFF);
                     canvas.drawText(t.text, t.x, t.y, paint);
                 }
             }
