@@ -86,19 +86,26 @@ final class LyricsFetcher {
 
     static final class Result {
         final String key;
-        final String source;       // "LRC.RED" or "LRCLIB"
+        final String source;       // "BETTERLYRICS", "BINILYRICS", "LRC.RED", or "LRCLIB"
         final boolean synced;
         final boolean wordSynced;  // true if genuine word/syllable timestamps exist
         final boolean instrumental;
         final List<Line> lines;
+        final String songwriters;  // optional credits from TTML <songwriter> or LRC [au:]
 
         Result(String key, String source, boolean synced, boolean wordSynced, boolean instrumental, List<Line> lines) {
+            this(key, source, synced, wordSynced, instrumental, lines, "");
+        }
+
+        Result(String key, String source, boolean synced, boolean wordSynced, boolean instrumental,
+               List<Line> lines, String songwriters) {
             this.key = key;
             this.source = source;
             this.synced = synced;
             this.wordSynced = wordSynced;
             this.instrumental = instrumental;
             this.lines = lines;
+            this.songwriters = songwriters == null ? "" : songwriters.trim();
         }
 
         boolean isEmpty() {
@@ -138,9 +145,27 @@ final class LyricsFetcher {
         return t + "|" + a;
     }
 
+    static String normalizeSource(String preferredSource) {
+        if (preferredSource == null) return "AUTO";
+        String s = preferredSource.trim().toUpperCase(Locale.ROOT);
+        if ("BETTERLYRICS".equals(s) || "BINILYRICS".equals(s) || "LRC.RED".equals(s) || "LRCLIB".equals(s)) {
+            return s;
+        }
+        return "AUTO";
+    }
+
+    private static String cacheKey(String trackKey, String preferredSource) {
+        String pref = normalizeSource(preferredSource);
+        return "AUTO".equals(pref) ? trackKey : (trackKey + "::" + pref);
+    }
+
     static Result getCached(String title, String artist) {
+        return getCached(title, artist, "AUTO");
+    }
+
+    static Result getCached(String title, String artist, String preferredSource) {
         String k = trackKey(title, artist);
-        return k.equals("|") ? null : CACHE.get(k);
+        return k.equals("|") ? null : CACHE.get(cacheKey(k, preferredSource));
     }
 
     /**
@@ -174,9 +199,16 @@ final class LyricsFetcher {
     }
 
     static Result fetchBlocking(String rawTitle, String rawArtist, String rawAlbum, long durationMs) {
+        return fetchBlocking(rawTitle, rawArtist, rawAlbum, durationMs, "AUTO");
+    }
+
+    static Result fetchBlocking(String rawTitle, String rawArtist, String rawAlbum, long durationMs,
+                                String preferredSource) {
         String key = trackKey(rawTitle, rawArtist);
         if (key.equals("|")) return null;
-        Result cached = CACHE.get(key);
+        String pref = normalizeSource(preferredSource);
+        String cKey = cacheKey(key, pref);
+        Result cached = CACHE.get(cKey);
         if (cached != null) return cached;
 
         String title = rawTitle == null ? "" : rawTitle.trim();
@@ -198,24 +230,43 @@ final class LyricsFetcher {
         String cleanSplitArtist = cleanArtist(splitArtist);
         String cleanAlbum = cleanQuery(album);
 
+        // Explicit manual provider mode: query ONLY the chosen provider so selection is honest & predictable.
+        if (!"AUTO".equals(pref)) {
+            Result picked = null;
+            if ("BETTERLYRICS".equals(pref)) {
+                picked = fetchFromBetterLyrics(key, cleanTitle, cleanArtist, cleanAlbum, durSec);
+            } else if ("BINILYRICS".equals(pref)) {
+                picked = fetchFromBiniLyrics(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            } else if ("LRC.RED".equals(pref)) {
+                picked = fetchFromLrcRed(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            } else if ("LRCLIB".equals(pref)) {
+                picked = fetchFromLrclib(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            }
+            if (picked == null) {
+                picked = new Result(key, pref, false, false, false, Collections.emptyList(), "");
+            }
+            CACHE.put(cKey, picked);
+            return picked;
+        }
+
         // 1. BetterLyrics (lyrics-api.boidu.dev — Apple Music Word/Syllable TTML)
         Result better = fetchFromBetterLyrics(key, cleanTitle, cleanArtist, cleanAlbum, durSec);
         if (better != null && !better.isEmpty() && better.wordSynced) {
-            CACHE.put(key, better);
+            CACHE.put(cKey, better);
             return better;
         }
 
         // 2. BiniLyrics (lyrics-api.binimum.org — ISRC -> Word TTML)
         Result bini = fetchFromBiniLyrics(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
         if (bini != null && !bini.isEmpty() && bini.wordSynced) {
-            CACHE.put(key, bini);
+            CACHE.put(cKey, bini);
             return bini;
         }
 
         // 3. lrc.red (search.json + /s/{isrc}.ttml)
         Result lrcRed = fetchFromLrcRed(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
         if (lrcRed != null && !lrcRed.isEmpty() && lrcRed.wordSynced) {
-            CACHE.put(key, lrcRed);
+            CACHE.put(cKey, lrcRed);
             return lrcRed;
         }
 
@@ -239,9 +290,9 @@ final class LyricsFetcher {
             }
         }
         if (best == null) {
-            best = new Result(key, "4 SUMBER", false, false, false, Collections.emptyList());
+            best = new Result(key, "4 SUMBER", false, false, false, Collections.emptyList(), "");
         }
-        CACHE.put(key, best);
+        CACHE.put(cKey, best);
         return best;
     }
 
@@ -416,6 +467,9 @@ final class LyricsFetcher {
             List<Line> lines = new ArrayList<>();
             List<String> agentsOrdered = new ArrayList<>();
             List<String> lineAgents = new ArrayList<>();
+            List<String> songwriters = new ArrayList<>();
+            StringBuilder swBuf = new StringBuilder();
+            boolean inSongwriter = false;
             String firstAgent = null;
             boolean hasAnyTrueWord = false;
             boolean inP = false;
@@ -441,7 +495,10 @@ final class LyricsFetcher {
             while (ev != XmlPullParser.END_DOCUMENT) {
                 if (ev == XmlPullParser.START_TAG) {
                     String tag = stripNs(p.getName());
-                    if ("p".equals(tag)) {
+                    if ("songwriter".equals(tag)) {
+                        inSongwriter = true;
+                        swBuf.setLength(0);
+                    } else if ("p".equals(tag)) {
                         inP = true;
                         inSpan = false;
                         inBgSpan = false;
@@ -493,6 +550,9 @@ final class LyricsFetcher {
                             }
                         }
                     }
+                } else if (ev == XmlPullParser.TEXT && inSongwriter) {
+                    String txt = p.getText();
+                    if (txt != null) swBuf.append(txt);
                 } else if (ev == XmlPullParser.TEXT && inP) {
                     String txt = p.getText();
                     if (txt != null) {
@@ -501,7 +561,11 @@ final class LyricsFetcher {
                     }
                 } else if (ev == XmlPullParser.END_TAG) {
                     String tag = stripNs(p.getName());
-                    if ("span".equals(tag) && inP) {
+                    if ("songwriter".equals(tag) && inSongwriter) {
+                        String sw = swBuf.toString().trim();
+                        if (!sw.isEmpty() && !songwriters.contains(sw)) songwriters.add(sw);
+                        inSongwriter = false;
+                    } else if ("span".equals(tag) && inP) {
                         if (inBgSpan && spanDepth == bgStartDepth) {
                             String bgRaw = bgBuf.toString();
                             String bgTrim = bgRaw.trim();
@@ -590,7 +654,8 @@ final class LyricsFetcher {
 
             Collections.sort(lines);
             fillMissingEndTimes(lines);
-            return new Result(key, sourceName, true, hasAnyTrueWord, false, lines);
+            String swJoined = joinNonEmpty(songwriters);
+            return new Result(key, sourceName, true, hasAnyTrueWord, false, lines, swJoined);
         } catch (Throwable ignored) {
             return null;
         }
@@ -727,7 +792,8 @@ final class LyricsFetcher {
         String synced = o.optString("syncedLyrics", "");
         if (!synced.isEmpty() && !"null".equals(synced)) {
             List<Line> lines = parseLrc(synced);
-            if (!lines.isEmpty()) return new Result(key, "LRCLIB", true, false, false, lines);
+            String credits = extractLrcCredits(synced);
+            if (!lines.isEmpty()) return new Result(key, "LRCLIB", true, false, false, lines, credits);
         }
         String plain = o.optString("plainLyrics", "");
         if (!plain.isEmpty() && !"null".equals(plain)) {
@@ -927,6 +993,32 @@ final class LyricsFetcher {
         if (c.endsWith(" - Topic")) c = c.substring(0, c.length() - 8).trim();
         if (c.endsWith("VEVO")) c = c.substring(0, c.length() - 4).trim();
         return cleanQuery(c);
+    }
+
+    private static String extractLrcCredits(String lrc) {
+        if (lrc == null) return "";
+        List<String> out = new ArrayList<>();
+        Pattern p = Pattern.compile("^\\[(?:au|wr|composer|lyricist)\\s*:\\s*([^\\]]+)]", Pattern.CASE_INSENSITIVE);
+        for (String raw : lrc.split("\r?\n")) {
+            Matcher m = p.matcher(raw.trim());
+            if (m.find()) {
+                String v = m.group(1) == null ? "" : m.group(1).trim();
+                if (!v.isEmpty() && !out.contains(v)) out.add(v);
+            }
+        }
+        return joinNonEmpty(out);
+    }
+
+    private static String joinNonEmpty(List<String> items) {
+        if (items == null || items.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String s : items) {
+            String t = s == null ? "" : s.trim();
+            if (t.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(t);
+        }
+        return sb.toString();
     }
 
     private static String enc(String s) throws Exception {

@@ -2,10 +2,12 @@ package com.gathin.tvhome;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -68,6 +70,16 @@ public class LyricsActivity extends Activity {
     static final String EXTRA_TITLE = "preview_title";
     static final String EXTRA_ARTIST = "preview_artist";
     static final String EXTRA_AMBIENT = "ambient_mode";
+    private static final String PREFS_NAME = "lyrics_prefs";
+    private static final String PREF_SOURCE = "preferred_source";
+    private static final String[] SOURCE_KEYS = {"AUTO", "BETTERLYRICS", "BINILYRICS", "LRC.RED", "LRCLIB"};
+    private static final String[] SOURCE_LABELS = {
+            "Otomatis (Terbaik)",
+            "BetterLyrics (Word-Sync)",
+            "BiniLyrics (TTML)",
+            "lrc.red (TTML)",
+            "LRCLIB (Synced / Plain)"
+    };
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
@@ -97,8 +109,14 @@ public class LyricsActivity extends Activity {
     private LinearLayout lyricsContainer;
     private GlassScrollBar lyricsScrollBar;
     private TextView translateBtn;
+    private TextView sourceBtn;
     private TextView syncNowBtn;
     private boolean translateEnabled;
+    private String preferredSource = "AUTO";
+    private String curTitle = "";
+    private String curArtist = "";
+    private String curAlbum = "";
+    private long curDurMs = 0L;
     private InterludeDotsView interludeDots;
     private int interludeSlotBeforeIdx = -2;
     private boolean interludeShowing;
@@ -152,6 +170,8 @@ public class LyricsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        preferredSource = LyricsFetcher.normalizeSource(
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_SOURCE, "AUTO"));
         buildUi();
         sessionManager = getSystemService(MediaSessionManager.class);
         listenerComponent = new ComponentName(this, GuardRevival.class);
@@ -163,8 +183,8 @@ public class LyricsActivity extends Activity {
             previewStartElapsed = SystemClock.elapsedRealtime();
             titleView.setText(pt.trim());
             artistView.setText(pa == null ? "" : pa.trim());
-            sourceBadge.setText("APPLE MUSIC STYLE · LRC.RED");
-            loadLyricsFor(pt.trim(), pa == null ? "" : pa.trim(), 0L);
+            sourceBadge.setText("APPLE MUSIC STYLE · " + sourceChipLabel(preferredSource).toUpperCase(Locale.ROOT));
+            loadLyricsFor(pt.trim(), pa == null ? "" : pa.trim(), "", 0L, false);
         }
     }
 
@@ -348,7 +368,7 @@ public class LyricsActivity extends Activity {
         leftCard.addView(controls, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Translation toggle button directly below Play/Pause controls (auto romanization stays active for non-Latin)
+        // Translation toggle + Manual lyrics source selector pills directly below Play/Pause controls
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
         modeRow.setGravity(Gravity.CENTER);
@@ -356,23 +376,42 @@ public class LyricsActivity extends Activity {
         modeRow.setClipToPadding(false);
         modeRow.setPadding(dp(6), dp(4), dp(6), dp(4));
 
-        String tlCode = LyricsTranslator.langLabel(LyricsTranslator.targetLang(this));
         translateBtn = makeHeaderChip("Terjemahan", false, this::toggleTranslate);
         translateBtn.setId(View.generateViewId());
         translateBtn.setGravity(Gravity.CENTER);
-        translateBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
+        translateBtn.setPadding(dp(8), dp(5), dp(8), dp(5));
         Marquee.apply(translateBtn);
-        modeRow.addView(translateBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
+        modeRow.addView(translateBtn, new LinearLayout.LayoutParams(0, dp(32), 1f));
 
-        // Explicit D-pad wiring: Seek <-> Controls <-> Translate <-> Scroll Lyrics
-        for (ImageView b : allBtns) {
-            b.setNextFocusDownId(translateBtn.getId());
+        sourceBtn = makeHeaderChip(sourceChipLabel(preferredSource), !"AUTO".equals(preferredSource), this::showSourcePicker);
+        sourceBtn.setId(View.generateViewId());
+        sourceBtn.setGravity(Gravity.CENTER);
+        sourceBtn.setPadding(dp(8), dp(5), dp(8), dp(5));
+        Marquee.apply(sourceBtn);
+        LinearLayout.LayoutParams srcLp = new LinearLayout.LayoutParams(0, dp(32), 1f);
+        srcLp.leftMargin = dp(6);
+        modeRow.addView(sourceBtn, srcLp);
+
+        // Explicit D-pad wiring: Seek <-> Controls <-> (Translate | Source) <-> Scroll Lyrics
+        for (int i = 0; i < allBtns.length; i++) {
+            allBtns[i].setNextFocusDownId(i < 3 ? translateBtn.getId() : sourceBtn.getId());
         }
         translateBtn.setNextFocusUpId(btnPlayPause.getId());
         translateBtn.setNextFocusLeftId(translateBtn.getId());
-        translateBtn.setNextFocusRightId(translateBtn.getId());
+        translateBtn.setNextFocusRightId(sourceBtn.getId());
         translateBtn.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                scrollLyricsManually(dp(120));
+                return true;
+            }
+            return false;
+        });
+
+        sourceBtn.setNextFocusUpId(btnFf.getId());
+        sourceBtn.setNextFocusLeftId(translateBtn.getId());
+        sourceBtn.setNextFocusRightId(sourceBtn.getId());
+        sourceBtn.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                 scrollLyricsManually(dp(120));
@@ -461,7 +500,7 @@ public class LyricsActivity extends Activity {
         syncNowBtn.setPadding(dp(14), dp(7), dp(14), dp(7));
         syncNowBtn.setVisibility(View.GONE);
         syncNowBtn.setAlpha(0f);
-        syncNowBtn.setNextFocusLeftId(translateBtn.getId());
+        syncNowBtn.setNextFocusLeftId(sourceBtn.getId());
         syncNowBtn.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
@@ -661,35 +700,44 @@ public class LyricsActivity extends Activity {
 
         String key = LyricsFetcher.trackKey(title, artist);
         if (!key.equals("|") && !key.equals(currentTrackKey)) {
-            loadLyricsFor(title, artist, album, dur);
+            loadLyricsFor(title, artist, album, dur, false);
         }
         updatePlaybackSync();
     }
 
-    private void loadLyricsFor(String title, String artist, long durMs) {
-        loadLyricsFor(title, artist, "", durMs);
-    }
+    private void loadLyricsFor(String title, String artist, String album, long durMs, boolean force) {
+        curTitle = title == null ? "" : title;
+        curArtist = artist == null ? "" : artist;
+        curAlbum = album == null ? "" : album;
+        curDurMs = durMs;
 
-    private void loadLyricsFor(String title, String artist, String album, long durMs) {
-        final String key = LyricsFetcher.trackKey(title, artist);
+        final String key = LyricsFetcher.trackKey(curTitle, curArtist);
+        final String pref = preferredSource;
+        if (!force && key.equals(currentTrackKey) && currentLyrics != null) return;
         currentTrackKey = key;
         currentLyrics = null;
         lastActiveIdx = -2;
         userScrolling = false;
 
-        LyricsFetcher.Result cached = LyricsFetcher.getCached(title, artist);
+        LyricsFetcher.Result cached = LyricsFetcher.getCached(curTitle, curArtist, pref);
         if (cached != null) {
             applyLyrics(cached);
             return;
         }
-        statusLabel.setText("MENCARI LIRIK (BETTERLYRICS · BINILYRICS · LRC.RED · LRCLIB)...");
+        if ("AUTO".equals(pref)) {
+            statusLabel.setText("MENCARI LIRIK (BETTERLYRICS · BINILYRICS · LRC.RED · LRCLIB)...");
+        } else {
+            statusLabel.setText("MENCARI LIRIK DI " + pref + "...");
+        }
         lyricsContainer.removeAllViews();
         lineViews.clear();
         if (io.isShutdown()) return;
+        final String t = curTitle, a = curArtist, al = curAlbum;
+        final long d = curDurMs;
         io.execute(() -> {
-            LyricsFetcher.Result res = LyricsFetcher.fetchBlocking(title, artist, album, durMs);
+            LyricsFetcher.Result res = LyricsFetcher.fetchBlocking(t, a, al, d, pref);
             main.post(() -> {
-                if (key.equals(currentTrackKey)) applyLyrics(res);
+                if (key.equals(currentTrackKey) && pref.equals(preferredSource)) applyLyrics(res);
             });
         });
     }
@@ -704,8 +752,15 @@ public class LyricsActivity extends Activity {
         lastActiveIdx = -2;
 
         if (res == null || res.isEmpty()) {
-            statusLabel.setText("BETTERLYRICS / BINILYRICS / LRC.RED / LRCLIB · TIDAK DITEMUKAN");
-            TextView empty = label("Lirik belum tersedia untuk lagu ini.", 18f, 500, 0x99FFFFFF);
+            if ("AUTO".equals(preferredSource)) {
+                statusLabel.setText("BETTERLYRICS / BINILYRICS / LRC.RED / LRCLIB · TIDAK DITEMUKAN");
+            } else {
+                statusLabel.setText(preferredSource + " · TIDAK DITEMUKAN");
+            }
+            TextView empty = label("AUTO".equals(preferredSource)
+                    ? "Lirik belum tersedia untuk lagu ini."
+                    : "Lirik belum tersedia di " + sourceChipLabel(preferredSource) + ". Coba pilih sumber lain.",
+                    18f, 500, 0x99FFFFFF);
             lyricsContainer.addView(empty);
             return;
         }
@@ -742,13 +797,30 @@ public class LyricsActivity extends Activity {
             if (ln.isBackground) {
                 lp.topMargin = dp(-10);
                 lp.bottomMargin = dp(18);
+                // Adaptive Suara 2: hidden until its cue window or manual scroll
+                lv.setVisibility(View.GONE);
+                lv.setAlpha(0f);
             } else {
                 lp.bottomMargin = dp(20);
             }
             lyricsContainer.addView(lv, lp);
             lineViews.add(lv);
         }
-        // Subtle Apple Music-style credit footer matching reference ("Lirik oleh lrc.red")
+        // Optional songwriter / composer credits footer (only shown when returned by provider)
+        boolean hasSongwriters = res.songwriters != null && !res.songwriters.trim().isEmpty();
+        if (hasSongwriters) {
+            TextView swView = label("Ditulis oleh: " + res.songwriters.trim(), 11.5f, 500, 0x90FFFFFF);
+            swView.setMaxLines(2);
+            swView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            swView.setLineSpacing(dp(2), 1.1f);
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            swLp.leftMargin = dp(6);
+            swLp.rightMargin = dp(16);
+            swLp.topMargin = dp(12);
+            lyricsContainer.addView(swView, swLp);
+        }
+        // Subtle Apple Music-style source footer matching reference ("Lirik oleh lrc.red")
         String srcName = (res.source == null || res.source.trim().isEmpty())
                 ? "lrc.red" : res.source.trim().toLowerCase(Locale.ROOT);
         TextView credit = label("Lirik oleh " + srcName, 11.5f, 500, 0x80FFFFFF);
@@ -756,7 +828,7 @@ public class LyricsActivity extends Activity {
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.leftMargin = dp(6);
-        clp.topMargin = dp(10);
+        clp.topMargin = dp(hasSongwriters ? 4 : 10);
         lyricsContainer.addView(credit, clp);
         lyricsScroll.scrollTo(0, 0);
         if (previewMode && !res.lines.isEmpty()) {
@@ -807,6 +879,48 @@ public class LyricsActivity extends Activity {
             tv.setTextColor(0xD9FFFFFF);
         }
         tv.setBackground(bg);
+    }
+
+    private String sourceChipLabel(String key) {
+        String k = LyricsFetcher.normalizeSource(key);
+        if ("BETTERLYRICS".equals(k)) return "BetterLyrics";
+        if ("BINILYRICS".equals(k)) return "BiniLyrics";
+        if ("LRC.RED".equals(k)) return "lrc.red";
+        if ("LRCLIB".equals(k)) return "LRCLIB";
+        return "Sumber: Auto";
+    }
+
+    private void showSourcePicker() {
+        int checked = 0;
+        for (int i = 0; i < SOURCE_KEYS.length; i++) {
+            if (SOURCE_KEYS[i].equals(preferredSource)) {
+                checked = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Pilih Sumber Lirik")
+                .setSingleChoiceItems(SOURCE_LABELS, checked, (dialog, which) -> {
+                    String next = SOURCE_KEYS[which];
+                    dialog.dismiss();
+                    if (!next.equals(preferredSource)) {
+                        preferredSource = next;
+                        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                                .edit().putString(PREF_SOURCE, next).apply();
+                        if (sourceBtn != null) {
+                            sourceBtn.setText(sourceChipLabel(next));
+                            styleHeaderChip(sourceBtn, !"AUTO".equals(next), sourceBtn.isFocused());
+                        }
+                        if (previewMode) {
+                            sourceBadge.setText("APPLE MUSIC STYLE · " + sourceChipLabel(next).toUpperCase(Locale.ROOT));
+                        }
+                        if (!curTitle.isEmpty()) {
+                            loadLyricsFor(curTitle, curArtist, curAlbum, curDurMs, true);
+                        }
+                    }
+                })
+                .setNegativeButton("Tutup", null)
+                .show();
     }
 
     private void toggleTranslate() {
@@ -868,13 +982,17 @@ public class LyricsActivity extends Activity {
         userScrollUntil = 0L;
         wasUserScrolling = false;
         updateSyncNowButton(false);
-        if (syncNowBtn != null && syncNowBtn.isFocused() && translateBtn != null) {
-            translateBtn.requestFocus();
+        if (syncNowBtn != null && syncNowBtn.isFocused() && sourceBtn != null) {
+            sourceBtn.requestFocus();
         }
         if (currentLyrics != null && currentLyrics.synced && !lineViews.isEmpty()) {
             int idx = Math.max(0, lastActiveIdx);
             for (int i = 0; i < lineViews.size(); i++) {
-                lineViews.get(i).setTargetState(i == lastActiveIdx, i - lastActiveIdx, false);
+                LyricsFetcher.Line ln = currentLyrics.lines.get(i);
+                lineViews.get(i).setTargetState(i == lastActiveIdx, i - lastActiveIdx, false, false);
+                if (ln.isBackground && i != lastActiveIdx) {
+                    lineViews.get(i).setCollapseToGone();
+                }
             }
             smoothScrollToLine(idx);
         }
@@ -959,6 +1077,7 @@ public class LyricsActivity extends Activity {
             optimisticPosMs = target;
             optimisticUntil = SystemClock.uptimeMillis() + 1400L;
             userScrolling = false;
+            lastActiveIdx = -2;
             updatePlaybackSync();
         } catch (Throwable t) {
             Toast.makeText(this, "Aplikasi pemutar tidak mendukung geser waktu", Toast.LENGTH_SHORT).show();
@@ -1137,8 +1256,15 @@ public class LyricsActivity extends Activity {
                 lastActiveIdx = idx;
                 for (int i = 0; i < lineViews.size(); i++) {
                     LyricsFetcher.Line ln = currentLyrics.lines.get(i);
-                    boolean bgActive = ln.isBackground && pos >= ln.timeMs && pos <= ln.endMs + 220L;
-                    lineViews.get(i).setTargetState(i == idx || bgActive, i - idx, scrollingNow);
+                    boolean bgActive = ln.isBackground && pos >= ln.timeMs - 300L && pos <= ln.endMs + 450L;
+                    boolean preActive = (i == idx + 1) && !ln.isBackground
+                            && pos >= ln.timeMs - 380L && pos < ln.timeMs + 140L;
+                    AppleMusicLineView lv = lineViews.get(i);
+                    if (ln.isBackground) {
+                        updateBgVocalVisibility(lv, bgActive || scrollingNow, bgActive, i - idx, scrollingNow);
+                    } else {
+                        lv.setTargetState(i == idx, i - idx, scrollingNow, preActive);
+                    }
                 }
                 if (idx >= 0 && !scrollingNow) {
                     userScrolling = false;
@@ -1148,19 +1274,27 @@ public class LyricsActivity extends Activity {
                     }
                 }
             }
-            // Keep simultaneous backing vocals (Suara 2) in sync with overlapping lead lines
+            // Adaptive Suara 2 (backing vocals) & am-lyrics pre-active lead-in window
             for (int i = 0; i < lineViews.size(); i++) {
                 LyricsFetcher.Line ln = currentLyrics.lines.get(i);
+                AppleMusicLineView lv = lineViews.get(i);
                 if (ln.isBackground) {
-                    boolean bgActive = (i == idx) || (pos >= ln.timeMs && pos <= ln.endMs + 220L);
-                    if (lineViews.get(i).isCurrentlyActive() != bgActive) {
-                        lineViews.get(i).setTargetState(bgActive, i - idx, scrollingNow);
+                    boolean bgActive = (i == idx) || (pos >= ln.timeMs - 300L && pos <= ln.endMs + 450L);
+                    updateBgVocalVisibility(lv, bgActive || scrollingNow, bgActive, i - idx, scrollingNow);
+                } else if (i == idx + 1 && !scrollingNow) {
+                    boolean preActive = pos >= ln.timeMs - 380L && pos < ln.timeMs + 140L;
+                    if (lv.isCurrentlyPreActive() != preActive) {
+                        lv.setTargetState(false, 1, false, preActive);
                     }
                 }
             }
             // Update active line liquid sweep + smooth single-source-of-truth alpha for all visible lines
             for (int i = 0; i < lineViews.size(); i++) {
-                lineViews.get(i).tick(pos);
+                AppleMusicLineView lv = lineViews.get(i);
+                lv.tick(pos);
+                if (lv.shouldCollapseNow() && lv.getVisibility() != View.GONE) {
+                    lv.setVisibility(View.GONE);
+                }
             }
 
             // Show am-lyrics 3-dot interlude wave inline right above the upcoming lyric line
@@ -1191,6 +1325,36 @@ public class LyricsActivity extends Activity {
             positionInterludeDots(beforeIdx, inGap, gapProg);
             applyViewportEdgeFade();
         }
+    }
+
+    private void updateBgVocalVisibility(AppleMusicLineView lv, boolean show,
+                                         boolean isActive, int signedDist, boolean scrollingNow) {
+        if (show) {
+            if (lv.getVisibility() != View.VISIBLE) {
+                lv.setVisibility(View.VISIBLE);
+                lv.resetFadeIn();
+            }
+            lv.setTargetState(isActive, signedDist, scrollingNow, false);
+        } else if (lv.getVisibility() == View.VISIBLE) {
+            lv.setCollapseToGone();
+        }
+    }
+
+    private static boolean isRtlText(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            byte dir = Character.getDirectionality(cp);
+            if (dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+                    || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
+                return true;
+            }
+            if (dir == Character.DIRECTIONALITY_LEFT_TO_RIGHT) {
+                return false;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
     }
 
     private void sendTransport(String cmd) {
@@ -1519,6 +1683,8 @@ public class LyricsActivity extends Activity {
         private float edgeFade = 1f;
 
         private boolean active;
+        private boolean preActive;
+        private boolean collapsing;
         private boolean lineUserScrolling;
         private float targetScale = 0.96f;
         private float curScale = 0.96f;
@@ -1535,7 +1701,7 @@ public class LyricsActivity extends Activity {
             super(ctx);
             this.line = line;
             this.synced = synced;
-            this.isRightAligned = line.oppositeTurn;
+            this.isRightAligned = line.oppositeTurn || isRtlText(line.text);
             this.isBgVocal = line.isBackground;
             this.density = ctx.getResources().getDisplayMetrics().density;
             float baseSp = isBgVocal ? 19f : 30f;
@@ -1615,15 +1781,17 @@ public class LyricsActivity extends Activity {
          *  future >=3: 3.2dp blur, 0.32 alpha
          *  far (>5):   no software layer / blur (saves RAM just like am-lyrics viewport buffer!)
          */
-        void setTargetState(boolean isActive, int signedDistance, boolean userScrolling) {
-            boolean stateChanged = (this.active != isActive);
+        void setTargetState(boolean isActive, int signedDistance, boolean userScrolling, boolean isPreActive) {
+            boolean stateChanged = (this.active != isActive || this.preActive != isPreActive || this.collapsing);
             this.active = isActive;
+            this.preActive = isPreActive;
+            this.collapsing = false;
             this.lineUserScrolling = userScrolling;
             this.signedDist = signedDistance;
             if (!synced) return;
             if (userScrolling) {
                 targetScale = 1.00f;
-                targetAlpha = isActive ? 1.0f : 0.88f;
+                targetAlpha = isActive ? 1.0f : (isBgVocal ? 0.72f : 0.88f);
                 curBlurDp = 0f;
             } else if (isActive) {
                 targetScale = 1.00f;
@@ -1634,9 +1802,10 @@ public class LyricsActivity extends Activity {
                 targetAlpha = 0.38f;
                 curBlurDp = Math.abs(signedDistance) > 4 ? 0f : 2.8f;
             } else if (signedDistance == 1) {
-                targetScale = 0.99f;
-                targetAlpha = 0.50f;
-                curBlurDp = 1.4f;
+                // binimum/am-lyrics .pre-active anticipation lead-in (~380ms before singing)
+                targetScale = isPreActive ? 0.996f : 0.99f;
+                targetAlpha = isPreActive ? 0.72f : 0.50f;
+                curBlurDp = isPreActive ? 0.55f : 1.4f;
             } else if (signedDistance == 2) {
                 targetScale = 0.99f;
                 targetAlpha = 0.38f;
@@ -1653,13 +1822,13 @@ public class LyricsActivity extends Activity {
             applyBlurLayer();
             setPivotX(isRightAligned && getWidth() > 0 ? getWidth() - blurPadPx : blurPadPx);
             setPivotY(getHeight() * 0.5f);
-            // Only animate scale via ViewPropertyAnimator; alpha is driven exclusively by tick()/setEdgeFade()
+            // Only animate scale directly; alpha is driven exclusively by tick()/setEdgeFade()
             // as a SINGLE source of truth so scrolling edge-fade NEVER fights an alpha animation!
             setScaleX(targetScale);
             setScaleY(targetScale);
             curScale = targetScale;
-            if (isActive && !userScrolling) {
-                // Active line snaps cleanly to full crisp white so transitions never look muddy/inconsistent
+            if (isActive && !userScrolling && !isBgVocal) {
+                // Active lead line snaps cleanly to full crisp white so transitions never look muddy/inconsistent
                 curAlpha = 1.0f;
                 setAlpha(1.0f);
             } else if (stateChanged) {
@@ -1667,6 +1836,27 @@ public class LyricsActivity extends Activity {
             }
             applyEffectiveAlpha();
             invalidate();
+        }
+
+        void resetFadeIn() {
+            collapsing = false;
+            curAlpha = 0f;
+            setAlpha(0f);
+        }
+
+        void setCollapseToGone() {
+            active = false;
+            preActive = false;
+            collapsing = true;
+            targetAlpha = 0f;
+        }
+
+        boolean shouldCollapseNow() {
+            return collapsing && curAlpha <= 0.03f;
+        }
+
+        boolean isCurrentlyPreActive() {
+            return preActive;
         }
 
         boolean isCurrentlyActive() {
@@ -1784,9 +1974,10 @@ public class LyricsActivity extends Activity {
         }
 
         private android.text.StaticLayout buildSubLayout(String text, TextPaint tp, int widthPx) {
+            boolean alignRight = line.oppositeTurn || isRtlText(text);
             return android.text.StaticLayout.Builder
                     .obtain(text, 0, text.length(), tp, widthPx)
-                    .setAlignment(isRightAligned
+                    .setAlignment(alignRight
                             ? android.text.Layout.Alignment.ALIGN_OPPOSITE
                             : android.text.Layout.Alignment.ALIGN_NORMAL)
                     .setMaxLines(2)
