@@ -24,7 +24,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
-import android.media.MediaPlayer;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
@@ -108,8 +107,10 @@ public class LyricsActivity extends Activity {
     private FrameLayout artFrame;
     private ImageView artView;
     private TextureView canvasView;
-    private MediaPlayer canvasPlayer;
+    private Fmp4CanvasPlayer canvasPlayer;
     private Surface canvasSurface;
+    private int canvasVideoW;
+    private int canvasVideoH;
     private String currentCanvasKey = "";
     private String pendingCanvasUrl = "";
     private boolean canvasPrepared;
@@ -292,8 +293,8 @@ public class LyricsActivity extends Activity {
 
             @Override
             public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
-                if (canvasPlayer != null && canvasPrepared) {
-                    adjustCanvasMatrix(canvasPlayer.getVideoWidth(), canvasPlayer.getVideoHeight());
+                if (canvasVideoW > 0 && canvasVideoH > 0) {
+                    adjustCanvasMatrix(canvasVideoW, canvasVideoH);
                 }
             }
 
@@ -772,8 +773,9 @@ public class LyricsActivity extends Activity {
     }
 
     private void loadCanvasFor(String title, String artist, String album) {
-        final String k = AnimatedArtworkFetcher.key(title, artist, album);
-        if (k.equals("||") || k.equals(currentCanvasKey)) return;
+        // Key by normalized title|artist so late-arriving album metadata never triggers a duplicate fetch
+        final String k = LyricsFetcher.trackKey(title, artist);
+        if (k.equals("|") || k.equals(currentCanvasKey)) return;
         currentCanvasKey = k;
         pendingCanvasUrl = "";
         releaseCanvasPlayer();
@@ -824,41 +826,46 @@ public class LyricsActivity extends Activity {
         releaseCanvasPlayer();
         try {
             canvasSurface = new Surface(st);
-            MediaPlayer mp = new MediaPlayer();
-            canvasPlayer = mp;
             canvasPrepared = false;
-            mp.setSurface(canvasSurface);
-            mp.setVolume(0f, 0f);
-            mp.setLooping(true);
-            mp.setDataSource(url);
-            mp.setOnVideoSizeChangedListener((p, vw, vh) -> {
-                if (p == canvasPlayer) adjustCanvasMatrix(vw, vh);
-            });
-            mp.setOnPreparedListener(p -> {
-                if (p != canvasPlayer || isFinishing() || isDestroyed()) return;
-                canvasPrepared = true;
-                adjustCanvasMatrix(p.getVideoWidth(), p.getVideoHeight());
-                if (canvasShouldPlay) p.start();
-                if (canvasView != null) {
-                    canvasView.animate().cancel();
-                    canvasView.animate().alpha(1f).setDuration(420L)
-                            .setInterpolator(new DecelerateInterpolator()).start();
+            canvasVideoW = 0;
+            canvasVideoH = 0;
+            final Fmp4CanvasPlayer[] ref = new Fmp4CanvasPlayer[1];
+            Fmp4CanvasPlayer player = new Fmp4CanvasPlayer(url, canvasSurface, new Fmp4CanvasPlayer.Listener() {
+                @Override
+                public void onFirstFrame(int width, int height) {
+                    main.post(() -> {
+                        if (ref[0] != canvasPlayer || isFinishing() || isDestroyed()) return;
+                        canvasPrepared = true;
+                        canvasVideoW = width;
+                        canvasVideoH = height;
+                        adjustCanvasMatrix(width, height);
+                        if (canvasView != null) {
+                            canvasView.animate().cancel();
+                            canvasView.animate().alpha(1f).setDuration(420L)
+                                    .setInterpolator(new DecelerateInterpolator()).start();
+                        }
+                        Log.i("TvHomeCanvas", "Canvas playing: " + width + "x" + height);
+                    });
                 }
-                Log.i("TvHomeCanvas", "Canvas playing: " + p.getVideoWidth() + "x" + p.getVideoHeight());
-            });
-            mp.setOnErrorListener((p, what, extra) -> {
-                Log.w("TvHomeCanvas", "Canvas playback error what=" + what + " extra=" + extra);
-                if (p == canvasPlayer) {
-                    releaseCanvasPlayer();
-                    if (canvasView != null) {
-                        canvasView.animate().cancel();
-                        canvasView.setAlpha(0f);
-                        canvasView.setVisibility(View.GONE);
-                    }
+
+                @Override
+                public void onError(String reason) {
+                    main.post(() -> {
+                        if (ref[0] != canvasPlayer) return;
+                        Log.w("TvHomeCanvas", "Canvas error: " + reason);
+                        releaseCanvasPlayer();
+                        if (canvasView != null) {
+                            canvasView.animate().cancel();
+                            canvasView.setAlpha(0f);
+                            canvasView.setVisibility(View.GONE);
+                        }
+                    });
                 }
-                return true;
             });
-            mp.prepareAsync();
+            ref[0] = player;
+            canvasPlayer = player;
+            canvasSurface = null; // owned & released by Fmp4CanvasPlayer after MediaCodec teardown
+            player.start(canvasShouldPlay);
         } catch (Throwable t) {
             Log.w("TvHomeCanvas", "Canvas init failed: " + t.getMessage());
             releaseCanvasPlayer();
@@ -871,12 +878,10 @@ public class LyricsActivity extends Activity {
 
     private void syncCanvasPlayState(boolean playing) {
         canvasShouldPlay = playing;
-        MediaPlayer mp = canvasPlayer;
-        if (mp == null || !canvasPrepared) return;
-        try {
-            if (playing && !mp.isPlaying()) mp.start();
-            else if (!playing && mp.isPlaying()) mp.pause();
-        } catch (Throwable ignored) {}
+        Fmp4CanvasPlayer p = canvasPlayer;
+        if (p != null) {
+            p.setPlaying(playing);
+        }
     }
 
     private void adjustCanvasMatrix(int videoW, int videoH) {
@@ -896,11 +901,12 @@ public class LyricsActivity extends Activity {
 
     private void releaseCanvasPlayer() {
         canvasPrepared = false;
-        MediaPlayer mp = canvasPlayer;
+        canvasVideoW = 0;
+        canvasVideoH = 0;
+        Fmp4CanvasPlayer p = canvasPlayer;
         canvasPlayer = null;
-        if (mp != null) {
-            try { mp.reset(); } catch (Throwable ignored) {}
-            try { mp.release(); } catch (Throwable ignored) {}
+        if (p != null) {
+            p.stop();
         }
         Surface s = canvasSurface;
         canvasSurface = null;
