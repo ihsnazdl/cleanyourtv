@@ -5279,7 +5279,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     void triggerAssistantVoiceFromRemote() {
-        runOnUiThread(this::launchSpeechSearchFallback);
+        triggerAssistantVoiceFromRemote("auto");
+    }
+
+    void triggerAssistantVoiceFromRemote(String lang) {
+        final String l = lang == null ? "auto" : lang.trim();
+        runOnUiThread(() -> launchSpeechSearchFallback(l));
     }
 
     void runAssistantQueryFromRemote(String query) {
@@ -5405,9 +5410,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void launchSpeechSearchFallback() {
+        launchSpeechSearchFallback("auto");
+    }
+
+    private void launchSpeechSearchFallback(String lang) {
         Intent voice = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         voice.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        if (lang != null && !lang.isEmpty() && !"auto".equals(lang)) {
+            voice.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang);
+            voice.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+        } else {
+            voice.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"id-ID", "en-US"});
+        }
         voice.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Telusuri film, acara TV, aplikasi, dan lainnya");
         try {
             startActivityForResult(voice, VOICE_SEARCH_REQUEST);

@@ -39,6 +39,7 @@ public class ShowReminderActivity extends Activity {
     private static final int VOICE_REQ = 7801;
     static final String EXTRA_FOCUS_INPUT = "focus_input";
     static final String EXTRA_AUTO_VOICE = "auto_voice";
+    static final String EXTRA_VOICE_LANG = "voice_lang";
 
     private float density;
     private ScrollView listScroll;
@@ -634,9 +635,15 @@ public class ShowReminderActivity extends Activity {
 
     private void launchVoice() {
         try {
+            String lang = getIntent() != null ? getIntent().getStringExtra(EXTRA_VOICE_LANG) : null;
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID");
+            if (lang != null && !lang.isEmpty() && !"auto".equals(lang)) {
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+            } else {
+                i.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"id-ID", "en-US"});
+            }
             i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Contoh: Jam 7.30 malam sinetron Terikat Janji di RCTI");
             startActivityForResult(i, VOICE_REQ);
         } catch (Throwable t) {

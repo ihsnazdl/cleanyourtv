@@ -245,7 +245,7 @@ final class TvWebRemoteServer {
                 return;
             }
             if ("GET".equals(method) && ("/".equals(path) || "/index.html".equals(path))) {
-                sendResponse(out, 200, "text/html; charset=utf-8", WEB_UI_HTML);
+                sendResponse(out, 200, "text/html; charset=utf-8", getWebUiHtml());
             } else if ("/api/status".equals(path)) {
                 sendResponse(out, 200, "application/json; charset=utf-8", buildStatusJson());
             } else if ("/api/apps".equals(path)) {
@@ -359,13 +359,15 @@ final class TvWebRemoteServer {
                         new JSONObject().put("ok", ok).put("msg", ok ? "Dibuka di TV" : "Gagal membuka").toString());
             } else if ("/api/voice_tv".equals(path)) {
                 String target = params.get("target");
-                boolean ok = launchWithMode(target, true);
+                String lang = params.get("lang");
+                boolean ok = launchWithMode(target, true, lang);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         new JSONObject().put("ok", ok)
                                 .put("msg", ok ? "Mode suara diaktifkan di TV" : "Gagal mengaktifkan suara TV").toString());
             } else if ("/api/assistant".equals(path)) {
                 String q = params.get("q");
-                boolean ok = launchGoogleAssistant(q);
+                String lang = params.get("lang");
+                boolean ok = launchGoogleAssistant(q, lang);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         new JSONObject().put("ok", ok)
                                 .put("msg", ok ? (q != null && !q.trim().isEmpty()
@@ -933,7 +935,7 @@ final class TvWebRemoteServer {
         }
     }
 
-    private boolean launchGoogleAssistant(String query) {
+    private boolean launchGoogleAssistant(String query, String lang) {
         try {
             String q = query == null ? "" : query.trim();
             if (!q.isEmpty()) {
@@ -953,8 +955,19 @@ final class TvWebRemoteServer {
             }
             Activity act = activeRef.get();
             if (act instanceof MainActivity && !act.isFinishing()) {
-                ((MainActivity) act).triggerAssistantVoiceFromRemote();
+                ((MainActivity) act).triggerAssistantVoiceFromRemote(lang);
                 return true;
+            }
+            Intent voiceFallback = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Asisten Google TV")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (lang != null && !lang.isEmpty() && !"auto".equals(lang)) {
+                voiceFallback.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang);
+                voiceFallback.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+            } else {
+                voiceFallback.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"id-ID", "en-US"});
             }
             Intent[] tries = {
                     new Intent("android.speech.action.VOICE_SEARCH_HANDS_FREE")
@@ -967,11 +980,7 @@ final class TvWebRemoteServer {
                             .setPackage("com.google.android.katniss")
                             .putExtra("android.intent.extra.ASSIST_INPUT_HINT_KEYBOARD", false)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Asisten Google TV")
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    voiceFallback
             };
             for (Intent ti : tries) {
                 try {
@@ -989,14 +998,20 @@ final class TvWebRemoteServer {
     }
 
     private boolean launchWithMode(String target, boolean autoVoice) {
+        return launchWithMode(target, autoVoice, "auto");
+    }
+
+    private boolean launchWithMode(String target, boolean autoVoice, String lang) {
         try {
             Intent i;
             if ("reminder".equals(target)) {
                 i = new Intent(appCtx, ShowReminderActivity.class);
                 i.putExtra(autoVoice ? ShowReminderActivity.EXTRA_AUTO_VOICE : ShowReminderActivity.EXTRA_FOCUS_INPUT, true);
+                if (lang != null && !lang.isEmpty()) i.putExtra(ShowReminderActivity.EXTRA_VOICE_LANG, lang);
             } else {
                 i = new Intent(appCtx, GeminiActivity.class);
                 i.putExtra(autoVoice ? GeminiActivity.EXTRA_AUTO_VOICE : GeminiActivity.EXTRA_FOCUS_INPUT, true);
+                if (lang != null && !lang.isEmpty()) i.putExtra(GeminiActivity.EXTRA_VOICE_LANG, lang);
             }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             appCtx.startActivity(i);
@@ -1413,7 +1428,15 @@ final class TvWebRemoteServer {
         return "";
     }
 
-    private static final String WEB_UI_HTML = """
+    private static String webUiHtmlCache;
+    private static String getWebUiHtml() {
+        if (webUiHtmlCache == null) {
+            webUiHtmlCache = new StringBuilder(WEB_UI_BODY.length() + WEB_UI_JS.length())
+                    .append(WEB_UI_BODY).append(WEB_UI_JS).toString();
+        }
+        return webUiHtmlCache;
+    }
+    private static final String WEB_UI_BODY = """
 <!doctype html>
 <html lang="id">
 <head>
@@ -1974,10 +1997,24 @@ input::placeholder{color:var(--muted);opacity:.85}
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
         </button>
       </div>
+      <div class="field-group" style="margin-top:8px">
+        <label class="field-label" for="cmdLang">Bahasa Suara</label>
+        <select id="cmdLang" onchange="saveVoiceLang()" style="width:100%;min-height:42px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 10px;font-size:14px">
+          <option value="auto">Auto / Campuran (ID + EN)</option>
+          <option value="id-ID">Bahasa Indonesia (id-ID)</option>
+          <option value="en-US">English US (en-US)</option>
+          <option value="en-GB">English UK (en-GB)</option>
+          <option value="ms-MY">Bahasa Melayu (ms-MY)</option>
+          <option value="ar-SA">العربية / Arab (ar-SA)</option>
+          <option value="ja-JP">日本語 / Jepang (ja-JP)</option>
+          <option value="ko-KR">한국어 / Korea (ko-KR)</option>
+          <option value="zh-CN">中文 / Mandarin (zh-CN)</option>
+        </select>
+      </div>
       <div class="sheet-note" id="cmdNote" role="status" aria-live="polite"></div>
       <div class="chips" id="cmdChips"></div>
       <div class="sheet-foot">
-        <button type="button" class="btn" id="cmdOpenTv" onclick="triggerTvVoice()">Aktifkan Suara TV</button>
+        <button type="button" class="btn" id="cmdOpenTv" onclick="triggerTvVoice()">Aktifkan Suara TV + Mic HP</button>
         <button type="submit" class="btn primary" id="cmdSend">Kirim ke TV</button>
       </div>
     </form>
@@ -2009,6 +2046,8 @@ input::placeholder{color:var(--muted);opacity:.85}
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+""";
+    private static final String WEB_UI_JS = """
 <script>
 var _apps=[],_appsLoaded=false,_appsErr=false,_mVis=true,_mDx=0,_mDy=0,_mTimer=null,_mLast=null,_mStart=null,_mMoved=0;
 var _keyQueue=Promise.resolve(),_cmdMode='gemini',_recog=null,_recActive=false;
@@ -2096,7 +2135,9 @@ function openCmd(mode){
   inp.value='';
   inp.placeholder=isRem?'Contoh: 19:30 Berita Malam di TVRI':(isAs?'Contoh: Cuaca hari ini atau buka YouTube':'Contoh: Buka RCTI+ atau putar TVRI Sports');
   send.textContent=isRem?'Setel Pengingat':'Kirim ke TV';
-  openTv.textContent=isAs?'Buka Asisten di TV':'Aktifkan Suara TV';
+  openTv.textContent=isAs?'Buka Asisten di TV + Mic HP':'Aktifkan Suara TV + Mic HP';
+  var ls=document.getElementById('cmdLang');if(ls)ls.value=getVoiceLang();
+  window._autoSendMic=false;
   openTv.onclick=function(){triggerTvVoice();};
   note.textContent='';note.classList.remove('err');
   var list=isRem
@@ -2112,15 +2153,20 @@ function openCmd(mode){
 }
 function closeCmd(){stopMic();document.getElementById('cmdBg').classList.remove('open');}
 function pickChip(txt){var el=document.getElementById('cmdIn');el.value=txt;el.focus();}
+function getVoiceLang(){try{return localStorage.getItem('tv_voice_lang')||'auto';}catch(e){return 'auto';}}
+function saveVoiceLang(){var s=document.getElementById('cmdLang');if(s){try{localStorage.setItem('tv_voice_lang',s.value);}catch(e){}}}
 function triggerTvVoice(){
   var note=document.getElementById('cmdNote');
+  var lang=getVoiceLang();
   var url=_cmdMode==='assistant'?'/api/assistant':'/api/voice_tv';
-  var body=_cmdMode==='assistant'?'':'target='+encodeURIComponent(_cmdMode);
-  note.textContent=_cmdMode==='assistant'?'Membuka Asisten Google di TV...':'Mengaktifkan mode suara di TV...';note.classList.remove('err');
+  var body=_cmdMode==='assistant'?('lang='+encodeURIComponent(lang)):('target='+encodeURIComponent(_cmdMode)+'&lang='+encodeURIComponent(lang));
+  note.textContent='Mengaktifkan mode suara di TV & mikrofon HP...';note.classList.remove('err');
   fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
     .then(function(r){return r.json();})
-    .then(function(j){tip(j.msg,j.ok===false);note.textContent=j.msg||'';})
+    .then(function(j){tip(j.msg,j.ok===false);})
     .catch(function(){tip('Gagal menghubungi TV.',true);});
+  window._autoSendMic=true;
+  if(!_recActive)toggleMic();
 }
 function openPair(){
   var bg=document.getElementById('pairBg'),note=document.getElementById('pairNote'),rb=document.getElementById('pairResetBtn'),pd=document.getElementById('pairDesc');
@@ -2194,12 +2240,13 @@ function toggleMic(){
   try{
     var rec=new SR();
     _recog=rec;
-    rec.lang='id-ID';
+    var vl=getVoiceLang();
+    if(vl&&vl!=='auto')rec.lang=vl;
     rec.interimResults=true;
     rec.maxAlternatives=1;
     _recActive=true;
     b.classList.add('rec');b.setAttribute('aria-pressed','true');
-    note.textContent='Mendengarkan... silakan bicara.';note.classList.remove('err');
+    note.textContent='Mendengarkan ('+(vl==='auto'?'Auto ID/EN':vl)+')... silakan bicara.';note.classList.remove('err');
     rec.onresult=function(ev){
       var t='';
       for(var i=0;i<ev.results.length;i++){t+=ev.results[i][0].transcript;}
@@ -2213,8 +2260,10 @@ function toggleMic(){
     };
     rec.onend=function(){
       var had=_recActive&&(inp.value||'').trim().length>0;
+      var auto=!!window._autoSendMic;window._autoSendMic=false;
       stopMic();
-      if(had)note.textContent='Selesai mendengar. Periksa teks lalu tekan Kirim.';
+      if(had&&auto){submitCmd();}
+      else if(had){note.textContent='Selesai mendengar. Periksa teks lalu tekan Kirim.';}
     };
     rec.start();
   }catch(e){
