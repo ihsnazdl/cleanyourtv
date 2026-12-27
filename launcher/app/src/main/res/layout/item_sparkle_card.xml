@@ -86,6 +86,23 @@
                 android:textSize="10sp"
                 android:fontFamily="@string/font_regular"
                 android:visibility="gone" />
+
+            <FrameLayout
+                android:id="@+id/programEpgTrack"
+                android:layout_width="match_parent"
+                android:layout_height="2.5dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:background="#33FFFFFF"
+                android:visibility="gone">
+
+                <View
+                    android:id="@+id/programEpgFill"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:background="#FF5CE1E6" />
+            </FrameLayout>
         </LinearLayout>
     </FrameLayout>
 

@@ -21,6 +21,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.net.Uri;
@@ -93,6 +94,11 @@ public class LyricsActivity extends Activity {
     private ImageView btnPrev, btnRew, btnPlayPause, btnFf, btnNext, btnOpen;
     private ScrollView lyricsScroll;
     private LinearLayout lyricsContainer;
+    private ScrollView queueScroll;
+    private LinearLayout queueContainer;
+    private TextView tabLyricsBtn, tabQueueBtn, translateBtn;
+    private boolean showingQueue;
+    private boolean translateEnabled;
     private InterludeDotsView interludeDots;
     private TextView statusLabel;
 
@@ -128,6 +134,11 @@ public class LyricsActivity extends Activity {
         @Override
         public void onSessionDestroyed() {
             main.post(LyricsActivity.this::refreshSessions);
+        }
+
+        @Override
+        public void onQueueChanged(List<MediaSession.QueueItem> queue) {
+            if (showingQueue) main.post(LyricsActivity.this::renderQueue);
         }
     };
 
@@ -360,26 +371,56 @@ public class LyricsActivity extends Activity {
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
-        statusLabel = label("MENCARI LIRIK DI LRC.RED...", 10.5f, 600, 0xB8FFFFFF);
-        statusLabel.setLetterSpacing(0.13f);
+        statusRow.setClipChildren(false);
+        statusRow.setClipToPadding(false);
+        statusRow.setPadding(dp(2), dp(2), dp(2), dp(2));
+        statusLabel = label("MENCARI LIRIK...", 10f, 600, 0xB8FFFFFF);
+        statusLabel.setLetterSpacing(0.11f);
+        statusLabel.setSingleLine(true);
+        Marquee.apply(statusLabel);
         statusLabel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         statusRow.addView(statusLabel);
 
         interludeDots = new InterludeDotsView(this);
         interludeDots.setVisibility(View.INVISIBLE);
-        statusRow.addView(interludeDots, new LinearLayout.LayoutParams(dp(46), dp(14)));
+        statusRow.addView(interludeDots, new LinearLayout.LayoutParams(dp(42), dp(14)));
+
+        String tlCode = LyricsTranslator.langLabel(LyricsTranslator.targetLang(this));
+        translateBtn = makeHeaderChip("Terjemahkan (" + tlCode + ")", false, this::toggleTranslate);
+        LinearLayout.LayoutParams trChipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trChipLp.leftMargin = dp(8);
+        statusRow.addView(translateBtn, trChipLp);
+
+        tabLyricsBtn = makeHeaderChip("Lirik", true, () -> switchRightTab(false));
+        LinearLayout.LayoutParams lTabLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lTabLp.leftMargin = dp(6);
+        statusRow.addView(tabLyricsBtn, lTabLp);
+
+        tabQueueBtn = makeHeaderChip("Antrian", false, () -> switchRightTab(true));
+        LinearLayout.LayoutParams qTabLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qTabLp.leftMargin = dp(6);
+        statusRow.addView(tabQueueBtn, qTabLp);
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.bottomMargin = dp(6);
+        slp.bottomMargin = dp(8);
         rightStage.addView(statusRow, slp);
 
+        FrameLayout rightBody = new FrameLayout(this);
+        rightBody.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Turn OFF Android's broken DST_OUT vertical fading edge (causes hard horizontal cut on transparent glass!).
+        // We fade each AppleMusicLineView smoothly by viewport distance inside applyViewportEdgeFade() instead.
         lyricsScroll = new ScrollView(this);
         lyricsScroll.setVerticalScrollBarEnabled(false);
-        lyricsScroll.setVerticalFadingEdgeEnabled(true);
-        lyricsScroll.setFadingEdgeLength(dp(64));
+        lyricsScroll.setVerticalFadingEdgeEnabled(false);
         lyricsScroll.setFocusable(false);
         lyricsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        lyricsScroll.getViewTreeObserver().addOnScrollChangedListener(this::applyViewportEdgeFade);
 
         lyricsContainer = new LinearLayout(this);
         lyricsContainer.setOrientation(LinearLayout.VERTICAL);
@@ -388,9 +429,26 @@ public class LyricsActivity extends Activity {
         lyricsContainer.setPadding(dp(6), dp(120), dp(16), dp(220));
         lyricsScroll.addView(lyricsContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rightBody.addView(lyricsScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        rightStage.addView(lyricsScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        queueScroll = new ScrollView(this);
+        queueScroll.setVerticalScrollBarEnabled(false);
+        queueScroll.setVerticalFadingEdgeEnabled(false);
+        queueScroll.setFocusable(false);
+        queueScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        queueScroll.setVisibility(View.GONE);
+        queueContainer = new LinearLayout(this);
+        queueContainer.setOrientation(LinearLayout.VERTICAL);
+        queueContainer.setClipChildren(false);
+        queueContainer.setClipToPadding(false);
+        queueContainer.setPadding(dp(6), dp(8), dp(12), dp(24));
+        queueScroll.addView(queueContainer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rightBody.addView(queueScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        rightStage.addView(rightBody);
 
         row.addView(rightStage, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
@@ -651,7 +709,241 @@ public class LyricsActivity extends Activity {
         if (previewMode && !res.lines.isEmpty()) {
             previewStartElapsed = SystemClock.elapsedRealtime() - Math.max(0L, res.lines.get(0).timeMs - 900L);
         }
+        lyricsScroll.post(this::applyViewportEdgeFade);
         updatePlaybackSync();
+        if (LyricsTranslator.hasNonLatin(res.lines)) {
+            fetchRomanizationFor(res);
+        }
+        if (translateEnabled) {
+            fetchTranslationFor(res);
+        }
+        renderQueueTabBadge();
+    }
+
+    private TextView makeHeaderChip(String text, boolean active, Runnable onClick) {
+        TextView tv = label(text, 10.5f, 600, Color.WHITE);
+        tv.setPadding(dp(11), dp(5), dp(11), dp(5));
+        tv.setSingleLine(true);
+        tv.setFocusable(true);
+        tv.setClickable(true);
+        styleHeaderChip(tv, active, false);
+        tv.setOnFocusChangeListener((v, f) -> {
+            boolean isAct = Boolean.TRUE.equals(v.getTag());
+            styleHeaderChip(tv, isAct, f);
+            float sc = f ? 1.05f : 1f;
+            v.animate().scaleX(sc).scaleY(sc).setDuration(110).start();
+        });
+        tv.setOnClickListener(v -> onClick.run());
+        return tv;
+    }
+
+    private void styleHeaderChip(TextView tv, boolean active, boolean focused) {
+        tv.setTag(active);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(99));
+        if (focused) {
+            bg.setColor(0xF5FFFFFF);
+            bg.setStroke(dp(1.2f), Color.WHITE);
+            tv.setTextColor(0xFF0A0D14);
+        } else if (active) {
+            bg.setColor(0x457DD3FC);
+            bg.setStroke(dp(1), 0xB37DD3FC);
+            tv.setTextColor(0xFFE0F2FE);
+        } else {
+            bg.setColor(0x22FFFFFF);
+            bg.setStroke(dp(1), 0x3DFFFFFF);
+            tv.setTextColor(0xD9FFFFFF);
+        }
+        tv.setBackground(bg);
+    }
+
+    private void switchRightTab(boolean toQueue) {
+        showingQueue = toQueue;
+        lyricsScroll.setVisibility(toQueue ? View.GONE : View.VISIBLE);
+        queueScroll.setVisibility(toQueue ? View.VISIBLE : View.GONE);
+        styleHeaderChip(tabLyricsBtn, !toQueue, tabLyricsBtn.isFocused());
+        styleHeaderChip(tabQueueBtn, toQueue, tabQueueBtn.isFocused());
+        if (toQueue) renderQueue();
+    }
+
+    private void toggleTranslate() {
+        translateEnabled = !translateEnabled;
+        styleHeaderChip(translateBtn, translateEnabled, translateBtn.isFocused());
+        if (translateEnabled && currentLyrics != null && !currentLyrics.isEmpty()) {
+            fetchTranslationFor(currentLyrics);
+        } else {
+            for (AppleMusicLineView lv : lineViews) {
+                lv.setTranslation(null);
+            }
+            lyricsScroll.post(this::applyViewportEdgeFade);
+        }
+    }
+
+    private void fetchTranslationFor(LyricsFetcher.Result res) {
+        if (res == null || res.isEmpty() || io.isShutdown()) return;
+        final String key = res.key;
+        final String tl = LyricsTranslator.targetLang(this);
+        Toast.makeText(this, "Menerjemahkan lirik ke " + LyricsTranslator.langLabel(tl) + "...", Toast.LENGTH_SHORT).show();
+        io.execute(() -> {
+            String[] tr = LyricsTranslator.translateBlocking(key, res.lines, tl);
+            main.post(() -> {
+                if (!translateEnabled || !key.equals(currentTrackKey) || tr == null) return;
+                for (int i = 0; i < lineViews.size() && i < tr.length; i++) {
+                    lineViews.get(i).setTranslation(tr[i]);
+                }
+                lyricsScroll.post(this::applyViewportEdgeFade);
+            });
+        });
+    }
+
+    private void fetchRomanizationFor(LyricsFetcher.Result res) {
+        if (res == null || res.isEmpty() || io.isShutdown()) return;
+        final String key = res.key;
+        io.execute(() -> {
+            String[] rom = LyricsTranslator.romanizeBlocking(key, res.lines);
+            main.post(() -> {
+                if (!key.equals(currentTrackKey) || rom == null) return;
+                for (int i = 0; i < lineViews.size() && i < rom.length; i++) {
+                    lineViews.get(i).setRomanization(rom[i]);
+                }
+                lyricsScroll.post(this::applyViewportEdgeFade);
+            });
+        });
+    }
+
+    private void renderQueueTabBadge() {
+        if (tabQueueBtn == null) return;
+        try {
+            List<MediaSession.QueueItem> q = activeController != null ? activeController.getQueue() : null;
+            int n = q == null ? 0 : q.size();
+            tabQueueBtn.setText(n > 0 ? "Antrian (" + n + ")" : "Antrian");
+        } catch (Throwable ignored) {
+            tabQueueBtn.setText("Antrian");
+        }
+    }
+
+    private void renderQueue() {
+        if (queueContainer == null) return;
+        queueContainer.removeAllViews();
+        renderQueueTabBadge();
+        List<MediaSession.QueueItem> queue = null;
+        long activeId = -1L;
+        if (activeController != null) {
+            try { queue = activeController.getQueue(); } catch (Throwable ignored) {}
+            try {
+                PlaybackState st = activeController.getPlaybackState();
+                if (st != null) activeId = st.getActiveQueueItemId();
+            } catch (Throwable ignored) {}
+        }
+        if (queue == null || queue.isEmpty()) {
+            TextView empty = label(
+                    "Aplikasi pemutar musik ini belum membagikan daftar antrian (queue) ke Android TV.\n\n"
+                            + "Gunakan tombol Prev / Next di sebelah kiri, atau buka aplikasi musik untuk mengatur antrian.",
+                    14.5f, 400, 0xCCFFFFFF);
+            empty.setPadding(dp(8), dp(24), dp(8), dp(8));
+            empty.setLineSpacing(dp(4), 1.2f);
+            queueContainer.addView(empty);
+            return;
+        }
+        for (int i = 0; i < Math.min(40, queue.size()); i++) {
+            MediaSession.QueueItem qi = queue.get(i);
+            if (qi == null || qi.getDescription() == null) continue;
+            final long qid = qi.getQueueId();
+            boolean isCur = (activeId >= 0 && qid == activeId);
+            CharSequence rawTitle = qi.getDescription().getTitle();
+            CharSequence rawSub = qi.getDescription().getSubtitle();
+            String qt = rawTitle == null ? ("Trek #" + (i + 1)) : rawTitle.toString().trim();
+            String qs = rawSub == null ? "" : rawSub.toString().trim();
+
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(14), dp(10), dp(14), dp(10));
+            item.setFocusable(true);
+            item.setClickable(true);
+            styleQueueRow(item, isCur, false);
+
+            TextView num = label(isCur ? "♪" : String.valueOf(i + 1), 13f, 700, isCur ? 0xFF7DD3FC : 0x80FFFFFF);
+            num.setGravity(Gravity.CENTER);
+            item.addView(num, new LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView tvT = label(qt, 14f, isCur ? 700 : 500, isCur ? 0xFFE0F2FE : Color.WHITE);
+            tvT.setSingleLine(true);
+            Marquee.apply(tvT);
+            col.addView(tvT);
+            if (!qs.isEmpty()) {
+                TextView tvS = label(qs, 11.5f, 400, 0xB8FFFFFF);
+                tvS.setSingleLine(true);
+                Marquee.apply(tvS);
+                col.addView(tvS);
+            }
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.leftMargin = dp(8);
+            item.addView(col, clp);
+
+            final boolean fCur = isCur;
+            item.setOnFocusChangeListener((v, f) -> {
+                styleQueueRow(item, fCur, f);
+                tvT.setTextColor(f ? 0xFF0A0D14 : (fCur ? 0xFFE0F2FE : Color.WHITE));
+            });
+            item.setOnClickListener(v -> {
+                try {
+                    if (activeController != null) {
+                        activeController.getTransportControls().skipToQueueItem(qid);
+                        Toast.makeText(this, "Memutar: " + qt, Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Throwable ignored) {
+                    Toast.makeText(this, "Tidak dapat melompat ke lagu ini", Toast.LENGTH_SHORT).show();
+                }
+            });
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ilp.bottomMargin = dp(6);
+            queueContainer.addView(item, ilp);
+        }
+    }
+
+    private void styleQueueRow(View row, boolean active, boolean focused) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        if (focused) {
+            bg.setColor(0xF5FFFFFF);
+            bg.setStroke(dp(1.2f), Color.WHITE);
+        } else if (active) {
+            bg.setColor(0x3838BDF8);
+            bg.setStroke(dp(1), 0x807DD3FC);
+        } else {
+            bg.setColor(0x18FFFFFF);
+            bg.setStroke(dp(1), 0x22FFFFFF);
+        }
+        row.setBackground(bg);
+    }
+
+    private void applyViewportEdgeFade() {
+        if (lyricsScroll == null || lineViews.isEmpty()) return;
+        int vh = lyricsScroll.getHeight();
+        int sy = lyricsScroll.getScrollY();
+        if (vh <= 0) return;
+        float topFade = dp(74);
+        float botFade = dp(104);
+        for (AppleMusicLineView lv : lineViews) {
+            float top = lv.getTop() - sy;
+            float bot = lv.getBottom() - sy;
+            float mid = (top + bot) * 0.5f;
+            float edge = 1f;
+            if (bot <= 0f || top >= vh) {
+                edge = 0f;
+            } else if (top < topFade) {
+                edge = Math.max(0f, Math.min(1f, mid / topFade));
+            } else if (bot > vh - botFade) {
+                edge = Math.max(0f, Math.min(1f, (vh - mid) / botFade));
+            }
+            // Smoothstep curve for velvety Apple Music edge fade (zero hard horizontal line cut!)
+            edge = edge * edge * (3f - 2f * edge);
+            lv.setEdgeFade(edge);
+        }
     }
 
     private long computeCurrentPositionMs(PlaybackState st, long dur) {
@@ -785,6 +1077,7 @@ public class LyricsActivity extends Activity {
                 interludeDots.setVisibility(inGap ? View.VISIBLE : View.INVISIBLE);
                 if (inGap) interludeDots.setProgress(gapProg);
             }
+            applyViewportEdgeFade();
         }
     }
 
@@ -1067,10 +1360,15 @@ public class LyricsActivity extends Activity {
         private final boolean synced;
         private final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint glowPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint subPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final List<Token> tokens = new ArrayList<>();
         private final float density;
         private final float textPx;
+        private final float subPx;
         private final float lineStepPx;
+        private String romanText = "";
+        private String transText = "";
+        private float edgeFade = 1f;
 
         private boolean active;
         private float targetScale = 0.94f;
@@ -1087,12 +1385,15 @@ public class LyricsActivity extends Activity {
             this.synced = synced;
             this.density = ctx.getResources().getDisplayMetrics().density;
             this.textPx = 24f * ctx.getResources().getDisplayMetrics().scaledDensity;
+            this.subPx = 14f * ctx.getResources().getDisplayMetrics().scaledDensity;
             this.lineStepPx = textPx * 1.32f;
 
             paint.setTypeface(tf);
             paint.setTextSize(textPx);
             glowPaint.setTypeface(tf);
             glowPaint.setTextSize(textPx);
+            subPaint.setTypeface(Typeface.create(tf, Typeface.NORMAL));
+            subPaint.setTextSize(subPx);
 
             if (!synced) {
                 targetScale = 0.96f;
@@ -1182,6 +1483,32 @@ public class LyricsActivity extends Activity {
             if (dirty) invalidate();
         }
 
+        void setEdgeFade(float ef) {
+            float clamped = Math.max(0f, Math.min(1f, ef));
+            if (Math.abs(clamped - edgeFade) > 0.01f) {
+                edgeFade = clamped;
+                setAlpha(edgeFade);
+            }
+        }
+
+        void setRomanization(String r) {
+            String v = r == null ? "" : r.trim();
+            if (v.equals(romanText)) return;
+            romanText = v;
+            if (layoutW > 0) layoutTokens(layoutW);
+            requestLayout();
+            invalidate();
+        }
+
+        void setTranslation(String t) {
+            String v = t == null ? "" : t.trim();
+            if (v.equals(transText)) return;
+            transText = v;
+            if (layoutW > 0) layoutTokens(layoutW);
+            requestLayout();
+            invalidate();
+        }
+
         private void layoutTokens(int maxW) {
             if (maxW <= 0) return;
             layoutW = maxW;
@@ -1198,7 +1525,10 @@ public class LyricsActivity extends Activity {
                 t.y = cy;
                 cx += t.w;
             }
-            measuredH = Math.round(cy + 10f * density);
+            float extra = 0f;
+            if (!romanText.isEmpty()) extra += subPx * 1.45f;
+            if (!transText.isEmpty()) extra += subPx * 1.45f;
+            measuredH = Math.round(cy + 10f * density + extra);
         }
 
         @Override
@@ -1223,6 +1553,7 @@ public class LyricsActivity extends Activity {
                 for (Token t : tokens) {
                     canvas.drawText(t.text, t.x, t.y, paint);
                 }
+                drawSubLines(canvas);
                 canvas.restore();
                 return;
             }
@@ -1266,7 +1597,30 @@ public class LyricsActivity extends Activity {
                     canvas.drawText(t.text, t.x, t.y, paint);
                 }
             }
+            drawSubLines(canvas);
             canvas.restore();
+        }
+
+        private void drawSubLines(Canvas canvas) {
+            if (romanText.isEmpty() && transText.isEmpty()) return;
+            float maxW = Math.max(120f, layoutW * 0.92f);
+            float y = tokens.get(tokens.size() - 1).y + subPx * 1.28f;
+            float mult = active ? 1f : Math.max(0.32f, curAlpha * 1.15f);
+            if (!romanText.isEmpty()) {
+                int a = Math.max(24, Math.min(255, Math.round(0xCC * mult)));
+                subPaint.setColor((a << 24) | 0x007DD3FC);
+                String drawR = android.text.TextUtils.ellipsize(romanText, subPaint, maxW,
+                        android.text.TextUtils.TruncateAt.END).toString();
+                canvas.drawText(drawR, 0f, y, subPaint);
+                y += subPx * 1.42f;
+            }
+            if (!transText.isEmpty()) {
+                int a = Math.max(24, Math.min(255, Math.round(0xE6 * mult)));
+                subPaint.setColor((a << 24) | 0x00FFFFFF);
+                String drawT = android.text.TextUtils.ellipsize(transText, subPaint, maxW,
+                        android.text.TextUtils.TruncateAt.END).toString();
+                canvas.drawText(drawT, 0f, y, subPaint);
+            }
         }
     }
 

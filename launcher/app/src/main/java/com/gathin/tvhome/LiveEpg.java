@@ -541,6 +541,24 @@ final class LiveEpg {
         return "";
     }
 
+    /** Returns 0f..1f progress of the currently airing show, or -1f when unavailable. */
+    float currentProgress(String channelName) {
+        List<Slot> slots = resolveSlots(channelName);
+        if (slots == null || slots.isEmpty()) return -1f;
+        String key = normalise(channelName);
+        long nowMs = System.currentTimeMillis();
+        for (Slot s : slots) {
+            if (s.startMs <= nowMs && s.stopMs > nowMs) {
+                if (isGarbageTitle(s.title, key)) continue;
+                long dur = s.stopMs - s.startMs;
+                if (dur <= 0) continue;
+                float p = (nowMs - s.startMs) / (float) dur;
+                return Math.max(0.02f, Math.min(1f, p));
+            }
+        }
+        return -1f;
+    }
+
     /** Returns currently airing + upcoming shows for a channel. */
     List<ShowSlot> upcomingShows(String channelName, int maxCount) {
         List<ShowSlot> result = new ArrayList<>();

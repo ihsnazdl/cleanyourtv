@@ -755,13 +755,14 @@ final class TvChannels {
     }
 
     void bindPoster(ImageView view, View fallback, TextView fallbackBadge,
-                    ImageView channelLogo, TextView fallbackTitle, TextView fallbackEpg, Program p) {
+                    ImageView channelLogo, TextView fallbackTitle, TextView fallbackEpg,
+                    View epgTrack, View epgFill, Program p) {
         String uri = !p.posterUri.isEmpty() ? p.posterUri : p.thumbnailUri;
         view.setTag(uri);
         boolean sparkle = SPARKLE_PKG.equals(p.pkg);
         if (sparkle || uri.isEmpty()) {
             view.setImageBitmap(null);
-            showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, p);
+            showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, epgTrack, epgFill, p);
             return;
         }
         Bitmap hit = posterCache.get(uri);
@@ -771,7 +772,7 @@ final class TvChannels {
             return;
         }
         view.setImageBitmap(null);
-        showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, p);
+        showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, epgTrack, epgFill, p);
         if (imgExec.isShutdown()) return;
         imgExec.execute(() -> {
             Bitmap bmp = fetchBitmap(uri);
@@ -792,7 +793,8 @@ final class TvChannels {
     }
 
     private void showFallback(View fallback, TextView fallbackBadge, ImageView channelLogo,
-                              TextView fallbackTitle, TextView fallbackEpg, Program p) {
+                              TextView fallbackTitle, TextView fallbackEpg,
+                              View epgTrack, View epgFill, Program p) {
         int h = Math.abs((p.title == null ? "" : p.title).hashCode()) % BADGE_TOP.length;
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
@@ -823,6 +825,23 @@ final class TvChannels {
                 fallbackEpg.setVisibility(View.VISIBLE);
             } else {
                 fallbackEpg.setVisibility(View.GONE);
+            }
+        }
+        if (epgTrack != null && epgFill != null) {
+            float prog = SPARKLE_PKG.equals(p.pkg) ? liveEpg.currentProgress(p.title) : -1f;
+            if (prog >= 0f) {
+                final float fp = prog;
+                epgTrack.setVisibility(View.VISIBLE);
+                epgTrack.post(() -> {
+                    int tw = epgTrack.getWidth();
+                    if (tw <= 0) return;
+                    ViewGroup.LayoutParams flp = epgFill.getLayoutParams();
+                    flp.width = Math.max(Math.round(4f * epgTrack.getResources().getDisplayMetrics().density),
+                            Math.round(tw * fp));
+                    epgFill.setLayoutParams(flp);
+                });
+            } else {
+                epgTrack.setVisibility(View.GONE);
             }
         }
         fallback.setVisibility(View.VISIBLE);
@@ -1084,7 +1103,8 @@ final class TvChannels {
             Program p = items.get(position);
             h.card.setTag(R.id.programCard, p);
             h.title.setText(p.title);
-            channels.bindPoster(h.poster, h.fallback, h.fallbackBadge, h.channelLogo, h.fallbackTitle, h.fallbackEpg, p);
+            channels.bindPoster(h.poster, h.fallback, h.fallbackBadge, h.channelLogo, h.fallbackTitle, h.fallbackEpg,
+                    h.epgTrack, h.epgFill, p);
             if (!h.card.isFocused()) {
                 h.card.animate().cancel();
                 h.card.setScaleX(1f);
@@ -1132,6 +1152,8 @@ final class TvChannels {
             final ImageView channelLogo;
             final TextView fallbackTitle;
             final TextView fallbackEpg;
+            final View epgTrack;
+            final View epgFill;
             final TextView title;
 
             ProgHolder(View v) {
@@ -1143,6 +1165,8 @@ final class TvChannels {
                 channelLogo = v.findViewById(R.id.programChannelLogo);
                 fallbackTitle = v.findViewById(R.id.programFallbackTitle);
                 fallbackEpg = v.findViewById(R.id.programFallbackEpg);
+                epgTrack = v.findViewById(R.id.programEpgTrack);
+                epgFill = v.findViewById(R.id.programEpgFill);
                 title = v.findViewById(R.id.programTitle);
                 Marquee.apply(title);
                 if (fallbackEpg != null) Marquee.apply(fallbackEpg);
