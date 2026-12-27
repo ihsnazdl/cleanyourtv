@@ -21,16 +21,20 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Manages:
- * 1) Zero-cache online rotating wallpapers (Bing Daily Archive 1920x1080 URLs, Lorem Picsum fallback).
- *    Only tiny URL strings are stored in SharedPreferences — ZERO image files written to STB storage.
- *    If offline or any error occurs, WallpaperPlayer cleanly falls back to the default gradient.
+ * 1) Zero-cache online rotating wallpapers from 7 selectable keyless HD/4K sources:
+ *    Bing Daily HD, Windows Spotlight, Google Earth View, Wallhaven Toplist,
+ *    Wikimedia Featured Landscapes, NASA Space & Nebula, and Lorem Picsum.
+ *    Only tiny URL strings are kept in SharedPreferences — ZERO image files written to STB storage.
  * 2) Manual wallpaper selection from STB File Manager (images, animated GIFs, and looping videos).
  */
 final class AutoWallpaperManager {
@@ -42,7 +46,19 @@ final class AutoWallpaperManager {
     static final String KEY_AUTO_CURRENT_URL = "wallpaper_auto_current_url";
     static final String KEY_AUTO_URLS_JSON = "wallpaper_auto_urls_json";
     static final String KEY_AUTO_FETCH_MS = "wallpaper_auto_fetch_ms";
+    static final String KEY_SOURCES_CSV = "wallpaper_auto_sources_csv";
     static final String KEY_MANUAL_PATH = "wallpaper_manual_path";
+
+    static final String[][] SOURCES = {
+            {"bing", "Bing Daily HD"},
+            {"spotlight", "Windows Spotlight"},
+            {"earthview", "Google Earth View"},
+            {"wallhaven", "Wallhaven (16:9 HD)"},
+            {"wikimedia", "Wikimedia Landscape"},
+            {"nasa", "NASA Space & Nebula"},
+            {"picsum", "Lorem Picsum"}
+    };
+    static final String DEFAULT_SOURCES_CSV = "bing,spotlight,earthview,wallhaven,wikimedia,nasa,picsum";
 
     static final int[] INTERVAL_MINUTES = {5, 15, 30, 60, 360, 1440};
     static final int DEFAULT_INTERVAL_MIN = 30;
@@ -50,6 +66,7 @@ final class AutoWallpaperManager {
 
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Random RNG = new Random();
     private static volatile boolean fetching;
 
     private AutoWallpaperManager() {
@@ -74,6 +91,59 @@ final class AutoWallpaperManager {
         if (minutes == 60) return "1 Jam";
         if (minutes < 1440) return (minutes / 60) + " Jam";
         return "24 Jam (Harian)";
+    }
+
+    static Set<String> getEnabledSources(Context ctx) {
+        String csv = prefs(ctx).getString(KEY_SOURCES_CSV, DEFAULT_SOURCES_CSV);
+        Set<String> out = new HashSet<>();
+        if (csv != null) {
+            for (String p : csv.split(",")) {
+                String k = p.trim().toLowerCase(Locale.ROOT);
+                for (String[] row : SOURCES) {
+                    if (row[0].equals(k)) { out.add(k); break; }
+                }
+            }
+        }
+        if (out.isEmpty()) out.add("bing");
+        return out;
+    }
+
+    static String getEnabledSourcesCsv(Context ctx) {
+        Set<String> set = getEnabledSources(ctx);
+        StringBuilder sb = new StringBuilder();
+        for (String[] row : SOURCES) {
+            if (set.contains(row[0])) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(row[0]);
+            }
+        }
+        return sb.length() == 0 ? "bing" : sb.toString();
+    }
+
+    static void setEnabledSourcesCsv(Context ctx, String csv) {
+        Set<String> valid = new HashSet<>();
+        if (csv != null) {
+            for (String p : csv.split(",")) {
+                String k = p.trim().toLowerCase(Locale.ROOT);
+                for (String[] row : SOURCES) {
+                    if (row[0].equals(k)) { valid.add(k); break; }
+                }
+            }
+        }
+        if (valid.isEmpty()) valid.add("bing");
+        StringBuilder sb = new StringBuilder();
+        for (String[] row : SOURCES) {
+            if (valid.contains(row[0])) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(row[0]);
+            }
+        }
+        prefs(ctx).edit()
+                .putString(KEY_SOURCES_CSV, sb.toString())
+                .remove(KEY_AUTO_URLS_JSON)
+                .remove(KEY_AUTO_FETCH_MS)
+                .putInt(KEY_AUTO_INDEX, -1)
+                .apply();
     }
 
     static void setAutoEnabled(Context ctx, boolean enabled) {
@@ -128,7 +198,6 @@ final class AutoWallpaperManager {
         return f != null && f.isFile() && f.length() > 100 && !"none".equals(kindOf(f));
     }
 
-    /** Any custom wallpaper uploaded from Web/APK remote (supports image, GIF, video). */
     static File uploadedMediaFile(Context ctx) {
         File dir = ctx.getApplicationContext().getFilesDir();
         String[] exts = {".mp4", ".webm", ".mkv", ".m4v", ".gif", ".jpg", ".jpeg", ".png", ".webp"};
@@ -181,11 +250,9 @@ final class AutoWallpaperManager {
         prefs(ctx).edit().remove(KEY_MANUAL_PATH).remove(KEY_AUTO_CURRENT_URL).apply();
     }
 
-    /** Active local file (Uploaded HP -> Manual STB). Null when using online Auto Wallpaper or Default. */
     static File activeFile(Context ctx) {
         File uploaded = uploadedMediaFile(ctx);
         if (uploaded != null) return uploaded;
-
         String mp = manualPath(ctx);
         if (mp != null && !mp.isEmpty()) {
             File mf = new File(mp);
@@ -194,7 +261,6 @@ final class AutoWallpaperManager {
         return null;
     }
 
-    /** Active online wallpaper URL (streamed straight to RAM, zero disk cache). */
     static String activeOnlineUrl(Context ctx) {
         if (activeFile(ctx) != null) return null;
         if (!isAutoEnabled(ctx)) return null;
@@ -205,8 +271,7 @@ final class AutoWallpaperManager {
     static String statusLabel(Context ctx) {
         File uploaded = uploadedMediaFile(ctx);
         if (uploaded != null) {
-            String k = kindOf(uploaded);
-            return "HP (" + k.toUpperCase(Locale.ROOT) + ")";
+            return "HP (" + kindOf(uploaded).toUpperCase(Locale.ROOT) + ")";
         }
         String mp = manualPath(ctx);
         if (mp != null && !mp.isEmpty()) {
@@ -214,7 +279,8 @@ final class AutoWallpaperManager {
             if (isSupportedMedia(mf)) return "STB: " + mf.getName();
         }
         if (isAutoEnabled(ctx)) {
-            return "Online · " + intervalLabel(getIntervalMinutes(ctx));
+            Set<String> srcs = getEnabledSources(ctx);
+            return "Online (" + srcs.size() + "/" + SOURCES.length + ") · " + intervalLabel(getIntervalMinutes(ctx));
         }
         return "Default";
     }
@@ -259,8 +325,11 @@ final class AutoWallpaperManager {
                 List<String> urls = loadUrls(app);
                 long lastFetch = prefs(app).getLong(KEY_AUTO_FETCH_MS, 0L);
                 if (urls.isEmpty() || now - lastFetch > 6L * 3600_000L) {
-                    List<String> fresh = fetchBingUrls();
+                    List<String> fresh = fetchFromEnabledSources(app);
                     if (!fresh.isEmpty()) {
+                        Collections.shuffle(fresh, RNG);
+                        // Keep at most 48 tiny URL strings in SharedPreferences
+                        if (fresh.size() > 48) fresh = fresh.subList(0, 48);
                         urls = fresh;
                         JSONArray arr = new JSONArray();
                         for (String u : urls) arr.put(u);
@@ -285,7 +354,6 @@ final class AutoWallpaperManager {
                             .putLong(KEY_AUTO_LAST_MS, now)
                             .apply();
                 } else {
-                    // Fallback URL (streamed on demand; if offline too, WallpaperPlayer falls back to gradient)
                     chosen = PICSUM_BASE + (now / 1000L);
                     prefs(app).edit()
                             .putString(KEY_AUTO_CURRENT_URL, chosen)
@@ -301,28 +369,156 @@ final class AutoWallpaperManager {
         });
     }
 
+    private static List<String> fetchFromEnabledSources(Context ctx) {
+        Set<String> srcs = getEnabledSources(ctx);
+        List<String> out = new ArrayList<>();
+        if (srcs.contains("bing")) addUnique(out, fetchBingUrls(), 10);
+        if (srcs.contains("spotlight")) addUnique(out, fetchSpotlightUrls(), 8);
+        if (srcs.contains("earthview")) addUnique(out, fetchEarthViewUrls(), 10);
+        if (srcs.contains("wallhaven")) addUnique(out, fetchWallhavenUrls(), 10);
+        if (srcs.contains("wikimedia")) addUnique(out, fetchWikimediaUrls(), 8);
+        if (srcs.contains("nasa")) addUnique(out, fetchNasaUrls(), 8);
+        if (srcs.contains("picsum")) addUnique(out, fetchPicsumUrls(), 8);
+        return out;
+    }
+
+    private static void addUnique(List<String> dest, List<String> items, int cap) {
+        int added = 0;
+        for (String u : items) {
+            if (added >= cap) break;
+            if (u != null && u.startsWith("http") && !dest.contains(u)) {
+                dest.add(u);
+                added++;
+            }
+        }
+    }
+
     private static List<String> fetchBingUrls() {
         List<String> out = new ArrayList<>();
         for (int idx : new int[]{0, 8}) {
             try {
-                String api = "https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + idx + "&n=8&mkt=en-US";
-                String json = httpGetString(api);
-                if (json == null || json.isEmpty()) continue;
-                JSONObject obj = new JSONObject(json);
-                JSONArray imgs = obj.optJSONArray("images");
+                String json = httpGetString("https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + idx + "&n=8&mkt=en-US");
+                if (json == null) continue;
+                JSONArray imgs = new JSONObject(json).optJSONArray("images");
                 if (imgs == null) continue;
                 for (int i = 0; i < imgs.length(); i++) {
                     JSONObject it = imgs.optJSONObject(i);
-                    if (it == null) continue;
-                    String base = it.optString("urlbase", "");
-                    if (base.isEmpty()) continue;
-                    String fullUrl = "https://www.bing.com" + base + "_1920x1080.jpg";
-                    if (!out.contains(fullUrl)) out.add(fullUrl);
+                    String base = it != null ? it.optString("urlbase", "") : "";
+                    if (!base.isEmpty()) out.add("https://www.bing.com" + base + "_1920x1080.jpg");
                 }
-            } catch (Throwable t) {
-                Log.w(TAG, "Bing list fetch failed: " + t.getMessage());
-            }
+            } catch (Throwable ignored) {}
         }
+        return out;
+    }
+
+    private static List<String> fetchSpotlightUrls() {
+        List<String> out = new ArrayList<>();
+        try {
+            String json = httpGetString("https://fd.api.iris.microsoft.com/v4/api/selection?&placement=88000820&bcnt=4&country=US&locale=en-US&fmt=json");
+            if (json == null) return out;
+            JSONArray items = new JSONObject(json).optJSONObject("batchrsp").optJSONArray("items");
+            if (items == null) return out;
+            for (int i = 0; i < items.length(); i++) {
+                String inner = items.optJSONObject(i).optString("item", "");
+                if (inner.isEmpty()) continue;
+                String asset = new JSONObject(inner).optJSONObject("ad").optJSONObject("landscapeImage").optString("asset", "");
+                if (asset.startsWith("http")) out.add(asset);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static List<String> fetchEarthViewUrls() {
+        List<String> out = new ArrayList<>();
+        try {
+            String json = httpGetString("https://raw.githubusercontent.com/limhenry/earthview/master/earthview.json");
+            if (json == null) return out;
+            JSONArray arr = new JSONArray(json);
+            if (arr.length() == 0) return out;
+            for (int i = 0; i < 12; i++) {
+                JSONObject it = arr.optJSONObject(RNG.nextInt(arr.length()));
+                String img = it != null ? it.optString("image", "") : "";
+                if (img.startsWith("http")) out.add(img);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static List<String> fetchWallhavenUrls() {
+        List<String> out = new ArrayList<>();
+        try {
+            String json = httpGetString("https://wallhaven.cc/api/v1/search?ratios=16x9&atleast=1920x1080&sorting=toplist&purity=100&categories=100");
+            if (json == null) return out;
+            JSONArray arr = new JSONObject(json).optJSONArray("data");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                String path = arr.optJSONObject(i).optString("path", "");
+                if (path.startsWith("http")) out.add(path);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static List<String> fetchWikimediaUrls() {
+        List<String> out = new ArrayList<>();
+        try {
+            String json = httpGetString("https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_landscapes&gcmtype=file&gcmlimit=16&prop=imageinfo&iiprop=url|size&iiurlwidth=1920&format=json");
+            if (json == null) return out;
+            JSONObject pages = new JSONObject(json).optJSONObject("query").optJSONObject("pages");
+            if (pages == null) return out;
+            JSONArray names = pages.names();
+            if (names == null) return out;
+            for (int i = 0; i < names.length(); i++) {
+                JSONObject pg = pages.optJSONObject(names.optString(i));
+                JSONArray info = pg != null ? pg.optJSONArray("imageinfo") : null;
+                if (info == null || info.length() == 0) continue;
+                JSONObject ii = info.optJSONObject(0);
+                int w = ii.optInt("width", 0);
+                int h = ii.optInt("height", 0);
+                // Keep landscape photos only
+                if (w > 0 && h > 0 && (float) w / h < 1.25f) continue;
+                String u = ii.optString("thumburl", ii.optString("url", ""));
+                if (u.startsWith("http")) out.add(u);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static List<String> fetchNasaUrls() {
+        List<String> out = new ArrayList<>();
+        try {
+            String json = httpGetString("https://images-api.nasa.gov/search?q=galaxy%20nebula&media_type=image&page_size=16");
+            if (json == null) return out;
+            JSONArray items = new JSONObject(json).optJSONObject("collection").optJSONArray("items");
+            if (items == null) return out;
+            for (int i = 0; i < items.length(); i++) {
+                JSONArray links = items.optJSONObject(i).optJSONArray("links");
+                if (links == null || links.length() == 0) continue;
+                String href = links.optJSONObject(0).optString("href", "");
+                if (!href.startsWith("http")) continue;
+                String hi = href.replace("~small.jpg", "~medium.jpg");
+                out.add(hi);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static List<String> fetchPicsumUrls() {
+        List<String> out = new ArrayList<>();
+        try {
+            int page = 1 + RNG.nextInt(5);
+            String json = httpGetString("https://picsum.photos/v2/list?page=" + page + "&limit=16");
+            if (json == null) return out;
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject it = arr.optJSONObject(i);
+                int w = it.optInt("width", 0);
+                int h = it.optInt("height", 0);
+                if (w > 0 && h > 0 && (float) w / h < 1.2f) continue;
+                String id = it.optString("id", "");
+                if (!id.isEmpty()) out.add("https://picsum.photos/id/" + id + "/1920/1080");
+            }
+        } catch (Throwable ignored) {}
         return out;
     }
 
@@ -332,12 +528,15 @@ final class AutoWallpaperManager {
             c = (HttpURLConnection) new URL(urlStr).openConnection();
             c.setConnectTimeout(7000);
             c.setReadTimeout(9000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10)");
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) CleanYourTV/1.0");
             if (c.getResponseCode() != 200) return null;
             try (InputStream is = c.getInputStream(); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
                 int n;
-                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                while ((n = is.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                    if (bos.size() > 2 * 1024 * 1024) break;
+                }
                 return bos.toString("UTF-8");
             }
         } catch (Throwable ignored) {
@@ -351,8 +550,10 @@ final class AutoWallpaperManager {
     static void showSettingsDialog(Activity act, WallpaperPlayer player) {
         boolean autoOn = isAutoEnabled(act);
         int interval = getIntervalMinutes(act);
+        Set<String> srcs = getEnabledSources(act);
         String[] items = {
-                "Wallpaper Otomatis (Online, tanpa cache): " + (autoOn ? "AKTIF" : "MATI"),
+                "Wallpaper Otomatis (Online, 0 Cache): " + (autoOn ? "AKTIF" : "MATI"),
+                "Sumber Wallpaper Online: " + srcs.size() + "/" + SOURCES.length + " aktif",
                 "Interval Ganti: " + intervalLabel(interval),
                 "Ganti Wallpaper Sekarang",
                 "Pilih File dari STB (Gambar / Video / GIF)",
@@ -366,7 +567,7 @@ final class AutoWallpaperManager {
                         setAutoEnabled(act, next);
                         if (player != null) player.reloadCustomWallpaper();
                         if (next) {
-                            Toast.makeText(act, "Wallpaper Online AKTIF (" + intervalLabel(interval) + ")", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(act, "Wallpaper Online AKTIF (" + srcs.size() + " sumber)", Toast.LENGTH_SHORT).show();
                             rotateAsync(act, true, () -> {
                                 if (player != null) player.reloadCustomWallpaper();
                             });
@@ -374,21 +575,55 @@ final class AutoWallpaperManager {
                             Toast.makeText(act, "Wallpaper Otomatis dimatikan", Toast.LENGTH_SHORT).show();
                         }
                     } else if (which == 1) {
-                        showIntervalDialog(act, player);
+                        showSourcesDialog(act, player);
                     } else if (which == 2) {
+                        showIntervalDialog(act, player);
+                    } else if (which == 3) {
                         if (!autoOn) setAutoEnabled(act, true);
                         Toast.makeText(act, "Memuat wallpaper online baru...", Toast.LENGTH_SHORT).show();
                         rotateAsync(act, true, () -> {
                             if (player != null) player.reloadCustomWallpaper();
                         });
-                    } else if (which == 3) {
-                        showStbQuickFolders(act, player);
                     } else if (which == 4) {
+                        showStbQuickFolders(act, player);
+                    } else if (which == 5) {
                         clearAllManual(act);
                         setAutoEnabled(act, false);
                         if (player != null) player.reloadCustomWallpaper();
                         Toast.makeText(act, "Wallpaper dikembalikan ke default tema", Toast.LENGTH_SHORT).show();
                     }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    static void showSourcesDialog(Activity act, WallpaperPlayer player) {
+        Set<String> enabled = getEnabledSources(act);
+        String[] labels = new String[SOURCES.length];
+        boolean[] checked = new boolean[SOURCES.length];
+        for (int i = 0; i < SOURCES.length; i++) {
+            labels[i] = SOURCES[i][1];
+            checked[i] = enabled.contains(SOURCES[i][0]);
+        }
+        new AlertDialog.Builder(act)
+                .setTitle("Pilih Sumber Wallpaper Online")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("Simpan", (d, w) -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < SOURCES.length; i++) {
+                        if (checked[i]) {
+                            if (sb.length() > 0) sb.append(',');
+                            sb.append(SOURCES[i][0]);
+                        }
+                    }
+                    String csv = sb.length() == 0 ? "bing" : sb.toString();
+                    setEnabledSourcesCsv(act, csv);
+                    if (isAutoEnabled(act)) {
+                        rotateAsync(act, true, () -> {
+                            if (player != null) player.reloadCustomWallpaper();
+                        });
+                    }
+                    Toast.makeText(act, "Sumber disimpan (" + getEnabledSources(act).size() + "/" + SOURCES.length + " aktif)", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();

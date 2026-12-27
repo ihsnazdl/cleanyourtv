@@ -298,7 +298,19 @@ final class TvWebRemoteServer {
                 }
                 AutoWallpaperManager.rotateAsync(appCtx, true, this::notifyWallpaperChanged);
                 sendResponse(out, 200, "application/json; charset=utf-8",
-                        "{\"ok\":true,\"msg\":\"Mengambil wallpaper baru dari Bing HD...\"}");
+                        "{\"ok\":true,\"msg\":\"Memuat wallpaper online baru...\"}");
+            } else if ("/api/wallpaper_sources".equals(path)) {
+                String csv = params.get("sources");
+                AutoWallpaperManager.setEnabledSourcesCsv(appCtx, csv);
+                if (AutoWallpaperManager.isAutoEnabled(appCtx)) {
+                    AutoWallpaperManager.rotateAsync(appCtx, true, this::notifyWallpaperChanged);
+                }
+                String saved = AutoWallpaperManager.getEnabledSourcesCsv(appCtx);
+                int cnt = AutoWallpaperManager.getEnabledSources(appCtx).size();
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("sources", saved).put("count", cnt)
+                                .put("label", AutoWallpaperManager.statusLabel(appCtx))
+                                .put("msg", "Sumber wallpaper disimpan (" + cnt + "/" + AutoWallpaperManager.SOURCES.length + " aktif)").toString());
             } else if ("/api/tmdb_key".equals(path)) {
                 String k = params.get("key");
                 if (k != null && !k.trim().isEmpty()) {
@@ -1175,6 +1187,7 @@ final class TvWebRemoteServer {
             o.put("hasWallpaper", AutoWallpaperManager.hasCustomOrAuto(appCtx));
             o.put("wpAuto", AutoWallpaperManager.isAutoEnabled(appCtx));
             o.put("wpInterval", AutoWallpaperManager.getIntervalMinutes(appCtx));
+            o.put("wpSources", AutoWallpaperManager.getEnabledSourcesCsv(appCtx));
             o.put("wpLabel", AutoWallpaperManager.statusLabel(appCtx));
             o.put("v2Paired", AtvRemoteV2.isPaired());
             o.put("v2Connected", AtvRemoteV2.isConnected());
@@ -1977,6 +1990,16 @@ input::placeholder{color:var(--muted);opacity:.85}
             </select>
             <button type="button" class="btn" id="wpReset" onclick="post('/api/wallpaper_clear')">Reset</button>
           </div>
+          <p class="subhead" style="margin-top:10px">Sumber Wallpaper Online (0 Cache)</p>
+          <div id="wpSrcBox" class="chips" style="gap:6px">
+            <button type="button" class="chip" data-src="bing" aria-pressed="true" onclick="toggleWpSrc('bing')">Bing HD</button>
+            <button type="button" class="chip" data-src="spotlight" aria-pressed="true" onclick="toggleWpSrc('spotlight')">Spotlight</button>
+            <button type="button" class="chip" data-src="earthview" aria-pressed="true" onclick="toggleWpSrc('earthview')">Earth View</button>
+            <button type="button" class="chip" data-src="wallhaven" aria-pressed="true" onclick="toggleWpSrc('wallhaven')">Wallhaven</button>
+            <button type="button" class="chip" data-src="wikimedia" aria-pressed="true" onclick="toggleWpSrc('wikimedia')">Wikimedia</button>
+            <button type="button" class="chip" data-src="nasa" aria-pressed="true" onclick="toggleWpSrc('nasa')">NASA</button>
+            <button type="button" class="chip" data-src="picsum" aria-pressed="true" onclick="toggleWpSrc('picsum')">Picsum</button>
+          </div>
           <div class="prog-wrap" id="fProg" role="status" aria-live="polite">
             <div class="prog-bar"><i id="fBar"></i></div>
             <div class="prog-text" id="fStat">Menyiapkan transfer...</div>
@@ -2481,6 +2504,25 @@ async function sendFiles(list){
 function toggleWpAuto(){var next=window._wpAuto?0:1;post('/api/wallpaper_auto','enabled='+next);}
 function setWpInterval(){var el=document.getElementById('wpIvSel');if(!el)return;post('/api/wallpaper_auto','interval='+encodeURIComponent(el.value));}
 function nextWp(){post('/api/wallpaper_next','');}
+function syncWpSrcChips(csv){
+  window._wpSrcs=(csv||'bing').split(',').filter(Boolean);
+  var box=document.getElementById('wpSrcBox');if(!box)return;
+  box.querySelectorAll('[data-src]').forEach(function(b){
+    var on=window._wpSrcs.indexOf(b.dataset.src)>=0;
+    b.classList.toggle('active-state',on);
+    b.setAttribute('aria-pressed',on?'true':'false');
+    b.style.borderColor=on?'var(--accent)':'var(--line)';
+    b.style.color=on?'var(--accent)':'var(--muted)';
+  });
+}
+function toggleWpSrc(k){
+  var arr=(window._wpSrcs||['bing']).slice();
+  var i=arr.indexOf(k);
+  if(i>=0){if(arr.length<=1){tip('Minimal 1 sumber harus aktif.',true);return;}arr.splice(i,1);}
+  else{arr.push(k);}
+  syncWpSrcChips(arr.join(','));
+  post('/api/wallpaper_sources','sources='+encodeURIComponent(arr.join(',')));
+}
 async function sendWall(f){
   if(!f)return;
   var nm=(f.name||'wallpaper.jpg'),low=nm.toLowerCase();
@@ -2563,6 +2605,7 @@ async function load(){
     window._wpAuto=!!j.wpAuto;
     setToggle('wpAutoBtn','Auto Wallpaper',!!j.wpAuto);
     var wiv=document.getElementById('wpIvSel');if(wiv&&j.wpInterval)wiv.value=String(j.wpInterval);
+    if(j.wpSources)syncWpSrcChips(j.wpSources);
     var wr=document.getElementById('wpReset');if(wr){wr.disabled=!j.hasWallpaper;wr.textContent=j.hasWallpaper?'Reset':'Default';}
     window._v2Paired=!!j.v2Paired;
     window._v2Blocked=!!j.v2Blocked;

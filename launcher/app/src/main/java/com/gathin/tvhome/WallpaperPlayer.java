@@ -294,6 +294,9 @@ final class WallpaperPlayer {
     }
 
     private int insertIndexUnderScrim() {
+        // Stay UNDER appBackdropPrev so app representation backdrops always sit cleanly on top of wallpaper.
+        View backdrop = root.findViewById(R.id.appBackdropPrev);
+        if (backdrop != null) return Math.max(0, root.indexOfChild(backdrop));
         View scrim = root.findViewById(R.id.heroScrim);
         return scrim != null ? Math.max(0, root.indexOfChild(scrim)) : 0;
     }
