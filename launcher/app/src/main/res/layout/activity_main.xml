@@ -479,11 +479,21 @@
                     android:textSize="10.5sp"
                     android:fontFamily="@string/font_regular" />
 
-                <com.gathin.tvhome.MiniLyricTickerView
+                <TextView
                     android:id="@+id/nowPlayingLyric"
                     android:layout_width="match_parent"
-                    android:layout_height="19dp"
-                    android:layout_marginTop="2dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:singleLine="true"
+                    android:ellipsize="marquee"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:scrollHorizontally="true"
+                    android:textColor="#FFFFFFFF"
+                    android:shadowColor="#80000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:textSize="10sp"
+                    android:fontFamily="@string/font_medium"
                     android:visibility="gone" />
 
                 <FrameLayout
