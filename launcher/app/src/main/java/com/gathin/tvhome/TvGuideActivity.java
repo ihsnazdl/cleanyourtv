@@ -98,13 +98,18 @@ public class TvGuideActivity extends Activity {
         chHdrLabel.setPadding(dp(8), 0, 0, dp(8));
         leftCard.addView(chHdrLabel);
 
+        FrameLayout chWrap = new FrameLayout(this);
         ScrollView chScroll = new ScrollView(this);
         chScroll.setVerticalScrollBarEnabled(false);
         channelList = new LinearLayout(this);
         channelList.setOrientation(LinearLayout.VERTICAL);
+        channelList.setPadding(0, 0, dp(8), 0);
         chScroll.addView(channelList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        leftCard.addView(chScroll, new LinearLayout.LayoutParams(
+        chWrap.addView(chScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GlassScrollBar.attach(chWrap, chScroll, 0, false);
+        leftCard.addView(chWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -123,13 +128,18 @@ public class TvGuideActivity extends Activity {
         selectedChannelSub.setPadding(0, dp(2), 0, dp(12));
         rightCard.addView(selectedChannelSub);
 
+        FrameLayout showWrap = new FrameLayout(this);
         ScrollView showScroll = new ScrollView(this);
         showScroll.setVerticalScrollBarEnabled(false);
         showList = new LinearLayout(this);
         showList.setOrientation(LinearLayout.VERTICAL);
+        showList.setPadding(0, 0, dp(8), 0);
         showScroll.addView(showList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        rightCard.addView(showScroll, new LinearLayout.LayoutParams(
+        showWrap.addView(showScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GlassScrollBar.attach(showWrap, showScroll, 0, false);
+        rightCard.addView(showWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         panes.addView(rightCard, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));

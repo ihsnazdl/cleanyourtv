@@ -818,12 +818,13 @@ public class MovieHubActivity extends Activity {
         stlp.topMargin = dp(7);
         right.addView(synHdr, stlp);
 
+        FrameLayout synWrap = new FrameLayout(this);
         ScrollView synScroll = new ScrollView(this);
         synScroll.setFocusable(true);
-        synScroll.setVerticalScrollBarEnabled(true);
+        synScroll.setVerticalScrollBarEnabled(false);
         synScroll.setVerticalFadingEdgeEnabled(true);
         synScroll.setFadingEdgeLength(dp(18));
-        synScroll.setPadding(dp(6), dp(3), dp(6), dp(3));
+        synScroll.setPadding(dp(6), dp(3), dp(12), dp(3));
         synScroll.setClipToPadding(true);
         synScroll.setOnFocusChangeListener((v, hasFocus) -> {
             GradientDrawable sbg = new GradientDrawable();
@@ -836,12 +837,14 @@ public class MovieHubActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         sylp.topMargin = dp(2);
         sylp.bottomMargin = dp(8);
-        synScroll.setLayoutParams(sylp);
         TextView synTv = label(item.overview.isEmpty() ? "Memuat sinopsis Bahasa Indonesia..." : item.overview,
                 12.5f, 400, 0xE6FFFFFF);
         synTv.setLineSpacing(dp(2), 1f);
         synScroll.addView(synTv);
-        right.addView(synScroll);
+        synWrap.addView(synScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GlassScrollBar.attach(synWrap, synScroll, 2, false);
+        right.addView(synWrap, sylp);
         synScroll.post(() -> synHint.setVisibility(
                 synScroll.canScrollVertically(1) || synScroll.canScrollVertically(-1) ? View.VISIBLE : View.GONE));
 

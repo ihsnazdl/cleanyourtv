@@ -291,6 +291,7 @@ public final class SystemMonitorActivity extends Activity {
         root.addView(heroCard);
 
         // 4. Ranked App List (Scrollable Liquid Glass Cards)
+        FrameLayout listWrap = new FrameLayout(this);
         listScroll = new ScrollView(this);
         listScroll.setVerticalScrollBarEnabled(false);
         listScroll.setVerticalFadingEdgeEnabled(true);
@@ -298,10 +299,13 @@ public final class SystemMonitorActivity extends Activity {
         listScroll.setFocusable(false);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(dp(2), dp(2), dp(2), dp(18));
+        listBox.setPadding(dp(2), dp(2), dp(10), dp(18));
         listScroll.addView(listBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(listScroll, new LinearLayout.LayoutParams(
+        listWrap.addView(listScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GlassScrollBar.attach(listWrap, listScroll, 0, false);
+        root.addView(listWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);

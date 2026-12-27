@@ -701,6 +701,7 @@ final class ControlCenter {
         Marquee.apply(notifStatusLine);
         notifPage.addView(notifStatusLine);
 
+        FrameLayout notifWrap = new FrameLayout(ctx);
         ScrollView notifScroll = new ScrollView(ctx);
         notifScroll.setVerticalScrollBarEnabled(false);
         notifScroll.setClipToPadding(false);
@@ -709,10 +710,13 @@ final class ControlCenter {
         notifList.setOrientation(LinearLayout.VERTICAL);
         notifList.setClipChildren(false);
         notifList.setClipToPadding(false);
-        notifList.setPadding(dp(5), dp(5), dp(6), dp(6));
+        notifList.setPadding(dp(5), dp(5), dp(10), dp(6));
         notifScroll.addView(notifList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        notifPage.addView(notifScroll, new LinearLayout.LayoutParams(
+        notifWrap.addView(notifScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GlassScrollBar.attach(notifWrap, notifScroll, 0, false);
+        notifPage.addView(notifWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         notifClearBtn = label("Hapus Semua Notifikasi", 11.5f, 600, Color.WHITE);

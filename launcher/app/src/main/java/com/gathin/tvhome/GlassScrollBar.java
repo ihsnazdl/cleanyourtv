@@ -11,47 +11,59 @@ import android.widget.ScrollView;
 
 /**
  * Lightweight Apple-style vertical translucent pill scrollbar overlay for ScrollViews.
- * Auto-shows when content overflows or scrolls, sizes thumb proportionally, and gently fades when idle.
+ * Auto-dims completely to 0 when idle or when content does not overflow.
+ * When {@code manualOnly} is true (e.g. Now Playing Hub auto-scrolling lyrics), it stays hidden
+ * during automatic scrolls and appears only when {@link #revealManual()} is called.
  */
 final class GlassScrollBar extends View {
+    private static final long AUTO_HIDE_MS = 1600L;
+
     private final ScrollView scrollView;
+    private final boolean manualOnly;
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF trackRect = new RectF();
     private final RectF thumbRect = new RectF();
     private final float density;
-    private final boolean keepHintWhenFocused;
     private final Runnable fadeOutTask;
 
-    private GlassScrollBar(Context ctx, ScrollView sv, boolean keepHintWhenFocused) {
+    private GlassScrollBar(Context ctx, ScrollView sv, boolean manualOnly) {
         super(ctx);
         this.scrollView = sv;
-        this.keepHintWhenFocused = keepHintWhenFocused;
+        this.manualOnly = manualOnly;
         this.density = ctx.getResources().getDisplayMetrics().density;
-        this.fadeOutTask = () -> {
-            float target = (this.keepHintWhenFocused && this.scrollView.isFocused() && canScroll()) ? 0.45f : 0f;
-            animate().alpha(target).setDuration(380L).start();
-        };
+        this.fadeOutTask = () -> animate().alpha(0f).setDuration(380L).start();
         setAlpha(0f);
         setClickable(false);
         setFocusable(false);
-        trackPaint.setColor(0x28FFFFFF);
-        thumbPaint.setColor(0xBDFFFFFF);
+        trackPaint.setColor(0x26FFFFFF);
+        thumbPaint.setColor(0xB8FFFFFF);
     }
 
-    static GlassScrollBar attach(FrameLayout parent, ScrollView sv, int endMarginDp, boolean keepHintWhenFocused) {
-        GlassScrollBar bar = new GlassScrollBar(parent.getContext(), sv, keepHintWhenFocused);
+    static GlassScrollBar attach(FrameLayout parent, ScrollView sv, int endMarginDp, boolean manualOnly) {
+        GlassScrollBar bar = new GlassScrollBar(parent.getContext(), sv, manualOnly);
         float d = parent.getResources().getDisplayMetrics().density;
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                Math.round(5f * d), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END);
+                Math.round(4.5f * d), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END);
         lp.topMargin = Math.round(6f * d);
         lp.bottomMargin = Math.round(6f * d);
         lp.rightMargin = Math.round(endMarginDp * d);
         parent.addView(bar, lp);
 
-        sv.getViewTreeObserver().addOnScrollChangedListener(bar::revealAndInvalidate);
-        sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> bar.updateHint());
-        sv.setOnFocusChangeListener((v, f) -> bar.updateHint());
+        sv.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            if (!bar.canScroll()) {
+                bar.hideImmediate();
+                return;
+            }
+            if (!bar.manualOnly) {
+                bar.revealAndScheduleFade();
+            } else if (bar.getAlpha() > 0.02f) {
+                bar.invalidate();
+            }
+        });
+        sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (!bar.canScroll()) bar.hideImmediate();
+        });
         return bar;
     }
 
@@ -62,33 +74,29 @@ final class GlassScrollBar extends View {
         return vh > 0 && ch > vh + Math.round(4f * density);
     }
 
-    void revealAndInvalidate() {
-        if (!canScroll()) {
-            removeCallbacks(fadeOutTask);
-            if (getAlpha() > 0f) setAlpha(0f);
-            return;
-        }
-        animate().cancel();
-        setAlpha(1f);
-        invalidate();
+    private void hideImmediate() {
         removeCallbacks(fadeOutTask);
-        postDelayed(fadeOutTask, 1900L);
+        animate().cancel();
+        if (getAlpha() > 0f) setAlpha(0f);
     }
 
-    void updateHint() {
+    /** Reveals the scrollbar (used for manual scroll actions in manualOnly mode, e.g. LyricsActivity). */
+    void revealManual() {
         if (!canScroll()) {
-            removeCallbacks(fadeOutTask);
-            setAlpha(0f);
+            hideImmediate();
             return;
         }
-        invalidate();
-        if (keepHintWhenFocused && scrollView.isFocused()) {
-            revealAndInvalidate();
-        } else {
-            removeCallbacks(fadeOutTask);
-            postDelayed(fadeOutTask, 1400L);
-            animate().alpha(0.38f).setDuration(220L).start();
+        revealAndScheduleFade();
+    }
+
+    private void revealAndScheduleFade() {
+        animate().cancel();
+        if (getAlpha() < 0.99f) {
+            animate().alpha(1f).setDuration(140L).start();
         }
+        invalidate();
+        removeCallbacks(fadeOutTask);
+        postDelayed(fadeOutTask, AUTO_HIDE_MS);
     }
 
     @Override

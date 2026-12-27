@@ -150,14 +150,18 @@ public class ShowReminderActivity extends Activity {
         layout.addView(div, dlp);
 
         // 2. Scheduled reminders list
+        FrameLayout listWrap = new FrameLayout(this);
         listScroll = new ScrollView(this);
-        listScroll.setVerticalScrollBarEnabled(true);
+        listScroll.setVerticalScrollBarEnabled(false);
         listScroll.setFocusable(false);
         listScroll.setClipChildren(true);
         listScroll.setClipToPadding(true);
         listScroll.setOutlineProvider(ViewOutlineProvider.BOUNDS);
         listScroll.setClipToOutline(true);
-        layout.addView(listScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        listWrap.addView(listScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GlassScrollBar.attach(listWrap, listScroll, 2, false);
+        layout.addView(listWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);

@@ -243,18 +243,21 @@ public class GeminiActivity extends Activity {
         layout.addView(div, dlp);
 
         // 2. Scrollable chat area (D-pad focusable so TV remote Up/Down scrolls smoothly through history)
+        FrameLayout chatWrap = new FrameLayout(this);
         chatScroll = new ScrollView(this);
         chatScroll.setId(View.generateViewId());
-        chatScroll.setVerticalScrollBarEnabled(true);
-        chatScroll.setScrollbarFadingEnabled(false);
+        chatScroll.setVerticalScrollBarEnabled(false);
         chatScroll.setFocusable(true);
         chatScroll.setClickable(false);
-        chatScroll.setPadding(dp(8), dp(6), dp(10), dp(6));
+        chatScroll.setPadding(dp(8), dp(6), dp(14), dp(6));
         chatScroll.setClipToPadding(false);
         styleChatScroll(false);
         chatScroll.setOnFocusChangeListener((v, focused) -> styleChatScroll(focused));
+        chatWrap.addView(chatScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GlassScrollBar.attach(chatWrap, chatScroll, 2, false);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        layout.addView(chatScroll, clp);
+        layout.addView(chatWrap, clp);
 
         chatList = new LinearLayout(this);
         chatList.setOrientation(LinearLayout.VERTICAL);
