@@ -5288,29 +5288,96 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             triggerAssistantVoiceFromRemote();
             return;
         }
-        runOnUiThread(() -> {
-            pendingAssistQuery = q;
-            launchAssistant();
-            // Inject query directly into Katniss search input bar once visible (with keyboard-toggle fallback)
-            long[] delays = {700L, 1250L, 1850L};
-            for (int i = 0; i < delays.length; i++) {
-                final boolean isLast = (i == delays.length - 1);
-                handler.postDelayed(() -> {
-                    if (pendingAssistQuery == null || !q.equals(pendingAssistQuery)) return;
-                    String res = HomeKeyService.submitAssistantQuery(q);
-                    if ("OK".equals(res)) {
-                        pendingAssistQuery = null;
-                        // Ensure search fires even on API 29 where ACTION_IME_ENTER isn't available
-                        handler.postDelayed(() -> {
-                            try { AtvRemoteV2.sendKey(KeyEvent.KEYCODE_ENTER); } catch (Throwable ignored) {}
-                        }, 180L);
-                    } else if (isLast && !"CLICKED_KB".equals(res)) {
-                        pendingAssistQuery = null;
-                        handleSearchQuery(q);
+        runOnUiThread(() -> routeAssistantQuery(q));
+    }
+
+    /**
+     * Routes typed/spoken queries from the Web Remote or Phone APK.
+     * Katniss's SearchActivityTrampoline strictly rejects non-Google callers ("Untrusted caller: com.gathin.tvhome"),
+     * so we resolve channels, apps, Weather, Prayer, Sports, Movies, EPG, YouTube TV, and Google Search directly.
+     */
+    private void routeAssistantQuery(String query) {
+        String low = query.toLowerCase(Locale.ROOT).trim();
+        String appQuery = low;
+        if (appQuery.startsWith("buka ")) appQuery = appQuery.substring(5).trim();
+        else if (appQuery.startsWith("open ")) appQuery = appQuery.substring(5).trim();
+        else if (appQuery.startsWith("nonton ")) appQuery = appQuery.substring(7).trim();
+        else if (appQuery.startsWith("pindah ke ")) appQuery = appQuery.substring(10).trim();
+        else if (appQuery.startsWith("putar ")) appQuery = appQuery.substring(6).trim();
+
+        // 1. Live TV channel auto-tune
+        if (!appQuery.isEmpty() && ChannelAutoTuner.isInstantChannelAvailable(this, appQuery)) {
+            ChannelAutoTuner.TuneResult r = ChannelAutoTuner.tune(this, appQuery);
+            if (r.ok) return;
+        }
+        // 2. Installed app match
+        if (adapter != null && !appQuery.isEmpty()) {
+            int n = adapter.appCount();
+            for (int i = 0; i < n; i++) {
+                String label = adapter.labelAt(i);
+                if (label != null && !label.isEmpty()) {
+                    String ll = label.toLowerCase(Locale.ROOT);
+                    if (ll.equals(appQuery) || (appQuery.length() >= 4 && ll.contains(appQuery))) {
+                        String pkg = adapter.packageAt(i);
+                        if (pkg != null && !pkg.isEmpty()) {
+                            PackageManager pm = getPackageManager();
+                            Intent launch = pm.getLeanbackLaunchIntentForPackage(pkg);
+                            if (launch == null) launch = pm.getLaunchIntentForPackage(pkg);
+                            if (launch != null) { open(launch); return; }
+                        }
                     }
-                }, delays[i]);
+                }
             }
-        });
+        }
+        // 3. Built-in TV Hubs (instant native answers matching Google Assistant intents)
+        if (low.contains("cuaca") || low.contains("weather") || low.contains("hujan")
+                || low.contains("suhu") || low.contains("aqi")) {
+            startActivity(new Intent(this, WeatherForecastActivity.class));
+            return;
+        }
+        if (low.contains("sholat") || low.contains("solat") || low.contains("adzan")
+                || low.contains("imsak") || low.contains("subuh") || low.contains("dzuhur")
+                || low.contains("ashar") || low.contains("maghrib") || low.contains("isya")) {
+            startActivity(new Intent(this, PrayerHubActivity.class));
+            return;
+        }
+        if (low.contains("bola") || low.contains("skor") || low.contains("klasemen")
+                || low.contains("pertandingan") || low.contains("liga") || low.contains("badminton")) {
+            startActivity(new Intent(this, SportsHubActivity.class));
+            return;
+        }
+        if (low.contains("film") || low.contains("movie") || low.contains("series")
+                || low.contains("drakor") || low.contains("anime") || low.contains("sinopsis")) {
+            startActivity(new Intent(this, MovieHubActivity.class));
+            return;
+        }
+        if (low.contains("jadwal tv") || low.contains("epg") || low.contains("tayangan")) {
+            startActivity(new Intent(this, TvGuideActivity.class));
+            return;
+        }
+        // 4. Explicit YouTube / media queries -> YouTube TV
+        if (low.contains("youtube") || low.contains("putar ") || low.contains("video ")
+                || low.contains("lagu ") || low.contains("musik ")) {
+            String yq = low.replace("youtube", "").replace("putar ", "").trim();
+            if (yq.isEmpty()) yq = query;
+            try {
+                Intent yt = new Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube.tv")
+                        .putExtra(android.app.SearchManager.QUERY, yq)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(yt);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        // 5. General questions -> Google Search in TV Browser (NOT hijacked to YouTube TV!)
+        try {
+            Intent g = new Intent(Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://www.google.com/search?q=" + android.net.Uri.encode(query)));
+            g.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(g);
+            return;
+        } catch (Throwable ignored) {}
+        // Last fallback if no browser installed
+        handleSearchQuery(query);
     }
 
     private void launchAssistant() {
