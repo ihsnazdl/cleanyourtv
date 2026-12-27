@@ -3,6 +3,7 @@ package com.gathin.tvhome;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.util.Base64;
 import android.util.LruCache;
 import android.util.Xml;
 
@@ -178,7 +179,9 @@ final class LyricsFetcher {
     static String normalizeSource(String preferredSource) {
         if (preferredSource == null) return "AUTO";
         String s = preferredSource.trim().toUpperCase(Locale.ROOT);
-        if ("BETTERLYRICS".equals(s) || "BINILYRICS".equals(s) || "LRC.RED".equals(s) || "LRCLIB".equals(s)) {
+        if ("BETTERLYRICS".equals(s) || "BINILYRICS".equals(s) || "LRC.RED".equals(s)
+                || "NETEASE".equals(s) || "LRCLIB".equals(s)
+                || "QQ".equals(s) || "KUGOU".equals(s) || "LYRICS.OVH".equals(s)) {
             return s;
         }
         return "AUTO";
@@ -204,7 +207,8 @@ final class LyricsFetcher {
      */
     static CharSequence buildKaraokeSpan(Line line, long posMs, int litColor, int unlitColor) {
         if (line == null || line.text == null || line.text.isEmpty()) return "";
-        if (line.words.isEmpty()) return line.text;
+        // Faithful display: only highlight word-by-word when provider supplied genuine word timestamps
+        if (!line.trueWordTiming || line.words.isEmpty()) return line.text;
         SpannableString ss = new SpannableString(line.text);
         int len = line.text.length();
         // Default whole line to unlitColor
@@ -269,8 +273,16 @@ final class LyricsFetcher {
                 picked = fetchFromBiniLyrics(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
             } else if ("LRC.RED".equals(pref)) {
                 picked = fetchFromLrcRed(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            } else if ("NETEASE".equals(pref)) {
+                picked = fetchFromNetEase(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
             } else if ("LRCLIB".equals(pref)) {
                 picked = fetchFromLrclib(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            } else if ("QQ".equals(pref)) {
+                picked = fetchFromQq(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            } else if ("KUGOU".equals(pref)) {
+                picked = fetchFromKuGou(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            } else if ("LYRICS.OVH".equals(pref)) {
+                picked = fetchFromLyricsOvh(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist);
             }
             if (picked == null) {
                 picked = new Result(key, pref, false, false, false, Collections.emptyList(), "");
@@ -300,27 +312,53 @@ final class LyricsFetcher {
             return lrcRed;
         }
 
-        // 4. LRCLIB (word-sync lyricsfile + synced LRC + plain)
-        Result lrclib = fetchFromLrclib(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+        // 4. NetEase Cloud Music (true word-by-word YRC + synced LRC + credits!)
+        Result netease = fetchFromNetEase(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+        if (netease != null && !netease.isEmpty() && netease.wordSynced) {
+            CACHE.put(cKey, netease);
+            return netease;
+        }
 
-        // Pick best available: true word-synced -> synced -> plain
+        // 5. LRCLIB (word-sync lyricsfile + synced LRC + plain)
+        Result lrclib = fetchFromLrclib(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+        if (lrclib != null && !lrclib.isEmpty() && lrclib.wordSynced) {
+            CACHE.put(cKey, lrclib);
+            return lrclib;
+        }
+
+        // Pick best line-synced hit before querying additional LRC providers
         Result best = null;
-        Result[] all = {lrclib, better, bini, lrcRed};
-        for (Result r : all) {
-            if (r != null && !r.isEmpty() && r.wordSynced) { best = r; break; }
+        for (Result r : new Result[]{better, bini, lrcRed, netease, lrclib}) {
+            if (r != null && !r.isEmpty() && r.synced) { best = r; break; }
         }
+
+        // 6. QQ Music (synced LRC)
+        Result qq = null;
         if (best == null) {
-            for (Result r : new Result[]{better, bini, lrcRed, lrclib}) {
-                if (r != null && !r.isEmpty() && r.synced) { best = r; break; }
-            }
+            qq = fetchFromQq(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            if (qq != null && !qq.isEmpty() && qq.synced) best = qq;
         }
+
+        // 7. KuGou (synced LRC HTTPS)
+        Result kugou = null;
         if (best == null) {
-            for (Result r : new Result[]{better, bini, lrcRed, lrclib}) {
+            kugou = fetchFromKuGou(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            if (kugou != null && !kugou.isEmpty() && kugou.synced) best = kugou;
+        }
+
+        // 8. Lyrics.ovh (plain text fallback)
+        Result ovh = null;
+        if (best == null) {
+            for (Result r : new Result[]{better, bini, lrcRed, netease, lrclib, qq, kugou}) {
                 if (r != null && !r.isEmpty()) { best = r; break; }
             }
         }
         if (best == null) {
-            best = new Result(key, "4 SUMBER", false, false, false, Collections.emptyList(), "");
+            ovh = fetchFromLyricsOvh(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist);
+            if (ovh != null && !ovh.isEmpty()) best = ovh;
+        }
+        if (best == null) {
+            best = new Result(key, "8 SUMBER", false, false, false, Collections.emptyList(), "");
         }
         CACHE.put(cKey, best);
         return best;
@@ -614,7 +652,8 @@ final class LyricsFetcher {
                                         if (e > s) bgWords.add(new WordSpan(s, e, ws.startMs, ws.endMs));
                                     }
                                 } else {
-                                    bgWords = synthesizeWordSpans(bgTrim, startMs, endMs);
+                                    // Keep faithful line-sync when provider gives no word timestamps
+                                    bgWords = Collections.emptyList();
                                 }
                                 lines.add(new Line(startMs, endMs, bgTrim, bgWords, bgTrueWord, false, true));
                                 lineAgents.add(pAgent);
@@ -654,8 +693,8 @@ final class LyricsFetcher {
                                     if (e > s) finalWords.add(new WordSpan(s, e, ws.startMs, ws.endMs));
                                 }
                             } else {
-                                long eMs = pEnd > pBegin ? pEnd : pBegin + 3200L;
-                                finalWords = synthesizeWordSpans(trimmed, pBegin, eMs);
+                                // Keep faithful line-sync when provider gives no word timestamps
+                                finalWords = Collections.emptyList();
                             }
                             lines.add(new Line(pBegin, pEnd > pBegin ? pEnd : pBegin + 3200L,
                                     trimmed, finalWords, trueWord, false, pIsBg));
@@ -893,7 +932,7 @@ final class LyricsFetcher {
             }
             out.add(new Line(start, e, finalText, refined, true));
         } else {
-            out.add(new Line(start, e, finalText, synthesizeWordSpans(finalText, start, e), false));
+            out.add(new Line(start, e, finalText, Collections.emptyList(), false));
         }
     }
 
@@ -933,13 +972,8 @@ final class LyricsFetcher {
         }
         Collections.sort(out);
         fillMissingEndTimes(out);
-        // Synthesize smooth per-word timing across each line's exact [start, end] span
-        List<Line> enriched = new ArrayList<>(out.size());
-        for (Line ln : out) {
-            enriched.add(new Line(ln.timeMs, ln.endMs, ln.text,
-                    synthesizeWordSpans(ln.text, ln.timeMs, ln.endMs), false));
-        }
-        return enriched;
+        // Faithful line-synced lyrics: do NOT fabricate fake per-word timestamps!
+        return out;
     }
 
     private static void fillMissingEndTimes(List<Line> lines) {
@@ -1055,12 +1089,316 @@ final class LyricsFetcher {
         return URLEncoder.encode(s, "UTF-8");
     }
 
+    // ---- NetEase Cloud Music (true word-by-word YRC + synced LRC + credits) ----
+
+    private static final Pattern YRC_LINE_RX = Pattern.compile("^\\[(\\d+),(\\d+)](.*)$");
+    private static final Pattern YRC_WORD_RX = Pattern.compile("\\((\\d+),(\\d+),\\d+\\)([^\\(]*)");
+    private static final Pattern CREDIT_LINE_RX = Pattern.compile(
+            "^(?:作词|作曲|制作人|编曲|词|曲|Producer|Lyricist|Composer|Written\\s+by)\\s*[:：]\\s*(.+)$",
+            Pattern.CASE_INSENSITIVE);
+
+    private static Result fetchFromNetEase(String key, String title, String artist,
+                                           String splitTitle, String splitArtist, int durSec) {
+        String[] queries = {
+                (artist + " " + title).trim(),
+                (splitArtist + " " + splitTitle).trim(),
+                title.trim()
+        };
+        List<String> tried = new ArrayList<>();
+        for (String q : queries) {
+            if (q.isEmpty() || tried.contains(q)) continue;
+            tried.add(q);
+            try {
+                String body = httpGet("https://music.163.com/api/search/get?type=1&limit=5&s=" + enc(q),
+                        "https://music.163.com/");
+                if (body == null || body.isEmpty()) continue;
+                JSONObject resObj = new JSONObject(body).optJSONObject("result");
+                if (resObj == null) continue;
+                JSONArray songs = resObj.optJSONArray("songs");
+                if (songs == null || songs.length() == 0) continue;
+
+                long pickId = pickBestNetEaseId(songs, title, artist, durSec);
+                if (pickId <= 0) continue;
+
+                String lBody = httpGet("https://music.163.com/api/song/lyric?id=" + pickId
+                        + "&lv=1&kv=1&tv=-1&yv=1", "https://music.163.com/");
+                if (lBody == null || lBody.isEmpty()) continue;
+                JSONObject lj = new JSONObject(lBody);
+                List<String> credits = new ArrayList<>();
+
+                JSONObject yrcObj = lj.optJSONObject("yrc");
+                String yrc = yrcObj != null ? yrcObj.optString("lyric", "") : "";
+                if (!yrc.isEmpty() && !"null".equals(yrc)) {
+                    List<Line> yLines = parseNetEaseYrc(yrc, credits);
+                    if (!yLines.isEmpty()) {
+                        return new Result(key, "NETEASE", true, true, false, yLines, joinNonEmpty(credits));
+                    }
+                }
+                JSONObject lrcObj = lj.optJSONObject("lrc");
+                String lrc = lrcObj != null ? lrcObj.optString("lyric", "") : "";
+                if (!lrc.isEmpty() && !"null".equals(lrc)) {
+                    List<Line> raw = parseLrc(lrc);
+                    List<Line> cleaned = stripCreditsAndKeepLines(raw, credits);
+                    String lrcCred = extractLrcCredits(lrc);
+                    if (!lrcCred.isEmpty() && !credits.contains(lrcCred)) credits.add(lrcCred);
+                    if (!cleaned.isEmpty()) {
+                        return new Result(key, "NETEASE", true, false, false, cleaned, joinNonEmpty(credits));
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static long pickBestNetEaseId(JSONArray songs, String title, String artist, int durSec) {
+        String tLow = title.toLowerCase(Locale.ROOT);
+        String aLow = artist.toLowerCase(Locale.ROOT);
+        long bestId = -1L;
+        double bestScore = -1e9;
+        for (int i = 0; i < Math.min(songs.length(), 6); i++) {
+            JSONObject s = songs.optJSONObject(i);
+            if (s == null) continue;
+            String st = s.optString("name", "").toLowerCase(Locale.ROOT);
+            double sd = s.optDouble("duration", 0) / 1000.0;
+            String sa = "";
+            JSONArray arts = s.optJSONArray("artists");
+            if (arts != null && arts.length() > 0) {
+                sa = arts.optJSONObject(0).optString("name", "").toLowerCase(Locale.ROOT);
+            }
+            double score = 0;
+            if (st.equals(tLow)) score += 60;
+            else if (st.contains(tLow) || tLow.contains(st)) score += 30;
+            if (!aLow.isEmpty() && (sa.contains(aLow) || aLow.contains(sa))) score += 40;
+            if (durSec > 0 && sd > 0) {
+                double diff = Math.abs(sd - durSec);
+                if (diff <= 3.0) score += 50;
+                else if (diff <= 8.0) score += 20;
+                else score -= Math.min(60, diff);
+            }
+            score -= i * 0.5;
+            if (score > bestScore) {
+                bestScore = score;
+                bestId = s.optLong("id", -1L);
+            }
+        }
+        return bestId;
+    }
+
+    private static List<Line> parseNetEaseYrc(String yrc, List<String> credits) {
+        List<Line> out = new ArrayList<>();
+        for (String raw : yrc.split("\r?\n")) {
+            String t = raw.trim();
+            if (t.isEmpty() || t.startsWith("{")) continue;
+            Matcher lm = YRC_LINE_RX.matcher(t);
+            if (!lm.find()) continue;
+            long lineStart = parseLongSafe(lm.group(1));
+            long lineDur = parseLongSafe(lm.group(2));
+            long lineEnd = lineStart + Math.max(400L, lineDur);
+            String body = lm.group(3);
+            if (body == null || body.isEmpty()) continue;
+
+            Matcher wm = YRC_WORD_RX.matcher(body);
+            StringBuilder sb = new StringBuilder();
+            List<WordSpan> words = new ArrayList<>();
+            while (wm.find()) {
+                long wStart = parseLongSafe(wm.group(1));
+                long wDur = parseLongSafe(wm.group(2));
+                String wTxt = wm.group(3);
+                if (wTxt == null || wTxt.isEmpty()) continue;
+                int s = sb.length();
+                sb.append(wTxt);
+                int e = sb.length();
+                words.add(new WordSpan(s, e, wStart, wStart + Math.max(40L, wDur)));
+            }
+            String full = sb.toString().trim();
+            if (full.isEmpty()) continue;
+            Matcher cm = CREDIT_LINE_RX.matcher(full);
+            if (cm.matches()) {
+                String c = cm.group(1) == null ? "" : cm.group(1).trim();
+                if (!c.isEmpty() && !credits.contains(c)) credits.add(c);
+                continue;
+            }
+            int leadTrim = sb.toString().indexOf(full);
+            List<WordSpan> adj = new ArrayList<>(words.size());
+            for (WordSpan ws : words) {
+                int s = Math.max(0, ws.startChar - leadTrim);
+                int e = Math.min(full.length(), ws.endChar - leadTrim);
+                if (e > s) adj.add(new WordSpan(s, e, ws.startMs, ws.endMs));
+            }
+            out.add(new Line(lineStart, lineEnd, full, adj, !adj.isEmpty()));
+        }
+        Collections.sort(out);
+        fillMissingEndTimes(out);
+        return out;
+    }
+
+    private static List<Line> stripCreditsAndKeepLines(List<Line> in, List<String> credits) {
+        List<Line> out = new ArrayList<>(in.size());
+        for (Line ln : in) {
+            Matcher cm = CREDIT_LINE_RX.matcher(ln.text.trim());
+            if (cm.matches()) {
+                String c = cm.group(1) == null ? "" : cm.group(1).trim();
+                if (!c.isEmpty() && !credits.contains(c)) credits.add(c);
+            } else {
+                out.add(ln);
+            }
+        }
+        return out;
+    }
+
+    // ---- QQ Music (synced LRC) ----
+
+    private static Result fetchFromQq(String key, String title, String artist,
+                                      String splitTitle, String splitArtist, int durSec) {
+        String[] queries = {
+                (artist + " " + title).trim(),
+                (splitArtist + " " + splitTitle).trim()
+        };
+        List<String> tried = new ArrayList<>();
+        for (String q : queries) {
+            if (q.isEmpty() || tried.contains(q)) continue;
+            tried.add(q);
+            try {
+                String body = httpGet("https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w="
+                        + enc(q) + "&format=json&n=5", "https://y.qq.com/");
+                if (body == null || body.isEmpty()) continue;
+                JSONObject data = new JSONObject(body).optJSONObject("data");
+                JSONObject songObj = data != null ? data.optJSONObject("song") : null;
+                JSONArray list = songObj != null ? songObj.optJSONArray("list") : null;
+                if (list == null || list.length() == 0) continue;
+
+                String bestMid = "";
+                double bestScore = -1e9;
+                String tLow = title.toLowerCase(Locale.ROOT);
+                String aLow = artist.toLowerCase(Locale.ROOT);
+                for (int i = 0; i < Math.min(list.length(), 5); i++) {
+                    JSONObject s = list.optJSONObject(i);
+                    if (s == null) continue;
+                    String st = s.optString("songname", "").toLowerCase(Locale.ROOT);
+                    int sd = s.optInt("interval", 0);
+                    String sa = "";
+                    JSONArray sg = s.optJSONArray("singer");
+                    if (sg != null && sg.length() > 0) sa = sg.optJSONObject(0).optString("name", "").toLowerCase(Locale.ROOT);
+                    double sc = 0;
+                    if (st.equals(tLow)) sc += 60;
+                    else if (st.contains(tLow) || tLow.contains(st)) sc += 30;
+                    if (!aLow.isEmpty() && (sa.contains(aLow) || aLow.contains(sa))) sc += 40;
+                    if (durSec > 0 && sd > 0) {
+                        double diff = Math.abs(sd - durSec);
+                        sc += diff <= 3 ? 50 : (diff <= 8 ? 20 : -Math.min(60, diff));
+                    }
+                    sc -= i * 0.5;
+                    if (sc > bestScore) {
+                        bestScore = sc;
+                        bestMid = s.optString("songmid", "");
+                    }
+                }
+                if (bestMid.isEmpty()) continue;
+
+                String lBody = httpGet("https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid="
+                        + enc(bestMid) + "&format=json&nobase64=1", "https://y.qq.com/");
+                if (lBody == null || lBody.isEmpty()) continue;
+                String lrc = new JSONObject(lBody).optString("lyric", "");
+                if (lrc.isEmpty() || "null".equals(lrc)) continue;
+                lrc = decodeHtmlEntities(lrc);
+                List<Line> lines = parseLrc(lrc);
+                if (!lines.isEmpty()) {
+                    return new Result(key, "QQ", true, false, false, lines, extractLrcCredits(lrc));
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    // ---- KuGou Music (HTTPS synced LRC) ----
+
+    private static Result fetchFromKuGou(String key, String title, String artist,
+                                         String splitTitle, String splitArtist, int durSec) {
+        String[] queries = {
+                (artist + " - " + title).trim(),
+                (splitArtist + " - " + splitTitle).trim()
+        };
+        List<String> tried = new ArrayList<>();
+        for (String q : queries) {
+            if (q.equals("-") || q.isEmpty() || tried.contains(q)) continue;
+            tried.add(q);
+            try {
+                String url = "https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=" + enc(q)
+                        + (durSec > 0 ? "&duration=" + (durSec * 1000L) : "");
+                String body = httpGet(url);
+                if (body == null || body.isEmpty()) continue;
+                JSONArray cands = new JSONObject(body).optJSONArray("candidates");
+                if (cands == null || cands.length() == 0) continue;
+                JSONObject pick = cands.optJSONObject(0);
+                if (pick == null) continue;
+                String cid = pick.optString("id", "");
+                String accesskey = pick.optString("accesskey", "");
+                if (cid.isEmpty() || accesskey.isEmpty()) continue;
+
+                String dl = httpGet("https://lyrics.kugou.com/download?ver=1&client=pc&id="
+                        + enc(cid) + "&accesskey=" + enc(accesskey) + "&fmt=lrc&charset=utf8");
+                if (dl == null || dl.isEmpty()) continue;
+                String contentB64 = new JSONObject(dl).optString("content", "");
+                if (contentB64.isEmpty()) continue;
+                String lrc = new String(Base64.decode(contentB64, Base64.DEFAULT), StandardCharsets.UTF_8);
+                List<Line> lines = parseLrc(lrc);
+                if (!lines.isEmpty()) {
+                    return new Result(key, "KUGOU", true, false, false, lines, extractLrcCredits(lrc));
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    // ---- Lyrics.ovh (plain text fallback) ----
+
+    private static Result fetchFromLyricsOvh(String key, String title, String artist,
+                                             String splitTitle, String splitArtist) {
+        String[][] pairs = {{artist, title}, {splitArtist, splitTitle}};
+        for (String[] pair : pairs) {
+            String a = pair[0] == null ? "" : pair[0].trim();
+            String t = pair[1] == null ? "" : pair[1].trim();
+            if (a.isEmpty() || t.isEmpty()) continue;
+            try {
+                String body = httpGet("https://api.lyrics.ovh/v1/" + enc(a) + "/" + enc(t));
+                if (body == null || body.isEmpty()) continue;
+                String lyrics = new JSONObject(body).optString("lyrics", "");
+                if (lyrics.isEmpty() || "null".equals(lyrics)) continue;
+                List<Line> lines = parsePlain(lyrics);
+                if (!lines.isEmpty()) {
+                    return new Result(key, "LYRICS.OVH", false, false, false, lines, "");
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static String decodeHtmlEntities(String s) {
+        return s.replace("&apos;", "'")
+                .replace("&#39;", "'")
+                .replace("&quot;", "\"")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">");
+    }
+
     private static String httpGet(String urlStr) throws Exception {
+        return httpGet(urlStr, null);
+    }
+
+    private static String httpGet(String urlStr, String referer) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setConnectTimeout(6000);
         conn.setReadTimeout(7000);
         conn.setRequestProperty("User-Agent", UA);
         conn.setRequestProperty("Accept", "*/*");
+        if (referer != null && !referer.isEmpty()) {
+            conn.setRequestProperty("Referer", referer);
+        }
         try {
             if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
             StringBuilder sb = new StringBuilder();

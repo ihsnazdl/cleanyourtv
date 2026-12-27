@@ -69,6 +69,7 @@ final class ControlCenter {
         void openChannelSources();
         String liveScoreFilterSummary();
         void openLiveScoreFilter();
+        void toggleGlassMode();
         void openTvSettings();
         void openLauncherMenu();
         void onClosed();
@@ -93,6 +94,8 @@ final class ControlCenter {
     private TextView popupDurSub;
     private TextView channelSourcesSub;
     private TextView liveScoreFilterSub;
+    private TextView glassModeSub;
+    private ImageView glassModeIcon;
     private View firstTile;
     private TextView tabControlBtn;
     private TextView tabNotifBtn;
@@ -258,7 +261,22 @@ final class ControlCenter {
             String lf = actions.liveScoreFilterSummary();
             liveScoreFilterSub.setText(lf == null || lf.isEmpty() ? "Atur" : lf + "  ›");
         }
+        refreshGlassTheme();
         updateTabStyles();
+    }
+
+    void refreshGlassTheme() {
+        boolean dark = GlassTheme.isDark(ctx);
+        if (glassModeSub != null) {
+            glassModeSub.setText(dark ? "Dark Glass  ●" : "Light Glass  ○");
+            glassModeSub.setTextColor(dark ? 0xFFA5B4FC : 0xCC7DD3FC);
+        }
+        if (glassModeIcon != null) {
+            glassModeIcon.setColorFilter(dark ? 0xFF818CF8 : 0xFF7DD3FC);
+        }
+        if (drawer != null) {
+            drawer.refreshTheme();
+        }
     }
 
     private void updateTabStyles() {
@@ -915,6 +933,58 @@ final class ControlCenter {
         chLp.bottomMargin = dp(3);
         controlPage.addView(quickPair, chLp);
 
+        // 5d. Compact full-width toggle: Home Liquid Glass Light / Dark Mode
+        LinearLayout glassRow = new LinearLayout(ctx);
+        glassRow.setOrientation(LinearLayout.HORIZONTAL);
+        glassRow.setGravity(Gravity.CENTER_VERTICAL);
+        glassRow.setPadding(dp(10), 0, dp(10), 0);
+        glassRow.setFocusable(true);
+        glassRow.setClickable(true);
+        glassRow.setId(View.generateViewId());
+        GradientDrawable glIdle = new GradientDrawable();
+        glIdle.setCornerRadius(dp(12));
+        glIdle.setColor(0x1EFFFFFF);
+        glIdle.setStroke(dp(1), 0x36FFFFFF);
+        GradientDrawable glFocus = new GradientDrawable();
+        glFocus.setCornerRadius(dp(12));
+        glFocus.setColor(0xEBFFFFFF);
+        glassRow.setBackground(glIdle);
+
+        glassModeIcon = new ImageView(ctx);
+        glassModeIcon.setImageResource(R.drawable.ic_moon);
+        glassModeIcon.setColorFilter(GlassTheme.isDark(ctx) ? 0xFF818CF8 : 0xFF7DD3FC);
+        LinearLayout.LayoutParams glilp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        glilp.rightMargin = dp(7);
+        glassRow.addView(glassModeIcon, glilp);
+
+        TextView glassTitle = label("Mode Liquid Glass", 11f, 600, Color.WHITE);
+        glassTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        glassRow.addView(glassTitle);
+
+        boolean initDark = GlassTheme.isDark(ctx);
+        glassModeSub = label(initDark ? "Dark Glass  ●" : "Light Glass  ○", 9.5f, 600,
+                initDark ? 0xFFA5B4FC : 0xCC7DD3FC);
+        glassRow.addView(glassModeSub);
+
+        glassRow.setOnFocusChangeListener((v, f) -> {
+            boolean d = GlassTheme.isDark(ctx);
+            glassRow.setBackground(f ? glFocus : glIdle);
+            glassTitle.setTextColor(f ? 0xFF0A0F1A : Color.WHITE);
+            glassModeSub.setTextColor(f ? (d ? 0xFF4338CA : 0xFF0369A1) : (d ? 0xFFA5B4FC : 0xCC7DD3FC));
+            glassModeIcon.setColorFilter(f ? (d ? 0xFF4F46E5 : 0xFF0284C7) : (d ? 0xFF818CF8 : 0xFF7DD3FC));
+            v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
+        });
+        glassRow.setOnClickListener(v -> {
+            actions.toggleGlassMode();
+            refreshGlassTheme();
+        });
+
+        LinearLayout.LayoutParams glLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(28));
+        glLp.topMargin = dp(2);
+        glLp.bottomMargin = dp(3);
+        controlPage.addView(glassRow, glLp);
+
         View spacer = new View(ctx);
         controlPage.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
@@ -965,31 +1035,36 @@ final class ControlCenter {
         }
 
         chRow.setNextFocusUpId(reminderTile.getId());
-        chRow.setNextFocusDownId(sleepPill.getId());
+        chRow.setNextFocusDownId(glassRow.getId());
         chRow.setNextFocusLeftId(chRow.getId());
         chRow.setNextFocusRightId(lfRow.getId());
 
         lfRow.setNextFocusUpId(popupDurTile.getId());
-        lfRow.setNextFocusDownId(tvSettings.getId());
+        lfRow.setNextFocusDownId(glassRow.getId());
         lfRow.setNextFocusLeftId(chRow.getId());
         lfRow.setNextFocusRightId(lfRow.getId());
 
-        sleepPill.setNextFocusUpId(chRow.getId());
+        glassRow.setNextFocusUpId(chRow.getId());
+        glassRow.setNextFocusDownId(sleepPill.getId());
+        glassRow.setNextFocusLeftId(glassRow.getId());
+        glassRow.setNextFocusRightId(glassRow.getId());
+
+        sleepPill.setNextFocusUpId(glassRow.getId());
         sleepPill.setNextFocusDownId(sleepPill.getId());
         sleepPill.setNextFocusLeftId(sleepPill.getId());
         sleepPill.setNextFocusRightId(dreamPill.getId());
 
-        dreamPill.setNextFocusUpId(chRow.getId());
+        dreamPill.setNextFocusUpId(glassRow.getId());
         dreamPill.setNextFocusDownId(dreamPill.getId());
         dreamPill.setNextFocusLeftId(sleepPill.getId());
         dreamPill.setNextFocusRightId(tvSettings.getId());
 
-        tvSettings.setNextFocusUpId(chRow.getId());
+        tvSettings.setNextFocusUpId(glassRow.getId());
         tvSettings.setNextFocusDownId(tvSettings.getId());
         tvSettings.setNextFocusLeftId(dreamPill.getId());
         tvSettings.setNextFocusRightId(launcherMenu.getId());
 
-        launcherMenu.setNextFocusUpId(chRow.getId());
+        launcherMenu.setNextFocusUpId(glassRow.getId());
         launcherMenu.setNextFocusDownId(launcherMenu.getId());
         launcherMenu.setNextFocusLeftId(tvSettings.getId());
         launcherMenu.setNextFocusRightId(launcherMenu.getId());
@@ -1281,25 +1356,50 @@ final class ControlCenter {
             rim.setStrokeWidth(strokeW);
         }
 
+        void refreshTheme() {
+            rebuildShaders(getWidth(), getHeight());
+            invalidate();
+        }
+
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
+            rebuildShaders(w, h);
+        }
+
+        private void rebuildShaders(int w, int h) {
             if (w <= 0 || h <= 0) return;
             rect.set(0, 0, w, h);
             float half = strokeW * 0.5f;
             rimRect.set(half, half, w - half, h - half);
-            fill.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0xED0B101A, 0xF4070A11, 0xF805070C},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            sheen.setShader(new LinearGradient(0, 0, 0, h * 0.34f,
-                    new int[]{0x22FFFFFF, 0x08FFFFFF, 0x00FFFFFF},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-            glow.setShader(new RadialGradient(w * 0.2f, h * 0.12f, w * 0.9f,
-                    new int[]{0x1F38BDF8, 0x084ADE80, 0x00000000},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            rim.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0x5CFFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0x38FFFFFF},
-                    new float[]{0f, 0.25f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            boolean dark = GlassTheme.isDark(getContext());
+            if (dark) {
+                fill.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0xF2090D16, 0xF7060910, 0xFB04060B},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.34f,
+                        new int[]{0x16FFFFFF, 0x05FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                glow.setShader(new RadialGradient(w * 0.2f, h * 0.12f, w * 0.9f,
+                        new int[]{0x166366F1, 0x0838BDF8, 0x00000000},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                rim.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0x42FFFFFF, 0x1EFFFFFF, 0x14FFFFFF, 0x2AFFFFFF},
+                        new float[]{0f, 0.25f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            } else {
+                fill.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0xD91E2A3D, 0xDF152030, 0xE6101928},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.34f,
+                        new int[]{0x2EFFFFFF, 0x0EFFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                glow.setShader(new RadialGradient(w * 0.2f, h * 0.12f, w * 0.9f,
+                        new int[]{0x2638BDF8, 0x104ADE80, 0x00000000},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                rim.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0x76FFFFFF, 0x38FFFFFF, 0x24FFFFFF, 0x4AFFFFFF},
+                        new float[]{0f, 0.25f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            }
         }
 
         @Override

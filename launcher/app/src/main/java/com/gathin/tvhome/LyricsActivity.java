@@ -78,13 +78,19 @@ public class LyricsActivity extends Activity {
     static final String EXTRA_AMBIENT = "ambient_mode";
     private static final String PREFS_NAME = "lyrics_prefs";
     private static final String PREF_SOURCE = "preferred_source";
-    private static final String[] SOURCE_KEYS = {"AUTO", "BETTERLYRICS", "BINILYRICS", "LRC.RED", "LRCLIB"};
+    private static final String[] SOURCE_KEYS = {
+            "AUTO", "BETTERLYRICS", "BINILYRICS", "LRC.RED", "NETEASE", "LRCLIB", "QQ", "KUGOU", "LYRICS.OVH"
+    };
     private static final String[] SOURCE_LABELS = {
             "Otomatis (Terbaik)",
             "BetterLyrics (Word-Sync)",
             "BiniLyrics (TTML)",
             "lrc.red (TTML)",
-            "LRCLIB (Synced / Plain)"
+            "NetEase (Word YRC / LRC)",
+            "LRCLIB (Synced / Plain)",
+            "QQ Music (Synced LRC)",
+            "KuGou (Synced LRC)",
+            "Lyrics.ovh (Teks Polos)"
     };
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -1012,7 +1018,7 @@ public class LyricsActivity extends Activity {
             return;
         }
         if ("AUTO".equals(pref)) {
-            statusLabel.setText("MENCARI LIRIK (BETTERLYRICS · BINILYRICS · LRC.RED · LRCLIB)...");
+            statusLabel.setText("MENCARI LIRIK (8 SUMBER ONLINE)...");
         } else {
             statusLabel.setText("MENCARI LIRIK DI " + pref + "...");
         }
@@ -1040,7 +1046,7 @@ public class LyricsActivity extends Activity {
 
         if (res == null || res.isEmpty()) {
             if ("AUTO".equals(preferredSource)) {
-                statusLabel.setText("BETTERLYRICS / BINILYRICS / LRC.RED / LRCLIB · TIDAK DITEMUKAN");
+                statusLabel.setText("8 SUMBER ONLINE · TIDAK DITEMUKAN");
             } else {
                 statusLabel.setText(preferredSource + " · TIDAK DITEMUKAN");
             }
@@ -1059,11 +1065,11 @@ public class LyricsActivity extends Activity {
         }
 
         if (res.wordSynced) {
-            statusLabel.setText(res.source + " · APPLE MUSIC WORD-BY-WORD");
+            statusLabel.setText(res.source + " · WORD-BY-WORD");
         } else if (res.synced) {
-            statusLabel.setText(res.source + " · APPLE MUSIC SYNCED LYRICS");
+            statusLabel.setText(res.source + " · LINE-SYNCED");
         } else {
-            statusLabel.setText(res.source + " · LIRIK TEKS (▼ GULIR)");
+            statusLabel.setText(res.source + " · TEKS POLOS (▼ GULIR)");
         }
 
         Typeface boldTf = loadSansFont(800);
@@ -1173,7 +1179,11 @@ public class LyricsActivity extends Activity {
         if ("BETTERLYRICS".equals(k)) return "BetterLyrics";
         if ("BINILYRICS".equals(k)) return "BiniLyrics";
         if ("LRC.RED".equals(k)) return "lrc.red";
+        if ("NETEASE".equals(k)) return "NetEase";
         if ("LRCLIB".equals(k)) return "LRCLIB";
+        if ("QQ".equals(k)) return "QQ Music";
+        if ("KUGOU".equals(k)) return "KuGou";
+        if ("LYRICS.OVH".equals(k)) return "Lyrics.ovh";
         return "Sumber: Auto";
     }
 
@@ -2304,7 +2314,23 @@ public class LyricsActivity extends Activity {
                 return;
             }
 
-            // Active line: restrained, razor-silky Apple Music character-level light sweep (matches reference!)
+            // Faithful display: only apply word-by-word sweep when provider actually supplied real word timestamps!
+            if (!line.trueWordTiming) {
+                paint.setShader(null);
+                paint.setColor(0xFFFFFFFF);
+                if (synced) {
+                    paint.setShadowLayer(6f * density, 0f, 0f, 0x36FFFFFF);
+                } else {
+                    paint.clearShadowLayer();
+                }
+                for (Token t : tokens) {
+                    canvas.drawText(t.text, t.x, t.y, paint);
+                }
+                drawSubLines(canvas, -1f);
+                return;
+            }
+
+            // Active word-synced line: restrained, razor-silky Apple Music character-level light sweep
             long now = posMs + 100L;
             float wordFreq = (float) Math.sqrt(14.0);
             for (Token t : tokens) {

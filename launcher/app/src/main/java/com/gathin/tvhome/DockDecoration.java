@@ -41,6 +41,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final boolean evenPadding;
     /** The band's top and bottom the glass gradient was made for; it is remade when they move. */
     private float shaderTop = Float.NaN, shaderBottom = Float.NaN;
+    private boolean lastDarkGlass;
     /** Draw the band and its edge (config.xml dock_band); false leaves the tiles floating on the wallpaper. */
     private final boolean bandVisible;
     /** single_row: the tiles after the dock share its row, so they take the same offsets to stay level with it. */
@@ -185,21 +186,42 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             return;
         }
 
-        // Clean neutral Light Liquid Glass dock (no colored dock glow; glow lives only on the focused app tile).
+        // Live switch between Light Liquid Glass and Dark Liquid Glass (Control Center toggle)
+        boolean darkGlass = GlassTheme.isDark(parent.getContext());
+        if (darkGlass != lastDarkGlass) {
+            lastDarkGlass = darkGlass;
+            shaderTop = Float.NaN;
+        }
         if (rect.top != shaderTop || rect.bottom != shaderBottom) {
-            band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
-                    new int[]{0x4EFFFFFF, 0x2BFFFFFF, 0x36FFFFFF},
-                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-            innerRefraction.setShader(new RadialGradient(
-                    rect.centerX(), rect.top + rect.height() * 0.10f, rect.width() * 0.48f,
-                    new int[]{0x26FFFFFF, 0x0AFFFFFF, 0x00FFFFFF},
-                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
-            sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * 0.46f,
-                    new int[]{0x46FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
-                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-            bottomBounce.setShader(new LinearGradient(0, rect.bottom - rect.height() * 0.30f, 0, rect.bottom,
-                    new int[]{0x00FFFFFF, 0x24FFFFFF},
-                    null, Shader.TileMode.CLAMP));
+            if (darkGlass) {
+                band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        new int[]{0xB00A0F1A, 0x94070B13, 0x9E060910},
+                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+                innerRefraction.setShader(new RadialGradient(
+                        rect.centerX(), rect.top + rect.height() * 0.10f, rect.width() * 0.48f,
+                        new int[]{0x18FFFFFF, 0x06FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
+                sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * 0.46f,
+                        new int[]{0x24FFFFFF, 0x08FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+                bottomBounce.setShader(new LinearGradient(0, rect.bottom - rect.height() * 0.30f, 0, rect.bottom,
+                        new int[]{0x00FFFFFF, 0x12FFFFFF},
+                        null, Shader.TileMode.CLAMP));
+            } else {
+                band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        new int[]{0x4EFFFFFF, 0x2BFFFFFF, 0x36FFFFFF},
+                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+                innerRefraction.setShader(new RadialGradient(
+                        rect.centerX(), rect.top + rect.height() * 0.10f, rect.width() * 0.48f,
+                        new int[]{0x26FFFFFF, 0x0AFFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
+                sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * 0.46f,
+                        new int[]{0x46FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+                bottomBounce.setShader(new LinearGradient(0, rect.bottom - rect.height() * 0.30f, 0, rect.bottom,
+                        new int[]{0x00FFFFFF, 0x24FFFFFF},
+                        null, Shader.TileMode.CLAMP));
+            }
             shaderTop = rect.top;
             shaderBottom = rect.bottom;
         }
@@ -221,7 +243,9 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         float half = edge.getStrokeWidth() * 0.5f;
         rimRect.set(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
         edge.setShader(new LinearGradient(0, rimRect.top, 0, rimRect.bottom,
-                new int[]{0x8EFFFFFF, 0x46FFFFFF, 0x62FFFFFF},
+                darkGlass
+                        ? new int[]{0x4EFFFFFF, 0x24FFFFFF, 0x34FFFFFF}
+                        : new int[]{0x8EFFFFFF, 0x46FFFFFF, 0x62FFFFFF},
                 new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
         c.drawRoundRect(rimRect, Math.max(0f, radius - half), Math.max(0f, radius - half), edge);
     }

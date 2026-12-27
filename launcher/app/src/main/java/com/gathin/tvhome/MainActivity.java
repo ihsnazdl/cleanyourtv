@@ -1791,6 +1791,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     if (controlCenter != null) controlCenter.refreshDynamicInfo();
                 }), 180L);
             }
+            @Override public void toggleGlassMode() {
+                GlassTheme.toggle(MainActivity.this);
+                applyRightContrast();
+                LiquidGlassWidgetLayout.refreshTree(root);
+                if (grid != null) grid.invalidate();
+                if (controlCenter != null) controlCenter.refreshGlassTheme();
+            }
             @Override public void openTvSettings() { open(systemIntent(Settings.ACTION_SETTINGS)); }
             @Override public void openLauncherMenu() {
                 handler.postDelayed(MainActivity.this::showSettingsMenu, 210L);
@@ -2128,6 +2135,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         resumed = true;
         inFront = true;
         TvWebRemoteServer.setActiveActivity(this);
+        applyRightContrast();
+        LiquidGlassWidgetLayout.refreshTree(root);
+        if (grid != null) grid.invalidate();
         scheduleAmbientMusicCheck();
         handler.postDelayed(() -> {
             if (inFront) StorageMonitor.checkOnHomeResume(MainActivity.this);
@@ -5641,7 +5651,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void applyRightContrast() {
         boolean light = rightSideLight;
-        int bgRes = light ? R.drawable.pill_bg_light : R.drawable.pill_bg_liquid_light;
+        boolean darkGlass = GlassTheme.isDark(this);
+        int bgRes = light ? R.drawable.pill_bg_light
+                : (darkGlass ? R.drawable.pill_bg_darkglass : R.drawable.pill_bg_liquid_light);
         ColorStateList ink = light ? getColorStateList(R.color.pill_ink_light) : pillDefaultInk;
         styleTopPill(btnInputs, bgRes, ink, false);
         styleTopPill(btnAssist, bgRes, ink, false);

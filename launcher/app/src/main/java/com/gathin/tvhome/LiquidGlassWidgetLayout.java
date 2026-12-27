@@ -83,6 +83,24 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
         invalidate();
     }
 
+    public void refreshGlassTheme() {
+        rebuildShaders(getWidth(), getHeight());
+        invalidate();
+    }
+
+    public static void refreshTree(View root) {
+        if (root == null) return;
+        if (root instanceof LiquidGlassWidgetLayout) {
+            ((LiquidGlassWidgetLayout) root).refreshGlassTheme();
+        }
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                refreshTree(vg.getChildAt(i));
+            }
+        }
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -97,21 +115,45 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
         float fHalf = focusRimPaint.getStrokeWidth() * 0.5f;
         focusRimBounds.set(fHalf, fHalf, w - fHalf, h - fHalf);
 
-        fillPaint.setShader(new LinearGradient(0, 0, 0, h,
-                new int[]{0x32FFFFFF, 0x1EFFFFFF, 0x14FFFFFF},
-                new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+        boolean dark = GlassTheme.isDark(getContext());
+        if (dark) {
+            fillPaint.setShader(new LinearGradient(0, 0, 0, h,
+                    new int[]{0xB30B101B, 0x99080C14, 0x8705080F},
+                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
 
-        glowPaint.setShader(new RadialGradient(w * glowCenterXRatio, h * 0.14f, Math.max(w, h) * 0.72f,
-                new int[]{glowPrimary, glowSecondary, 0x00000000},
-                new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+            glowPaint.setShader(new RadialGradient(w * glowCenterXRatio, h * 0.14f, Math.max(w, h) * 0.72f,
+                    new int[]{scaleAlpha(glowPrimary, 0.58f), scaleAlpha(glowSecondary, 0.50f), 0x00000000},
+                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
 
-        sheenPaint.setShader(new LinearGradient(0, 0, 0, h * 0.50f,
-                new int[]{0x32FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
-                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            sheenPaint.setShader(new LinearGradient(0, 0, 0, h * 0.50f,
+                    new int[]{0x1AFFFFFF, 0x08FFFFFF, 0x00FFFFFF},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
 
-        rimPaint.setShader(new LinearGradient(0, 0, 0, h,
-                new int[]{0x7AFFFFFF, 0x38FFFFFF, 0x28FFFFFF, 0x4EFFFFFF},
-                new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            rimPaint.setShader(new LinearGradient(0, 0, 0, h,
+                    new int[]{0x4CFFFFFF, 0x22FFFFFF, 0x18FFFFFF, 0x30FFFFFF},
+                    new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+        } else {
+            fillPaint.setShader(new LinearGradient(0, 0, 0, h,
+                    new int[]{0x32FFFFFF, 0x1EFFFFFF, 0x14FFFFFF},
+                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+
+            glowPaint.setShader(new RadialGradient(w * glowCenterXRatio, h * 0.14f, Math.max(w, h) * 0.72f,
+                    new int[]{glowPrimary, glowSecondary, 0x00000000},
+                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+
+            sheenPaint.setShader(new LinearGradient(0, 0, 0, h * 0.50f,
+                    new int[]{0x32FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+
+            rimPaint.setShader(new LinearGradient(0, 0, 0, h,
+                    new int[]{0x7AFFFFFF, 0x38FFFFFF, 0x28FFFFFF, 0x4EFFFFFF},
+                    new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+        }
+    }
+
+    private static int scaleAlpha(int argb, float factor) {
+        int a = Math.round(((argb >>> 24) & 0xFF) * factor);
+        return (Math.max(0, Math.min(255, a)) << 24) | (argb & 0x00FFFFFF);
     }
 
     @Override
