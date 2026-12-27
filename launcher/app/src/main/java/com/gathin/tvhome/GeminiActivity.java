@@ -59,6 +59,9 @@ public class GeminiActivity extends Activity {
     static final String EXTRA_PROMPT = "prompt";
     static final String EXTRA_FOCUS_INPUT = "focus_input";
     static final String EXTRA_AUTO_VOICE = "auto_voice";
+    static final String EXTRA_AUDIO_PATH = "audio_path";
+    static final String EXTRA_AUDIO_MIME = "audio_mime";
+    static final String EXTRA_AUDIO_REMINDER = "audio_reminder";
     private static final String KEY_API = "api_key";
     private static final String KEY_HISTORY = "chat_history";
     private static final String KEY_MODEL = "selected_model";
@@ -415,12 +418,23 @@ public class GeminiActivity extends Activity {
     private void handleIncomingPrompt(Intent intent) {
         if (intent == null) return;
         String p = intent.getStringExtra(EXTRA_PROMPT);
+        String audioPath = intent.getStringExtra(EXTRA_AUDIO_PATH);
+        String audioMime = intent.getStringExtra(EXTRA_AUDIO_MIME);
+        boolean audioRem = intent.getBooleanExtra(EXTRA_AUDIO_REMINDER, false);
         boolean autoVoice = intent.getBooleanExtra(EXTRA_AUTO_VOICE, false);
         boolean focusInput = intent.getBooleanExtra(EXTRA_FOCUS_INPUT, false);
         intent.removeExtra(EXTRA_PROMPT);
+        intent.removeExtra(EXTRA_AUDIO_PATH);
+        intent.removeExtra(EXTRA_AUDIO_MIME);
+        intent.removeExtra(EXTRA_AUDIO_REMINDER);
         intent.removeExtra(EXTRA_AUTO_VOICE);
         intent.removeExtra(EXTRA_FOCUS_INPUT);
-        if (p != null && !p.trim().isEmpty()) {
+        if (audioPath != null && !audioPath.isEmpty()) {
+            final String ap = audioPath;
+            final String am = (audioMime == null || audioMime.isEmpty()) ? "audio/mp4" : audioMime;
+            final boolean isRem = audioRem;
+            main.postDelayed(() -> submitAudio(ap, am, isRem), 220L);
+        } else if (p != null && !p.trim().isEmpty()) {
             final String fp = p.trim();
             main.postDelayed(() -> submitPrompt(fp), 240L);
         } else if (autoVoice) {
@@ -534,6 +548,92 @@ public class GeminiActivity extends Activity {
                 if (!spoken.isEmpty()) submitPrompt(spoken);
             }
         }
+    }
+
+    private void submitAudio(String path, String mime, boolean asReminder) {
+        if (busy) return;
+        String apiKey = loadApiKey();
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "Masukkan Gemini API Key terlebih dahulu", Toast.LENGTH_SHORT).show();
+            showApiKeyDialog();
+            return;
+        }
+        addBubble(true, asReminder ? "Rekaman pengingat dari HP..." : "Pesan suara dari HP...");
+        showThinking();
+        busy = true;
+        net.execute(() -> {
+            String reply;
+            java.io.File af = new java.io.File(path);
+            try {
+                byte[] data = readFileBytes(af);
+                if (data == null || data.length == 0) {
+                    throw new Exception("Rekaman audio kosong");
+                }
+                String b64 = android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP);
+                String instr = asReminder
+                        ? "Dengarkan rekaman suara Bahasa Indonesia ini lalu ekstrak pengingat TV. Jawab singkat konfirmasinya dan sertakan tag [[ACTION:SET_REMINDER|<jam HH:MM> <nama tayangan> di <channel>]] di baris akhir."
+                        : "Dengarkan perintah suara Bahasa Indonesia ini, pahami maksudnya, jawab singkat jelas, dan jalankan tag [[ACTION:...]] yang sesuai jika user meminta aksi di TV.";
+                reply = callGeminiWithInlineAudio(apiKey, instr, b64, mime);
+            } catch (Exception e) {
+                reply = "Gagal memproses suara: " + e.getMessage();
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                af.delete();
+            }
+            final String finalReply = reply;
+            main.post(() -> {
+                busy = false;
+                hideThinking();
+                String actionNotice = executeAgentActions(finalReply);
+                String visible = cleanMarkdown(finalReply);
+                if (!visible.isEmpty()) addBubble(false, visible);
+                if (!actionNotice.isEmpty()) addActionBadge(actionNotice);
+            });
+        });
+    }
+
+    private static byte[] readFileBytes(java.io.File f) throws Exception {
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(f);
+             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) >= 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        }
+    }
+
+    private String callGeminiWithInlineAudio(String apiKey, String instr, String b64, String mime) throws Exception {
+        JSONObject inline = new JSONObject()
+                .put("mime_type", mime)
+                .put("data", b64);
+        JSONArray uParts = new JSONArray()
+                .put(new JSONObject().put("text", instr))
+                .put(new JSONObject().put("inline_data", inline));
+        JSONObject userMsg = new JSONObject()
+                .put("role", "user")
+                .put("parts", uParts);
+        JSONArray reqContents = new JSONArray().put(userMsg);
+        JSONObject sysInst = new JSONObject()
+                .put("parts", new JSONArray().put(new JSONObject().put("text", buildDynamicSystemPrompt())));
+
+        String activeModel = getSelectedModel();
+        java.util.List<String> attempts = new ArrayList<>();
+        attempts.add(activeModel);
+        for (String fb : FALLBACK_CHAIN) {
+            if (!attempts.contains(fb)) attempts.add(fb);
+        }
+        Exception lastErr = null;
+        for (String model : attempts) {
+            try {
+                JSONObject reqBody = buildRequestBody(sysInst, reqContents, model, prefersZeroThinking(model), false);
+                String resp = postModel(model, apiKey, reqBody.toString(), true);
+                if (resp != null && !resp.isEmpty()) return resp;
+            } catch (Exception e) {
+                lastErr = e;
+            }
+        }
+        if (lastErr != null) throw lastErr;
+        throw new Exception("Server Gemini sedang sibuk.");
     }
 
     private void submitPrompt(String prompt) {

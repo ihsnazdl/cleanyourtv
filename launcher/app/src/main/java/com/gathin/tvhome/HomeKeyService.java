@@ -643,13 +643,29 @@ public class HomeKeyService extends AccessibilityService {
                 return "HINT:Gunakan tab Mouse untuk menekan elemen di aplikasi ini";
             }
 
+            if (cmd.length() == 1 && cmd.charAt(0) >= '0' && cmd.charAt(0) <= '9') {
+                android.view.accessibility.AccessibilityNodeInfo ed = findFocusedNode(root);
+                if (ed != null && ed.isEditable()) {
+                    CharSequence cur = ed.getText();
+                    String next = (cur == null ? "" : cur.toString()) + cmd;
+                    android.os.Bundle args = new android.os.Bundle();
+                    args.putCharSequence(
+                            android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                            next);
+                    if (ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                        return "OK";
+                    }
+                }
+                return "HINT:Fokuskan kolom teks untuk angka (STB v4.6 memblokir tombol angka global)";
+            }
+
             int dir = 0;
             if ("UP".equals(cmd) || "CH_UP".equals(cmd)) dir = android.view.View.FOCUS_UP;
             else if ("DOWN".equals(cmd) || "CH_DOWN".equals(cmd)) dir = android.view.View.FOCUS_DOWN;
             else if ("LEFT".equals(cmd)) dir = android.view.View.FOCUS_LEFT;
             else if ("RIGHT".equals(cmd)) dir = android.view.View.FOCUS_RIGHT;
             if (dir == 0) {
-                return "HINT:Tombol ini butuh dukungan remote aplikasi / tab Mouse";
+                return "HINT:Tombol ini butuh dukungan Remote eksternal (STB v4.6)";
             }
 
             boolean isChannel = "CH_UP".equals(cmd) || "CH_DOWN".equals(cmd);

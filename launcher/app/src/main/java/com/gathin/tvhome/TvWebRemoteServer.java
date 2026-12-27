@@ -18,8 +18,11 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.FocusFinder;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -198,6 +201,12 @@ final class TvWebRemoteServer {
                 s.setSoTimeout(30_000);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         handleWallpaperUpload(bis, contentLen));
+                return;
+            }
+            if ("POST".equals(method) && "/api/gemini_audio".equals(path)) {
+                s.setSoTimeout(45_000);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        handleAudioUpload(bis, contentLen, params.get("mime"), "reminder".equals(params.get("mode"))));
                 return;
             }
 
@@ -811,12 +820,79 @@ final class TvWebRemoteServer {
                         android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, src);
                 KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, 0,
                         android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, src);
-                act.dispatchKeyEvent(down);
+                boolean handled = act.dispatchKeyEvent(down);
                 act.dispatchKeyEvent(up);
+
+                // act.dispatchKeyEvent() bypasses ViewRootImpl.ViewPostImeInputStage.processKeyEvent(),
+                // which is what normally runs FocusFinder when an onKeyListener returns false (such as
+                // mid-row LEFT/RIGHT across Apps Dock & Channels rows!). Perform default focus movement:
+                int focusDir = dpadToFocusDir(keyCode);
+                if (!handled && focusDir != 0) {
+                    View focused = act.getCurrentFocus();
+                    if (focused != null) {
+                        View next = focused.focusSearch(focusDir);
+                        if (next != null && next != focused) {
+                            next.requestFocus();
+                        }
+                    } else if (act.getWindow() != null && act.getWindow().getDecorView() instanceof ViewGroup) {
+                        View next = FocusFinder.getInstance().findNextFocus(
+                                (ViewGroup) act.getWindow().getDecorView(), null, focusDir);
+                        if (next != null) next.requestFocus();
+                    }
+                } else if (!handled && keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
+                    View focused = act.getCurrentFocus();
+                    if (focused != null && focused.isClickable()) focused.performClick();
+                }
             } catch (Throwable t) {
                 Log.w(TAG, "injectToActivity err: " + t.getMessage());
             }
         }));
+    }
+
+    private static int dpadToFocusDir(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP: return View.FOCUS_UP;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return View.FOCUS_DOWN;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return View.FOCUS_LEFT;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return View.FOCUS_RIGHT;
+            default: return 0;
+        }
+    }
+
+    private String handleAudioUpload(InputStream in, long contentLen, String rawMime, boolean asReminder) {
+        try {
+            if (contentLen <= 0 || contentLen > 6L * 1024L * 1024L) {
+                return "{\"ok\":false,\"msg\":\"Audio kosong atau terlalu besar (maks 6 MB).\"}";
+            }
+            String mime = (rawMime == null || rawMime.trim().isEmpty()) ? "audio/mp4" : rawMime.trim();
+            if (!mime.startsWith("audio/")) mime = "audio/mp4";
+            File tmp = new File(appCtx.getCacheDir(), "remote_voice_" + System.currentTimeMillis() + ".bin");
+            long left = contentLen;
+            byte[] buf = new byte[16384];
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                while (left > 0) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                    if (n < 0) break;
+                    fos.write(buf, 0, n);
+                    left -= n;
+                }
+            }
+            if (tmp.length() < 64) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                return "{\"ok\":false,\"msg\":\"Rekaman suara terlalu pendek.\"}";
+            }
+            Intent i = new Intent(appCtx, GeminiActivity.class);
+            i.putExtra(GeminiActivity.EXTRA_AUDIO_PATH, tmp.getAbsolutePath());
+            i.putExtra(GeminiActivity.EXTRA_AUDIO_MIME, mime);
+            i.putExtra(GeminiActivity.EXTRA_AUDIO_REMINDER, asReminder);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            appCtx.startActivity(i);
+            return new JSONObject().put("ok", true)
+                    .put("msg", asReminder ? "Audio pengingat dikirim ke TV..." : "Pesan suara dikirim ke Gemini AI di TV...").toString();
+        } catch (Throwable t) {
+            return "{\"ok\":false,\"msg\":\"Gagal mengirim rekaman suara ke TV.\"}";
+        }
     }
 
     private static String reverseKeyName(int code) {
@@ -1355,8 +1431,20 @@ button{font-family:inherit;color:inherit}
 .c-tl{top:0;left:0}.c-tr{top:0;right:0}.c-bl{bottom:0;left:0}.c-br{bottom:0;right:0}
 .ring{position:relative;width:184px;height:184px;border-radius:50%;background:var(--bg);border:1px solid var(--line);overflow:visible}
 .dir{position:absolute;z-index:2;border:none;background:transparent;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-ctrl);touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:color .1s,background .1s}
-.dir:hover{color:var(--accent);background:rgba(245,158,11,.12)}
 .dir:active{color:var(--accent);background:rgba(245,158,11,.22)}
+@media (hover:hover) and (pointer:fine){
+  .dir:hover{color:var(--accent);background:rgba(245,158,11,.12)}
+  .ok:hover{background:var(--key-hover)}
+  .corner:hover{background:var(--key-hover)}
+  .qbtn:hover{background:var(--key-hover)}
+  .mbtn:hover{background:var(--key-hover)}
+  .rocker button:hover{background:var(--key)}
+  .assist-btn:hover{background:var(--accent);color:var(--accent-ink)}
+  .num:hover{background:var(--key-hover)}
+  .btn:hover{background:var(--key-hover)}
+  .chip:hover{border-color:var(--accent);color:var(--accent)}
+  .app-btn:hover{background:var(--key);border-color:var(--muted)}
+}
 .d-up{top:2px;left:50%;transform:translateX(-50%);width:76px;height:56px}
 .d-dn{bottom:2px;left:50%;transform:translateX(-50%);width:76px;height:56px}
 .d-lt{left:2px;top:50%;transform:translateY(-50%);width:56px;height:76px}
@@ -1436,8 +1524,8 @@ input::placeholder{color:var(--muted);opacity:.85}
 .slider-row{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--muted)}
 .slider-row input[type=range]{flex:1;min-height:44px;accent-color:var(--accent)}
 .slider-row output{min-width:38px;text-align:right;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
-/* Toast feedback */
-.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);color:var(--ink);padding:10px 16px;border-radius:var(--r-ctrl);font-size:13px;font-weight:600;max-width:calc(100vw - 28px);text-align:center;display:none;z-index:120}
+/* Toast feedback (top position so it never blocks bottom sheet buttons) */
+.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);color:var(--ink);padding:10px 16px;border-radius:var(--r-ctrl);font-size:13px;font-weight:600;max-width:calc(100vw - 28px);text-align:center;display:none;z-index:160;box-shadow:0 8px 28px rgba(0,0,0,.5)}
 .toast.show{display:block}
 .toast.err{border-color:var(--danger);color:var(--danger-ink)}
 /* Bottom Sheet Command Modal (Gemini AI & Pengingat TV) */
@@ -1808,7 +1896,8 @@ input::placeholder{color:var(--muted);opacity:.85}
     <form onsubmit="event.preventDefault();submitCmd()">
       <div class="row">
         <input id="cmdIn" type="text" autocomplete="off" placeholder="Ketik perintah...">
-        <button type="button" class="mic-btn" id="cmdMic" aria-label="Bicara lewat mikrofon" aria-pressed="false" onclick="toggleMic()">
+        <input id="voiceFile" type="file" accept="audio/*" capture="microphone" class="sr-only" onchange="sendVoiceFile(this.files[0])">
+        <button type="button" class="mic-btn" id="cmdMic" aria-label="Bicara lewat mikrofon HP" aria-pressed="false" onclick="toggleMic()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
         </button>
       </div>
@@ -2014,14 +2103,35 @@ function stopMic(){
   if(b){b.classList.remove('rec');b.setAttribute('aria-pressed','false');}
   if(_recog){try{_recog.stop();}catch(e){}_recog=null;}
 }
+async function sendVoiceFile(f){
+  if(!f)return;
+  var note=document.getElementById('cmdNote');
+  var mime=f.type||'audio/mp4';
+  note.textContent='Mengirim rekaman suara ke TV...';note.classList.remove('err');
+  try{
+    var r=await fetch('/api/gemini_audio?mode='+encodeURIComponent(_cmdMode)+'&mime='+encodeURIComponent(mime),{method:'POST',headers:{'Content-Type':mime},body:f});
+    var j=await r.json();
+    tip(j.msg,j.ok===false);
+    document.getElementById('voiceFile').value='';
+    if(j.ok!==false){closeCmd();load();}
+    else{note.textContent=j.msg||'Gagal mengirim suara';note.classList.add('err');}
+  }catch(e){note.textContent='Gagal mengirim rekaman suara ke TV.';note.classList.add('err');}
+}
 function toggleMic(){
   var note=document.getElementById('cmdNote'),inp=document.getElementById('cmdIn'),b=document.getElementById('cmdMic');
   if(_recActive){stopMic();return;}
-  triggerTvVoice();
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!window.isSecureContext){
+    // On HTTP LAN, Chrome blocks Web Speech API, so open Android's native mic recorder
+    // (which DOES request real microphone permission!) and stream the audio to Gemini on TV.
+    var vf=document.getElementById('voiceFile');
+    if(vf){
+      note.textContent='Membuka perekam mikrofon HP...';note.classList.remove('err');
+      vf.click();
+      return;
+    }
     inp.focus();
-    note.textContent='Voice TV diaktifkan. Untuk bicara dari HP, tekan ikon mic di keyboard HP (Chrome membatasi mic web di HTTP lokal).';
+    note.textContent='Tekan ikon mikrofon di keyboard HP untuk bicara langsung ke TV.';
     note.classList.remove('err');
     return;
   }
