@@ -236,9 +236,16 @@ final class TvChannels {
         final String thumbnailUri;
         final String intentUri;
         final String previewVideoUri;
+        final long durationMs;
+        final long positionMs;
 
         Program(long id, int weight, String pkg, String title, String subtitle, String posterUri,
                 String thumbnailUri, String intentUri, String previewVideoUri) {
+            this(id, weight, pkg, title, subtitle, posterUri, thumbnailUri, intentUri, previewVideoUri, 0L, 0L);
+        }
+
+        Program(long id, int weight, String pkg, String title, String subtitle, String posterUri,
+                String thumbnailUri, String intentUri, String previewVideoUri, long durationMs, long positionMs) {
             this.id = id;
             this.weight = weight;
             this.pkg = pkg;
@@ -248,6 +255,15 @@ final class TvChannels {
             this.thumbnailUri = thumbnailUri == null ? "" : thumbnailUri;
             this.intentUri = intentUri;
             this.previewVideoUri = previewVideoUri == null ? "" : previewVideoUri;
+            this.durationMs = durationMs;
+            this.positionMs = positionMs;
+        }
+
+        float watchProgress() {
+            if (durationMs > 0L && positionMs > 0L) {
+                return Math.max(0.02f, Math.min(1f, (float) positionMs / (float) durationMs));
+            }
+            return -1f;
         }
     }
 
@@ -436,10 +452,21 @@ final class TvChannels {
         ContentResolver cr = appContext.getContentResolver();
         List<long[]> order = new ArrayList<>();
         List<Program> items = new ArrayList<>();
-        try (Cursor c = cr.query(WATCH_NEXT_URI,
-                new String[]{"_id", "package_name", "title", "episode_title", "poster_art_uri",
-                        "thumbnail_uri", "intent_uri", "preview_video_uri", "last_engagement_time_utc_millis"},
-                null, null, null)) {
+        int withProgress = 0;
+        Cursor c = null;
+        try {
+            try {
+                c = cr.query(WATCH_NEXT_URI,
+                        new String[]{"_id", "package_name", "title", "episode_title", "poster_art_uri",
+                                "thumbnail_uri", "intent_uri", "preview_video_uri",
+                                "last_engagement_time_utc_millis", "duration_millis", "last_playback_position_millis"},
+                        null, null, null);
+            } catch (Throwable fallbackQuery) {
+                c = cr.query(WATCH_NEXT_URI,
+                        new String[]{"_id", "package_name", "title", "episode_title", "poster_art_uri",
+                                "thumbnail_uri", "intent_uri", "preview_video_uri", "last_engagement_time_utc_millis"},
+                        null, null, null);
+            }
             if (c != null) {
                 while (c.moveToNext()) {
                     String pkg = safe(c, "package_name");
@@ -455,14 +482,21 @@ final class TvChannels {
                     String previewUri = safe(c, "preview_video_uri");
                     if (title.isEmpty() && poster.isEmpty()) continue;
                     long ts = safeLong(c, "last_engagement_time_utc_millis");
+                    long dur = safeLong(c, "duration_millis");
+                    long pos = safeLong(c, "last_playback_position_millis");
+                    if (dur > 0L && pos > 0L) withProgress++;
                     order.add(new long[]{items.size(), ts});
-                    items.add(new Program(safeLong(c, "_id"), 0, pkg, title, "", poster, thumb, intentUri, previewUri));
+                    items.add(new Program(safeLong(c, "_id"), 0, pkg, title, "", poster, thumb, intentUri, previewUri, dur, pos));
                 }
             }
         } catch (Throwable ignored) {
             return null;
+        } finally {
+            if (c != null) {
+                try { c.close(); } catch (Throwable ignored) {}
+            }
         }
-        android.util.Log.i("TvHomePreview", "WatchNext rows found: " + items.size());
+        android.util.Log.i("TvHomePreview", "WatchNext rows found: " + items.size() + " (withProgress=" + withProgress + ")");
         if (items.isEmpty()) return null;
         Collections.sort(order, (a, b) -> Long.compare(b[1], a[1]));
         List<Program> sorted = new ArrayList<>();
@@ -515,18 +549,27 @@ final class TvChannels {
         Map<Long, String> liveEpgByChannel = queryCurrentEpg(cr);
         Map<Long, List<Program>> byChannel = new LinkedHashMap<>();
         int loggedSparkle = 0;
+        int previewWithProgress = 0;
         Cursor c = null;
         try {
             try {
                 c = cr.query(PROGRAMS_URI,
                         new String[]{"_id", "package_name", "channel_id", "title", "short_description",
-                                "episode_title", "poster_art_uri", "thumbnail_uri", "intent_uri", "preview_video_uri", "weight"},
+                                "episode_title", "poster_art_uri", "thumbnail_uri", "intent_uri",
+                                "preview_video_uri", "weight", "duration_millis", "last_playback_position_millis"},
                         null, null, null);
             } catch (Throwable fallbackQuery) {
-                c = cr.query(PROGRAMS_URI,
-                        new String[]{"_id", "package_name", "channel_id", "title", "poster_art_uri",
-                                "intent_uri", "preview_video_uri", "weight"},
-                        null, null, null);
+                try {
+                    c = cr.query(PROGRAMS_URI,
+                            new String[]{"_id", "package_name", "channel_id", "title", "short_description",
+                                    "episode_title", "poster_art_uri", "thumbnail_uri", "intent_uri", "preview_video_uri", "weight"},
+                            null, null, null);
+                } catch (Throwable fallbackQuery2) {
+                    c = cr.query(PROGRAMS_URI,
+                            new String[]{"_id", "package_name", "channel_id", "title", "poster_art_uri",
+                                    "intent_uri", "preview_video_uri", "weight"},
+                            null, null, null);
+                }
             }
             if (c != null) {
                 while (c.moveToNext()) {
@@ -565,9 +608,15 @@ final class TvChannels {
                         }
                     }
                     if (title.isEmpty() && poster.isEmpty()) continue;
+                    long dur = safeLong(c, "duration_millis");
+                    long pos = safeLong(c, "last_playback_position_millis");
+                    if (dur > 0L && pos > 0L) previewWithProgress++;
                     list.add(new Program(progId, safeInt(c, "weight"),
-                            pkg, title, epg, poster, thumb, intentUri, previewUri));
+                            pkg, title, epg, poster, thumb, intentUri, previewUri, dur, pos));
                 }
+            }
+            if (previewWithProgress > 0) {
+                android.util.Log.i("TvHomePreview", "PreviewPrograms with watch progress: " + previewWithProgress);
             }
         } catch (Throwable ignored) {
             return Collections.emptyList();
@@ -757,12 +806,13 @@ final class TvChannels {
     void bindPoster(ImageView view, View fallback, TextView fallbackBadge,
                     ImageView channelLogo, TextView fallbackTitle, TextView fallbackEpg,
                     View epgTrack, View epgFill, Program p) {
+        bindProgressBar(epgTrack, epgFill, p);
         String uri = !p.posterUri.isEmpty() ? p.posterUri : p.thumbnailUri;
         view.setTag(uri);
         boolean sparkle = SPARKLE_PKG.equals(p.pkg);
         if (sparkle || uri.isEmpty()) {
             view.setImageBitmap(null);
-            showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, epgTrack, epgFill, p);
+            showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, p);
             return;
         }
         Bitmap hit = posterCache.get(uri);
@@ -772,7 +822,7 @@ final class TvChannels {
             return;
         }
         view.setImageBitmap(null);
-        showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, epgTrack, epgFill, p);
+        showFallback(fallback, fallbackBadge, channelLogo, fallbackTitle, fallbackEpg, p);
         if (imgExec.isShutdown()) return;
         imgExec.execute(() -> {
             Bitmap bmp = fetchBitmap(uri);
@@ -792,9 +842,48 @@ final class TvChannels {
         });
     }
 
+    private void bindProgressBar(View epgTrack, View epgFill, Program p) {
+        if (epgTrack == null || epgFill == null) return;
+        float prog = SPARKLE_PKG.equals(p.pkg) ? liveEpg.currentProgress(p.title) : p.watchProgress();
+        if (prog >= 0f) {
+            final float fp = prog;
+            final float d = epgTrack.getResources().getDisplayMetrics().density;
+            android.graphics.drawable.GradientDrawable trackBg = new android.graphics.drawable.GradientDrawable();
+            trackBg.setCornerRadius(1.5f * d);
+            trackBg.setColor(SPARKLE_PKG.equals(p.pkg) ? 0x44FFFFFF : 0x73000000);
+            epgTrack.setBackground(trackBg);
+            android.graphics.drawable.GradientDrawable fillBg = new android.graphics.drawable.GradientDrawable();
+            fillBg.setCornerRadius(1.5f * d);
+            fillBg.setColor(0xFF5CE1E6);
+            epgFill.setBackground(fillBg);
+            epgTrack.setVisibility(View.VISIBLE);
+            final Runnable applyFill = () -> {
+                int tw = epgTrack.getWidth();
+                if (tw <= 0) tw = epgTrack.getMeasuredWidth();
+                if (tw <= 0) return;
+                ViewGroup.LayoutParams flp = epgFill.getLayoutParams();
+                flp.width = Math.max(Math.round(4f * d), Math.round(tw * fp));
+                epgFill.setLayoutParams(flp);
+            };
+            epgTrack.post(applyFill);
+            if (epgTrack.getWidth() <= 0) {
+                epgTrack.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                    @Override
+                    public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                        if (r - l > 0) {
+                            v.removeOnLayoutChangeListener(this);
+                            applyFill.run();
+                        }
+                    }
+                });
+            }
+        } else {
+            epgTrack.setVisibility(View.GONE);
+        }
+    }
+
     private void showFallback(View fallback, TextView fallbackBadge, ImageView channelLogo,
-                              TextView fallbackTitle, TextView fallbackEpg,
-                              View epgTrack, View epgFill, Program p) {
+                              TextView fallbackTitle, TextView fallbackEpg, Program p) {
         int h = Math.abs((p.title == null ? "" : p.title).hashCode()) % BADGE_TOP.length;
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
@@ -825,44 +914,6 @@ final class TvChannels {
                 fallbackEpg.setVisibility(View.VISIBLE);
             } else {
                 fallbackEpg.setVisibility(View.GONE);
-            }
-        }
-        if (epgTrack != null && epgFill != null) {
-            float prog = SPARKLE_PKG.equals(p.pkg) ? liveEpg.currentProgress(p.title) : -1f;
-            if (prog >= 0f) {
-                final float fp = prog;
-                final float d = epgTrack.getResources().getDisplayMetrics().density;
-                android.graphics.drawable.GradientDrawable trackBg = new android.graphics.drawable.GradientDrawable();
-                trackBg.setCornerRadius(1.5f * d);
-                trackBg.setColor(0x4DFFFFFF);
-                epgTrack.setBackground(trackBg);
-                android.graphics.drawable.GradientDrawable fillBg = new android.graphics.drawable.GradientDrawable();
-                fillBg.setCornerRadius(1.5f * d);
-                fillBg.setColor(0xFF5CE1E6);
-                epgFill.setBackground(fillBg);
-                epgTrack.setVisibility(View.VISIBLE);
-                final Runnable applyFill = () -> {
-                    int tw = epgTrack.getWidth();
-                    if (tw <= 0) tw = epgTrack.getMeasuredWidth();
-                    if (tw <= 0) return;
-                    ViewGroup.LayoutParams flp = epgFill.getLayoutParams();
-                    flp.width = Math.max(Math.round(4f * d), Math.round(tw * fp));
-                    epgFill.setLayoutParams(flp);
-                };
-                epgTrack.post(applyFill);
-                if (epgTrack.getWidth() <= 0) {
-                    epgTrack.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-                        @Override
-                        public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                            if (r - l > 0) {
-                                v.removeOnLayoutChangeListener(this);
-                                applyFill.run();
-                            }
-                        }
-                    });
-                }
-            } else {
-                epgTrack.setVisibility(View.GONE);
             }
         }
         fallback.setVisibility(View.VISIBLE);

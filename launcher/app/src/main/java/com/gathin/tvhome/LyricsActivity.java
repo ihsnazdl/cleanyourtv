@@ -94,10 +94,7 @@ public class LyricsActivity extends Activity {
     private ImageView btnPrev, btnRew, btnPlayPause, btnFf, btnNext, btnOpen;
     private ScrollView lyricsScroll;
     private LinearLayout lyricsContainer;
-    private ScrollView queueScroll;
-    private LinearLayout queueContainer;
-    private TextView tabLyricsBtn, tabQueueBtn, translateBtn;
-    private boolean showingQueue;
+    private TextView translateBtn;
     private boolean translateEnabled;
     private InterludeDotsView interludeDots;
     private TextView statusLabel;
@@ -134,11 +131,6 @@ public class LyricsActivity extends Activity {
         @Override
         public void onSessionDestroyed() {
             main.post(LyricsActivity.this::refreshSessions);
-        }
-
-        @Override
-        public void onQueueChanged(List<MediaSession.QueueItem> queue) {
-            if (showingQueue) main.post(LyricsActivity.this::renderQueue);
         }
     };
 
@@ -347,7 +339,7 @@ public class LyricsActivity extends Activity {
         leftCard.addView(controls, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Mode & translation row directly below Play/Pause controls: Lirik | Antrian | Terjemah (lang)
+        // Translation toggle button directly below Play/Pause controls (auto romanization stays active for non-Latin)
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
         modeRow.setGravity(Gravity.CENTER);
@@ -356,65 +348,31 @@ public class LyricsActivity extends Activity {
         modeRow.setPadding(dp(6), dp(4), dp(6), dp(4));
 
         String tlCode = LyricsTranslator.langLabel(LyricsTranslator.targetLang(this));
-        tabLyricsBtn = makeHeaderChip("Lirik", true, () -> switchRightTab(false));
-        tabLyricsBtn.setId(View.generateViewId());
-        tabQueueBtn = makeHeaderChip("Antrian", false, () -> switchRightTab(true));
-        tabQueueBtn.setId(View.generateViewId());
-        translateBtn = makeHeaderChip("Terjemah " + tlCode, false, this::toggleTranslate);
+        translateBtn = makeHeaderChip("Terjemahkan (" + tlCode + ")", false, this::toggleTranslate);
         translateBtn.setId(View.generateViewId());
+        translateBtn.setGravity(Gravity.CENTER);
+        translateBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
+        Marquee.apply(translateBtn);
+        modeRow.addView(translateBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
 
-        TextView[] modeBtns = new TextView[]{tabLyricsBtn, tabQueueBtn, translateBtn};
-        for (int i = 0; i < modeBtns.length; i++) {
-            TextView mb = modeBtns[i];
-            mb.setGravity(Gravity.CENTER);
-            mb.setPadding(dp(6), dp(6), dp(6), dp(6));
-            Marquee.apply(mb);
-            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, dp(32), i == 2 ? 1.15f : 1f);
-            if (i > 0) mlp.leftMargin = dp(6);
-            modeRow.addView(mb, mlp);
+        // Explicit D-pad wiring: Seek <-> Controls <-> Translate <-> Scroll Lyrics
+        for (ImageView b : allBtns) {
+            b.setNextFocusDownId(translateBtn.getId());
         }
-
-        // Explicit D-pad wiring: Controls <-> Mode Row <-> Queue / Lyrics
-        btnPrev.setNextFocusDownId(tabLyricsBtn.getId());
-        btnRew.setNextFocusDownId(tabLyricsBtn.getId());
-        btnPlayPause.setNextFocusDownId(tabQueueBtn.getId());
-        btnFf.setNextFocusDownId(tabQueueBtn.getId());
-        btnNext.setNextFocusDownId(translateBtn.getId());
-        btnOpen.setNextFocusDownId(translateBtn.getId());
-
-        tabLyricsBtn.setNextFocusUpId(btnPrev.getId());
-        tabLyricsBtn.setNextFocusLeftId(tabLyricsBtn.getId());
-        tabLyricsBtn.setNextFocusRightId(tabQueueBtn.getId());
-
-        tabQueueBtn.setNextFocusUpId(btnPlayPause.getId());
-        tabQueueBtn.setNextFocusLeftId(tabLyricsBtn.getId());
-        tabQueueBtn.setNextFocusRightId(translateBtn.getId());
-
-        translateBtn.setNextFocusUpId(btnNext.getId());
-        translateBtn.setNextFocusLeftId(tabQueueBtn.getId());
-
-        View.OnKeyListener modeKeyListener = (v, keyCode, event) -> {
+        translateBtn.setNextFocusUpId(btnPlayPause.getId());
+        translateBtn.setNextFocusLeftId(translateBtn.getId());
+        translateBtn.setNextFocusRightId(translateBtn.getId());
+        translateBtn.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (showingQueue && focusFirstQueueItem()) {
-                    return true;
-                }
                 userScrolling = true;
                 userScrollUntil = SystemClock.uptimeMillis() + 5000L;
-                (showingQueue ? queueScroll : lyricsScroll).smoothScrollBy(0, dp(115));
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && v == translateBtn) {
-                if (showingQueue && focusFirstQueueItem()) {
-                    return true;
-                }
+                lyricsScroll.smoothScrollBy(0, dp(115));
                 return true;
             }
             return false;
-        };
-        tabLyricsBtn.setOnKeyListener(modeKeyListener);
-        tabQueueBtn.setOnKeyListener(modeKeyListener);
-        translateBtn.setOnKeyListener(modeKeyListener);
+        });
 
         LinearLayout.LayoutParams modeRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -424,7 +382,7 @@ public class LyricsActivity extends Activity {
         boolean ambient = getIntent().getBooleanExtra(EXTRA_AMBIENT, false);
         TextView hint = label(ambient
                 ? "AMBIENT MUSIK  ·  ▲ Geser Waktu  ·  Back Kembali"
-                : "▲ Geser Waktu  ·  ▼ Tab & Lirik  ·  ⏪/⏩ ±10d", 9.5f, 400, 0x99FFFFFF);
+                : "▲ Geser Waktu  ·  ▼ Terjemah & Gulir Lirik  ·  ⏪/⏩ ±10d", 9.5f, 400, 0x99FFFFFF);
         hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -485,22 +443,6 @@ public class LyricsActivity extends Activity {
         lyricsScroll.addView(lyricsContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         rightBody.addView(lyricsScroll, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        queueScroll = new ScrollView(this);
-        queueScroll.setVerticalScrollBarEnabled(false);
-        queueScroll.setVerticalFadingEdgeEnabled(false);
-        queueScroll.setFocusable(false);
-        queueScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        queueScroll.setVisibility(View.GONE);
-        queueContainer = new LinearLayout(this);
-        queueContainer.setOrientation(LinearLayout.VERTICAL);
-        queueContainer.setClipChildren(false);
-        queueContainer.setClipToPadding(false);
-        queueContainer.setPadding(dp(6), dp(8), dp(12), dp(24));
-        queueScroll.addView(queueContainer, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        rightBody.addView(queueScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         rightStage.addView(rightBody);
@@ -765,7 +707,6 @@ public class LyricsActivity extends Activity {
         if (translateEnabled) {
             fetchTranslationFor(res);
         }
-        renderQueueTabBadge();
     }
 
     private TextView makeHeaderChip(String text, boolean active, Runnable onClick) {
@@ -803,15 +744,6 @@ public class LyricsActivity extends Activity {
             tv.setTextColor(0xD9FFFFFF);
         }
         tv.setBackground(bg);
-    }
-
-    private void switchRightTab(boolean toQueue) {
-        showingQueue = toQueue;
-        lyricsScroll.setVisibility(toQueue ? View.GONE : View.VISIBLE);
-        queueScroll.setVisibility(toQueue ? View.VISIBLE : View.GONE);
-        styleHeaderChip(tabLyricsBtn, !toQueue, tabLyricsBtn.isFocused());
-        styleHeaderChip(tabQueueBtn, toQueue, tabQueueBtn.isFocused());
-        if (toQueue) renderQueue();
     }
 
     private void toggleTranslate() {
@@ -857,129 +789,6 @@ public class LyricsActivity extends Activity {
                 lyricsScroll.post(this::applyViewportEdgeFade);
             });
         });
-    }
-
-    private void renderQueueTabBadge() {
-        if (tabQueueBtn == null) return;
-        try {
-            List<MediaSession.QueueItem> q = activeController != null ? activeController.getQueue() : null;
-            int n = q == null ? 0 : q.size();
-            tabQueueBtn.setText(n > 0 ? "Antrian (" + n + ")" : "Antrian");
-        } catch (Throwable ignored) {
-            tabQueueBtn.setText("Antrian");
-        }
-    }
-
-    private void renderQueue() {
-        if (queueContainer == null) return;
-        queueContainer.removeAllViews();
-        renderQueueTabBadge();
-        List<MediaSession.QueueItem> queue = null;
-        long activeId = -1L;
-        if (activeController != null) {
-            try { queue = activeController.getQueue(); } catch (Throwable ignored) {}
-            try {
-                PlaybackState st = activeController.getPlaybackState();
-                if (st != null) activeId = st.getActiveQueueItemId();
-            } catch (Throwable ignored) {}
-        }
-        if (queue == null || queue.isEmpty()) {
-            TextView empty = label(
-                    "Aplikasi pemutar musik ini belum membagikan daftar antrian (queue) ke Android TV.\n\n"
-                            + "Gunakan tombol Prev / Next di sebelah kiri, atau buka aplikasi musik untuk mengatur antrian.",
-                    14.5f, 400, 0xCCFFFFFF);
-            empty.setPadding(dp(8), dp(24), dp(8), dp(8));
-            empty.setLineSpacing(dp(4), 1.2f);
-            queueContainer.addView(empty);
-            return;
-        }
-        for (int i = 0; i < Math.min(40, queue.size()); i++) {
-            MediaSession.QueueItem qi = queue.get(i);
-            if (qi == null || qi.getDescription() == null) continue;
-            final long qid = qi.getQueueId();
-            boolean isCur = (activeId >= 0 && qid == activeId);
-            CharSequence rawTitle = qi.getDescription().getTitle();
-            CharSequence rawSub = qi.getDescription().getSubtitle();
-            String qt = rawTitle == null ? ("Trek #" + (i + 1)) : rawTitle.toString().trim();
-            String qs = rawSub == null ? "" : rawSub.toString().trim();
-
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.HORIZONTAL);
-            item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(14), dp(10), dp(14), dp(10));
-            item.setFocusable(true);
-            item.setClickable(true);
-            item.setNextFocusLeftId(tabQueueBtn != null ? tabQueueBtn.getId() : View.NO_ID);
-            styleQueueRow(item, isCur, false);
-
-            TextView num = label(isCur ? "♪" : String.valueOf(i + 1), 13f, 700, isCur ? 0xFF7DD3FC : 0x80FFFFFF);
-            num.setGravity(Gravity.CENTER);
-            item.addView(num, new LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            TextView tvT = label(qt, 14f, isCur ? 700 : 500, isCur ? 0xFFE0F2FE : Color.WHITE);
-            tvT.setSingleLine(true);
-            Marquee.apply(tvT);
-            col.addView(tvT);
-            if (!qs.isEmpty()) {
-                TextView tvS = label(qs, 11.5f, 400, 0xB8FFFFFF);
-                tvS.setSingleLine(true);
-                Marquee.apply(tvS);
-                col.addView(tvS);
-            }
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            clp.leftMargin = dp(8);
-            item.addView(col, clp);
-
-            final boolean fCur = isCur;
-            item.setOnFocusChangeListener((v, f) -> {
-                styleQueueRow(item, fCur, f);
-                tvT.setTextColor(f ? 0xFF0A0D14 : (fCur ? 0xFFE0F2FE : Color.WHITE));
-            });
-            item.setOnClickListener(v -> {
-                try {
-                    if (activeController != null) {
-                        activeController.getTransportControls().skipToQueueItem(qid);
-                        Toast.makeText(this, "Memutar: " + qt, Toast.LENGTH_SHORT).show();
-                    }
-                } catch (Throwable ignored) {
-                    Toast.makeText(this, "Tidak dapat melompat ke lagu ini", Toast.LENGTH_SHORT).show();
-                }
-            });
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            ilp.bottomMargin = dp(6);
-            queueContainer.addView(item, ilp);
-        }
-    }
-
-    private boolean focusFirstQueueItem() {
-        if (queueContainer == null) return false;
-        for (int i = 0; i < queueContainer.getChildCount(); i++) {
-            View child = queueContainer.getChildAt(i);
-            if (child != null && child.isFocusable()) {
-                child.requestFocus();
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void styleQueueRow(View row, boolean active, boolean focused) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        if (focused) {
-            bg.setColor(0xF5FFFFFF);
-            bg.setStroke(dp(1.2f), Color.WHITE);
-        } else if (active) {
-            bg.setColor(0x3838BDF8);
-            bg.setStroke(dp(1), 0x807DD3FC);
-        } else {
-            bg.setColor(0x18FFFFFF);
-            bg.setStroke(dp(1), 0x22FFFFFF);
-        }
-        row.setBackground(bg);
     }
 
     private void applyViewportEdgeFade() {
