@@ -89,6 +89,10 @@ final class NowPlaying {
     private String lastPkgIcon = "";
     private String lastLyricKey = "";
     private String lastDisplayedLyric = "";
+    private android.text.SpannableString activeLyricSpan;
+    private android.text.style.ForegroundColorSpan activeLitSpan;
+    private android.text.style.ForegroundColorSpan activeUnlitSpan;
+    private int lastLitUpTo = -1;
     private LyricsFetcher.Result currentLyrics;
 
     private final MediaSessionManager.OnActiveSessionsChangedListener sessionsListener =
@@ -385,6 +389,10 @@ final class NowPlaying {
         if (key.equals("|") || key.equals(lastLyricKey)) return;
         lastLyricKey = key;
         lastDisplayedLyric = "";
+        activeLyricSpan = null;
+        activeLitSpan = null;
+        activeUnlitSpan = null;
+        lastLitUpTo = -1;
         currentLyrics = LyricsFetcher.getCached(title, artist);
         if (currentLyrics != null) {
             updateLyricTicker(0L);
@@ -406,28 +414,74 @@ final class NowPlaying {
     private void updateLyricTicker(long posMs) {
         if (lyricView == null) return;
         if (currentLyrics == null || currentLyrics.isEmpty()) {
-            lyricView.setVisibility(View.GONE);
+            if (lyricView.getVisibility() != View.GONE) lyricView.setVisibility(View.GONE);
             return;
         }
         if (currentLyrics.instrumental) {
-            lyricView.setText("Instrumental");
-            lyricView.setVisibility(View.VISIBLE);
+            if (!"Instrumental".equals(lastDisplayedLyric)) {
+                lastDisplayedLyric = "Instrumental";
+                activeLyricSpan = null;
+                lastLitUpTo = -1;
+                lyricView.setText("Instrumental");
+            }
+            if (lyricView.getVisibility() != View.VISIBLE) lyricView.setVisibility(View.VISIBLE);
             return;
         }
         LyricsFetcher.Line ln = currentLyrics.activeLineAt(posMs);
         if (ln == null || ln.text == null || ln.text.isEmpty()) {
-            lyricView.setVisibility(View.GONE);
+            if (lyricView.getVisibility() != View.GONE) lyricView.setVisibility(View.GONE);
             return;
         }
         if (currentLyrics.synced && !ln.words.isEmpty()) {
-            lyricView.setText(LyricsFetcher.buildKaraokeSpan(ln, posMs, 0xFF7DD3FC, 0x7AFFFFFF));
+            int len = ln.text.length();
+            int litUpTo = 0;
+            long now = posMs + 120L;
+            for (LyricsFetcher.WordSpan ws : ln.words) {
+                if (now >= ws.startMs) {
+                    litUpTo = Math.max(litUpTo, Math.min(len, ws.endChar));
+                } else {
+                    break;
+                }
+            }
+            boolean lineChanged = !ln.text.equals(lastDisplayedLyric) || activeLyricSpan == null;
+            if (lineChanged) {
+                // Call setText ONLY ONCE per new line so Android's Marquee scroll never resets mid-sentence!
+                lastDisplayedLyric = ln.text;
+                activeLyricSpan = new android.text.SpannableString(ln.text);
+                activeUnlitSpan = new android.text.style.ForegroundColorSpan(0x7AFFFFFF);
+                activeLitSpan = new android.text.style.ForegroundColorSpan(0xFF7DD3FC);
+                activeLyricSpan.setSpan(activeUnlitSpan, 0, len, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (litUpTo > 0) {
+                    activeLyricSpan.setSpan(activeLitSpan, 0, litUpTo, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                lastLitUpTo = litUpTo;
+                lyricView.setText(activeLyricSpan, TextView.BufferType.SPANNABLE);
+            } else if (litUpTo != lastLitUpTo) {
+                // Mutate span in-place on the live Spannable text: updates karaoke color WITHOUT resetting marquee!
+                lastLitUpTo = litUpTo;
+                CharSequence cur = lyricView.getText();
+                if (cur instanceof android.text.Spannable) {
+                    android.text.Spannable sp = (android.text.Spannable) cur;
+                    if (activeLitSpan == null) {
+                        activeLitSpan = new android.text.style.ForegroundColorSpan(0xFF7DD3FC);
+                    }
+                    sp.removeSpan(activeLitSpan);
+                    if (litUpTo > 0) {
+                        sp.setSpan(activeLitSpan, 0, Math.min(sp.length(), litUpTo),
+                                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                    lyricView.invalidate();
+                }
+            }
         } else {
             if (!ln.text.equals(lastDisplayedLyric)) {
                 lastDisplayedLyric = ln.text;
+                activeLyricSpan = null;
+                lastLitUpTo = -1;
                 lyricView.setText(ln.text);
             }
         }
-        lyricView.setVisibility(View.VISIBLE);
+        if (lyricView.getVisibility() != View.VISIBLE) lyricView.setVisibility(View.VISIBLE);
     }
 
     private void updateProgressAndPauseExpiry() {

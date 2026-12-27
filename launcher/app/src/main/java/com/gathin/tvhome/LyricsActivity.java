@@ -108,6 +108,7 @@ public class LyricsActivity extends Activity {
     private final List<AppleMusicLineView> lineViews = new ArrayList<>();
     private int lastActiveIdx = -2;
     private boolean userScrolling;
+    private boolean wasUserScrolling;
     private long userScrollUntil;
     private long optimisticPosMs = -1L;
     private long optimisticUntil;
@@ -818,7 +819,7 @@ public class LyricsActivity extends Activity {
         int vh = lyricsScroll.getHeight();
         int sy = lyricsScroll.getScrollY();
         if (vh <= 0) return;
-        float topFade = dp(74);
+        float topFade = dp(52);
         float botFade = dp(104);
         for (AppleMusicLineView lv : lineViews) {
             float top = lv.getTop() - sy;
@@ -1031,7 +1032,9 @@ public class LyricsActivity extends Activity {
         if (currentLyrics != null && currentLyrics.synced && !lineViews.isEmpty()) {
             boolean scrollingNow = userScrolling && SystemClock.uptimeMillis() <= userScrollUntil;
             int idx = currentLyrics.activeIndexAt(pos);
-            if (idx != lastActiveIdx) {
+            boolean scrollModeChanged = (scrollingNow != wasUserScrolling);
+            wasUserScrolling = scrollingNow;
+            if (idx != lastActiveIdx || scrollModeChanged) {
                 int prevIdx = lastActiveIdx;
                 lastActiveIdx = idx;
                 for (int i = 0; i < lineViews.size(); i++) {
@@ -1039,19 +1042,14 @@ public class LyricsActivity extends Activity {
                 }
                 if (idx >= 0 && !scrollingNow) {
                     userScrolling = false;
-                    triggerWaveCascade(idx, prevIdx);
-                    smoothScrollToLine(idx);
-                }
-            } else if (scrollingNow) {
-                // am-lyrics user-scrolling mode: temporarily unblur & brighten lines for easy reading
-                for (int i = 0; i < lineViews.size(); i++) {
-                    lineViews.get(i).setTargetState(i == idx, i - idx, true);
+                    if (prevIdx != idx) {
+                        triggerWaveCascade(idx, prevIdx);
+                        smoothScrollToLine(idx);
+                    }
                 }
             }
-            // Update active line liquid sweep + neighboring smooth transitions
-            int lo = Math.max(0, idx - 4);
-            int hi = Math.min(lineViews.size() - 1, idx + 6);
-            for (int i = lo; i <= hi; i++) {
+            // Update active line liquid sweep + smooth single-source-of-truth alpha for all visible lines
+            for (int i = 0; i < lineViews.size(); i++) {
                 lineViews.get(i).tick(pos);
             }
 
@@ -1386,6 +1384,7 @@ public class LyricsActivity extends Activity {
         private float edgeFade = 1f;
 
         private boolean active;
+        private boolean lineUserScrolling;
         private float targetScale = 0.96f;
         private float curScale = 0.96f;
         private float targetAlpha = 0.42f;
@@ -1479,7 +1478,9 @@ public class LyricsActivity extends Activity {
          *  far (>5):   no software layer / blur (saves RAM just like am-lyrics viewport buffer!)
          */
         void setTargetState(boolean isActive, int signedDistance, boolean userScrolling) {
+            boolean stateChanged = (this.active != isActive);
             this.active = isActive;
+            this.lineUserScrolling = userScrolling;
             this.signedDist = signedDistance;
             if (!synced) return;
             if (userScrolling) {
@@ -1514,22 +1515,31 @@ public class LyricsActivity extends Activity {
             applyBlurLayer();
             setPivotX(blurPadPx);
             setPivotY(getHeight() * 0.5f);
-            // Smooth GPU-composited scale & alpha (does NOT re-rasterize software blur bitmap!)
-            animate().cancel();
-            animate()
-                    .scaleX(targetScale)
-                    .scaleY(targetScale)
-                    .alpha(targetAlpha * edgeFade)
-                    .setDuration(isActive ? 340L : 420L)
-                    .setInterpolator(new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f))
-                    .start();
+            // Only animate scale via ViewPropertyAnimator; alpha is driven exclusively by tick()/setEdgeFade()
+            // as a SINGLE source of truth so scrolling edge-fade NEVER fights an alpha animation!
+            setScaleX(targetScale);
+            setScaleY(targetScale);
             curScale = targetScale;
-            curAlpha = targetAlpha;
+            if (isActive && !userScrolling) {
+                // Active line snaps cleanly to full crisp white so transitions never look muddy/inconsistent
+                curAlpha = 1.0f;
+                setAlpha(1.0f);
+            } else if (stateChanged) {
+                invalidate();
+            }
+            applyEffectiveAlpha();
             invalidate();
         }
 
+        private void applyEffectiveAlpha() {
+            float want = (active && !lineUserScrolling) ? 1.0f : (curAlpha * edgeFade);
+            if (Math.abs(getAlpha() - want) > 0.005f) {
+                setAlpha(want);
+            }
+        }
+
         private void applyBlurLayer() {
-            float want = (curBlurDp > 0.2f && edgeFade > 0.08f) ? curBlurDp : 0f;
+            float want = (!active && curBlurDp > 0.2f && edgeFade > 0.08f) ? curBlurDp : 0f;
             if (Math.abs(want - appliedBlurDp) < 0.05f) return;
             appliedBlurDp = want;
             if (want > 0f) {
@@ -1549,7 +1559,16 @@ public class LyricsActivity extends Activity {
 
         void tick(long nowPosMs) {
             this.posMs = nowPosMs;
-            // Only redraw the ACTIVE line at 60fps — inactive blurred lines stay GPU-cached!
+            // Smoothly converge curAlpha toward targetAlpha (single source of truth, zero ViewPropertyAnimator race!)
+            float da = targetAlpha - curAlpha;
+            if (Math.abs(da) > 0.005f) {
+                curAlpha += da * 0.24f;
+                applyEffectiveAlpha();
+            } else if (curAlpha != targetAlpha) {
+                curAlpha = targetAlpha;
+                applyEffectiveAlpha();
+            }
+            // Only re-rasterize the ACTIVE line at 60fps — inactive blurred lines stay GPU-cached!
             if (active) invalidate();
         }
 
@@ -1557,7 +1576,7 @@ public class LyricsActivity extends Activity {
             float clamped = Math.max(0f, Math.min(1f, ef));
             if (Math.abs(clamped - edgeFade) > 0.01f) {
                 edgeFade = clamped;
-                setAlpha(targetAlpha * edgeFade);
+                applyEffectiveAlpha();
                 applyBlurLayer();
             }
         }
