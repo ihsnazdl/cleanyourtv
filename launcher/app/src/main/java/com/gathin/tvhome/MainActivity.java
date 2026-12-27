@@ -4169,15 +4169,34 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void animateWidgetSlide(View panel) {
         if (panel == null || !animations || reducedMotion) return;
+        // Keep the outer LiquidGlassWidgetLayout background, border, and specular sheen
+        // completely stationary — animate ONLY the inner content views clipped inside it.
         panel.animate().cancel();
-        panel.setAlpha(0.28f);
-        panel.setTranslationX(12f * density);
-        panel.animate()
-                .alpha(1f)
-                .translationX(0f)
-                .setDuration(220L)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
-                .start();
+        panel.setAlpha(1f);
+        panel.setTranslationX(0f);
+        if (panel instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) panel;
+            vg.setClipChildren(true);
+            vg.setClipToOutline(true);
+            float dx = 16f * density;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View ch = vg.getChildAt(i);
+                ch.animate().cancel();
+                if (ch.getVisibility() != View.VISIBLE) {
+                    ch.setAlpha(1f);
+                    ch.setTranslationX(0f);
+                    continue;
+                }
+                ch.setAlpha(0f);
+                ch.setTranslationX(dx);
+                ch.animate()
+                        .alpha(1f)
+                        .translationX(0f)
+                        .setDuration(240L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                        .start();
+            }
+        }
     }
 
     private void showChannelSourcesDialog() {
@@ -5589,9 +5608,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         int nowMin = PrayerHome.currentMinute();
         int nextIdx = PrayerHome.nextPrayerIndex(d, nowMin);
         String pKey = prayerSlide + "|" + nextIdx;
-        if (!lastPrayerSlideKey.isEmpty() && !lastPrayerSlideKey.equals(pKey)) {
-            animateWidgetSlide(prayerPanel);
-        }
+        boolean prayerSlideChanged = !lastPrayerSlideKey.isEmpty() && !lastPrayerSlideKey.equals(pKey);
         lastPrayerSlideKey = pKey;
         boolean darkInk = rightSideLight;
         int accent = rightAccentColor;
@@ -5651,6 +5668,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         showPrayerPager(prayerSlide, accent);
         prayerPanel.setVisibility(View.VISIBLE);
+        if (prayerSlideChanged) {
+            animateWidgetSlide(prayerPanel);
+        }
         if (lunar) lunarDate.setText(PrayerHome.hijriToday(d));
         if (!stopped) {
             int schedSec = PrayerHome.getSlideScheduleSec(this);

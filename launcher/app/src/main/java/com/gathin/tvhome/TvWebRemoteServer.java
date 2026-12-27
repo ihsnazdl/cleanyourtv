@@ -1353,15 +1353,15 @@ button{font-family:inherit;color:inherit}
 .corner:hover{background:var(--key-hover)}
 .corner:active{background:var(--key-active);transform:translateY(1px)}
 .c-tl{top:0;left:0}.c-tr{top:0;right:0}.c-bl{bottom:0;left:0}.c-br{bottom:0;right:0}
-.ring{position:relative;width:184px;height:184px;border-radius:50%;background:var(--bg);border:1px solid var(--line)}
-.dir{position:absolute;border:none;background:transparent;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-ctrl);transition:color .1s,background .1s}
+.ring{position:relative;width:184px;height:184px;border-radius:50%;background:var(--bg);border:1px solid var(--line);overflow:visible}
+.dir{position:absolute;z-index:2;border:none;background:transparent;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-ctrl);touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:color .1s,background .1s}
 .dir:hover{color:var(--accent);background:rgba(245,158,11,.12)}
 .dir:active{color:var(--accent);background:rgba(245,158,11,.22)}
-.d-up{top:4px;left:50%;transform:translateX(-50%);width:68px;height:52px}
-.d-dn{bottom:4px;left:50%;transform:translateX(-50%);width:68px;height:52px}
-.d-lt{left:4px;top:50%;transform:translateY(-50%);width:52px;height:68px}
-.d-rt{right:4px;top:50%;transform:translateY(-50%);width:52px;height:68px}
-.ok{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;border:2px solid var(--accent);background:var(--key);color:var(--ink);font-size:16px;font-weight:700;letter-spacing:.02em;transition:background .1s,color .1s}
+.d-up{top:2px;left:50%;transform:translateX(-50%);width:76px;height:56px}
+.d-dn{bottom:2px;left:50%;transform:translateX(-50%);width:76px;height:56px}
+.d-lt{left:2px;top:50%;transform:translateY(-50%);width:56px;height:76px}
+.d-rt{right:2px;top:50%;transform:translateY(-50%);width:56px;height:76px}
+.ok{position:absolute;z-index:3;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;border:2px solid var(--accent);background:var(--key);color:var(--ink);font-size:16px;font-weight:700;letter-spacing:.02em;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background .1s,color .1s}
 .ok:hover{background:var(--key-hover)}
 .ok:active{background:var(--accent);color:var(--accent-ink)}
 /* Volume / AI / Channel Rockers */
@@ -1815,7 +1815,7 @@ input::placeholder{color:var(--muted);opacity:.85}
       <div class="sheet-note" id="cmdNote" role="status" aria-live="polite"></div>
       <div class="chips" id="cmdChips"></div>
       <div class="sheet-foot">
-        <button type="button" class="btn" id="cmdOpenTv" onclick="openCmdScreen()">Buka di TV</button>
+        <button type="button" class="btn" id="cmdOpenTv" onclick="triggerTvVoice()">Aktifkan Suara TV</button>
         <button type="submit" class="btn primary" id="cmdSend">Kirim ke TV</button>
       </div>
     </form>
@@ -1908,10 +1908,15 @@ function k(c){
   pulse();
   var q=(c==='UP'||c==='DOWN'||c==='LEFT'||c==='RIGHT'||c==='OK');
   _keyQueue=_keyQueue.then(function(){
-    return fetch('/api/key',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c)})
+    var ctrl=window.AbortController?new AbortController():null;
+    var tm=ctrl?setTimeout(function(){ctrl.abort();},3500):null;
+    var opts={method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c)};
+    if(ctrl)opts.signal=ctrl.signal;
+    return fetch('/api/key',opts)
       .then(function(r){return r.json();})
       .then(function(j){if(j.ok===false||(!q&&j.msg&&j.msg!=='OK'))tip(j.msg,j.ok===false);})
-      .catch(function(){tip('Tidak dapat terhubung ke TV. Periksa koneksi Wi-Fi.',true);});
+      .catch(function(){tip('Tidak dapat terhubung ke TV. Periksa koneksi Wi-Fi.',true);})
+      .then(function(){if(tm)clearTimeout(tm);});
   });
 }
 function openCmd(mode){
@@ -2052,7 +2057,12 @@ function toggleMic(){
     note.classList.remove('err');
   }
 }
-document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.getElementById('cmdBg').classList.contains('open'))closeCmd();});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'){
+    if(document.getElementById('cmdBg').classList.contains('open'))closeCmd();
+    if(document.getElementById('pairBg').classList.contains('open'))closePair();
+  }
+});
 function go(p){post('/api/launch','pkg='+encodeURIComponent(p));}
 function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
 function med(c){post('/api/media','cmd='+encodeURIComponent(c),true);}

@@ -684,12 +684,14 @@ public class HomeKeyService extends AccessibilityService {
                 }
             }
 
-            // Fallback: try scrolling any scrollable container, then crisp gesture swipe
+            // Fallback: try scrolling a container matching direction (horizontal for LEFT/RIGHT, vertical for UP/DOWN)
             if (root != null) {
+                boolean wantHoriz = (dir == android.view.View.FOCUS_LEFT || dir == android.view.View.FOCUS_RIGHT);
                 int scrollAct = (dir == android.view.View.FOCUS_DOWN || dir == android.view.View.FOCUS_RIGHT || "CH_DOWN".equals(cmd))
                         ? android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                         : android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
-                android.view.accessibility.AccessibilityNodeInfo sc = findFirstScrollable(root, 0, new int[]{0});
+                android.view.accessibility.AccessibilityNodeInfo sc = findScrollableForAxis(root, wantHoriz, 0, new int[]{0});
+                if (sc == null) sc = findFirstScrollable(root, 0, new int[]{0});
                 if (sc != null && sc.performAction(scrollAct)) return "OK";
             }
 
@@ -763,6 +765,24 @@ public class HomeKeyService extends AccessibilityService {
         int n = node.getChildCount();
         for (int i = 0; i < n; i++) {
             android.view.accessibility.AccessibilityNodeInfo r = findFirstFocusable(node.getChild(i), depth + 1, seen);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findScrollableForAxis(
+            android.view.accessibility.AccessibilityNodeInfo node, boolean wantHoriz, int depth, int[] seen) {
+        if (node == null || depth > 12 || seen[0] > 180) return null;
+        seen[0]++;
+        if (node.isScrollable() && node.isVisibleToUser() && node.isEnabled()) {
+            CharSequence cls = node.getClassName();
+            String cs = cls == null ? "" : cls.toString().toLowerCase(java.util.Locale.ROOT);
+            boolean isHoriz = cs.contains("horizontal") || cs.contains("viewpager") || cs.contains("carousel");
+            if (wantHoriz == isHoriz) return node;
+        }
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) {
+            android.view.accessibility.AccessibilityNodeInfo r = findScrollableForAxis(node.getChild(i), wantHoriz, depth + 1, seen);
             if (r != null) return r;
         }
         return null;
