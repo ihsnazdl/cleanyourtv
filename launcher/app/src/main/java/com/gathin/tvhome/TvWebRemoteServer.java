@@ -921,6 +921,7 @@ final class TvWebRemoteServer {
             o.put("v2Paired", AtvRemoteV2.isPaired());
             o.put("v2Connected", AtvRemoteV2.isConnected());
             o.put("v2Pairing", AtvRemoteV2.isPairing());
+            o.put("v2Blocked", AtvRemoteV2.statusJson().optBoolean("selfBlocked", false));
             DeviceLocation.Info loc = DeviceLocation.get(appCtx);
             o.put("locAuto", loc.auto);
             o.put("locCity", loc.displayPlace());
@@ -1235,6 +1236,10 @@ final class TvWebRemoteServer {
         out.write(h.toString().getBytes(StandardCharsets.UTF_8));
         out.write(bytes);
         out.flush();
+    }
+
+    static String detectIpPublic(Context ctx) {
+        return detectIp(ctx);
     }
 
     private static String detectIp(Context ctx) {
@@ -1946,8 +1951,9 @@ function triggerTvVoice(){
     .catch(function(){tip('Gagal menghubungi TV.',true);});
 }
 function openPair(){
-  var bg=document.getElementById('pairBg'),note=document.getElementById('pairNote'),rb=document.getElementById('pairResetBtn');
+  var bg=document.getElementById('pairBg'),note=document.getElementById('pairNote'),rb=document.getElementById('pairResetBtn'),pd=document.getElementById('pairDesc');
   note.textContent='';note.classList.remove('err');
+  if(pd&&window._v2Blocked){pd.textContent='STB ini memakai AtvRemoteService v4.6 yang menolak koneksi port 6466 dari IP STB sendiri (127.0.0.1 / IP lokal). Pairing PIN berhasil, tetapi kontrol D-pad Web Remote otomatis memakai Mode Aksesibilitas + Touchpad Mouse. Untuk hardware D-pad penuh di Netflix/YouTube, gunakan aplikasi Android TV Remote/Google TV dari HP atau perbarui Remote Service ke v5+.';}
   if(rb)rb.style.display=window._v2Paired?'inline-flex':'none';
   bg.classList.add('open');
   if(!window._v2Paired)startPair();
@@ -2146,12 +2152,15 @@ async function load(){
     setToggle('acBtn','AutoClean',!!j.weeklyClean);
     var wr=document.getElementById('wpReset');if(wr){wr.disabled=!j.hasWallpaper;wr.textContent=j.hasWallpaper?'Reset Wallpaper ke Default':'Wallpaper Default Aktif';}
     window._v2Paired=!!j.v2Paired;
+    window._v2Blocked=!!j.v2Blocked;
     var vb=document.getElementById('v2Bar'),vt=document.getElementById('v2Txt'),vbtn=document.getElementById('v2Btn');
     if(vb&&vt&&vbtn){
       var vOn=!!(j.v2Paired&&j.v2Connected);
       vb.classList.toggle('on',vOn);
-      vt.textContent=vOn?'Remote Penuh Aktif (TV v2)':(j.v2Paired?'Remote Penuh: Menyambungkan...':'Remote Penuh: Belum dipasangkan');
-      vbtn.textContent=j.v2Paired?'Kelola':'Pasang PIN';
+      if(vOn){vt.textContent='Remote Penuh Aktif (TV v2)';vbtn.textContent='Kelola';}
+      else if(j.v2Blocked){vt.textContent='Mode Aksesibilitas (STB v4.6 blokir port 6466 lokal)';vbtn.textContent='Info';}
+      else if(j.v2Paired){vt.textContent='Remote Penuh: Menyambungkan...';vbtn.textContent='Kelola';}
+      else{vt.textContent='Remote Penuh: Belum dipasangkan';vbtn.textContent='Pasang PIN';}
     }
     var lb=document.getElementById('locBadge'),li=document.getElementById('locInfo'),la=document.getElementById('locAutoBtn');
     if(lb&&j.locMode)lb.textContent=j.locAuto?'Otomatis':'Manual';

@@ -81,6 +81,7 @@ final class AtvRemoteV2 {
     private static volatile int protoVer = 1;
     private static volatile boolean connected;
     private static volatile boolean pairing;
+    private static volatile boolean selfBlocked;
     private static volatile int pairProtoVer = 1;
     private static volatile String lastError = "";
     private static volatile String serverName = "";
@@ -94,6 +95,7 @@ final class AtvRemoteV2 {
     private static SSLSocket remoteSock;
     private static OutputStream remoteOut;
     private static volatile boolean v1Configured;
+    private static int v1Counter;
     private static volatile int activeFeatures = DESIRED_FEATURES;
     private static volatile int imeCounter;
     private static volatile int imeFieldCounter;
@@ -130,6 +132,7 @@ final class AtvRemoteV2 {
             o.put("paired", paired);
             o.put("connected", isConnected());
             o.put("pairing", pairing);
+            o.put("selfBlocked", selfBlocked);
             o.put("proto", protoVer);
             o.put("pinLen", getPinLength());
             o.put("serverName", serverName == null ? "" : serverName);
@@ -171,13 +174,37 @@ final class AtvRemoteV2 {
         ks.setKeyEntry("atv", priv, new char[0], new Certificate[]{cert});
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, new char[0]);
+        final javax.net.ssl.X509KeyManager baseKm = (javax.net.ssl.X509KeyManager) kmf.getKeyManagers()[0];
+        javax.net.ssl.KeyManager[] kms = new javax.net.ssl.KeyManager[]{
+                new javax.net.ssl.X509KeyManager() {
+                    @Override public String[] getClientAliases(String keyType, java.security.Principal[] issuers) {
+                        return new String[]{"atv"};
+                    }
+                    @Override public String chooseClientAlias(String[] keyType, java.security.Principal[] issuers, java.net.Socket socket) {
+                        Log.i(TAG, "chooseClientAlias types=" + Arrays.toString(keyType) + " -> atv");
+                        return "atv";
+                    }
+                    @Override public String[] getServerAliases(String keyType, java.security.Principal[] issuers) {
+                        return baseKm.getServerAliases(keyType, issuers);
+                    }
+                    @Override public String chooseServerAlias(String keyType, java.security.Principal[] issuers, java.net.Socket socket) {
+                        return baseKm.chooseServerAlias(keyType, issuers, socket);
+                    }
+                    @Override public X509Certificate[] getCertificateChain(String alias) {
+                        return baseKm.getCertificateChain(alias);
+                    }
+                    @Override public PrivateKey getPrivateKey(String alias) {
+                        return baseKm.getPrivateKey(alias);
+                    }
+                }
+        };
         TrustManager[] tm = new TrustManager[]{new X509TrustManager() {
             @Override public void checkClientTrusted(X509Certificate[] chain, String authType) {}
             @Override public void checkServerTrusted(X509Certificate[] chain, String authType) {}
             @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
         }};
-        SSLContext ctx = SSLContext.getInstance("TLS");
-        ctx.init(kmf.getKeyManagers(), tm, new SecureRandom());
+        SSLContext ctx = SSLContext.getInstance("TLSv1.3");
+        ctx.init(kms, tm, new SecureRandom());
         clientCert = cert;
         sslCtx = ctx;
     }
@@ -440,6 +467,7 @@ final class AtvRemoteV2 {
         paired = false;
         pairing = false;
         connected = false;
+        selfBlocked = false;
         v1Configured = false;
         lastError = "";
         closePairSock();
@@ -460,14 +488,20 @@ final class AtvRemoteV2 {
                 try {
                     synchronized (WRITE_LOCK) {
                         if (remoteOut == null) return;
-                        byte[] press = {1, 2, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, code};
+                        int c = v1Counter++;
+                        byte[] press = {1, 2, 0, 16, 0, 0, 0, 0,
+                                (byte) ((c >> 24) & 0xFF), (byte) ((c >> 16) & 0xFF), (byte) ((c >> 8) & 0xFF), (byte) (c & 0xFF),
+                                0, 0, 0, 0, 0, 0, 0, code};
                         remoteOut.write(press);
                         remoteOut.flush();
                     }
                     Thread.sleep(45L);
                     synchronized (WRITE_LOCK) {
                         if (remoteOut == null) return;
-                        byte[] release = {1, 2, 0, 16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, code};
+                        int c = v1Counter++;
+                        byte[] release = {1, 2, 0, 16, 0, 0, 0, 0,
+                                (byte) ((c >> 24) & 0xFF), (byte) ((c >> 16) & 0xFF), (byte) ((c >> 8) & 0xFF), (byte) (c & 0xFF),
+                                0, 0, 0, 1, 0, 0, 0, code};
                         remoteOut.write(release);
                         remoteOut.flush();
                     }
@@ -529,42 +563,75 @@ final class AtvRemoteV2 {
         if (remoteLoopThread != null && remoteLoopThread.isAlive()) return;
         shuttingDown = false;
         remoteLoopThread = new Thread(() -> {
-            long backoffMs = 800L;
+            long backoffMs = 1000L;
+            boolean useLanIp = false;
+            int handshakeFails = 0;
             while (paired && !shuttingDown) {
+                String stage = "connect";
+                String targetHost = HOST;
+                if (useLanIp) {
+                    String ip = TvWebRemoteServer.detectIpPublic(appCtx);
+                    if (ip != null && !ip.isEmpty()) targetHost = ip;
+                }
                 try {
                     ensureIdentity();
                     SSLSocket s = (SSLSocket) sslCtx.getSocketFactory().createSocket();
                     s.setTcpNoDelay(true);
                     s.setSoTimeout(protoVer == 1 ? 0 : 30_000);
-                    s.connect(new InetSocketAddress(HOST, REMOTE_PORT), 4000);
+                    s.connect(new InetSocketAddress(targetHost, REMOTE_PORT), 4000);
+                    stage = "handshake";
+                    Log.i(TAG, "Connecting " + targetHost + ":" + REMOTE_PORT + " (v" + protoVer + ")");
                     s.startHandshake();
+                    handshakeFails = 0;
+                    selfBlocked = false;
+                    Log.i(TAG, "TLS handshake OK (" + s.getSession().getProtocol() + ", " + targetHost + ", v" + protoVer + ")");
                     synchronized (WRITE_LOCK) {
                         remoteSock = s;
                         remoteOut = s.getOutputStream();
                         v1Configured = false;
+                        v1Counter = 0;
                     }
                     InputStream in = s.getInputStream();
-                    Log.i(TAG, "Connected to Android TV Remote v" + protoVer + " port " + REMOTE_PORT);
                     backoffMs = 1000L;
 
                     if (protoVer == 1) {
+                        stage = "v1-config";
                         synchronized (WRITE_LOCK) {
                             remoteOut.write(V1_CONFIG);
                             remoteOut.flush();
                         }
                         byte[] buf = new byte[1024];
                         while (paired && !shuttingDown && !s.isClosed()) {
+                            stage = "v1-read";
                             int n = in.read(buf);
-                            if (n < 0) break;
-                            if (!v1Configured && n >= 3 && buf[0] == 1 && buf[1] == 7 && buf[2] == 0) {
-                                v1Configured = true;
-                                connected = true;
-                                lastError = "";
-                                Log.i(TAG, "Remote v1 ACTIVE on port " + REMOTE_PORT);
+                            if (n < 0) {
+                                Log.w(TAG, "v1 read EOF after cfg=" + v1Configured);
+                                break;
+                            }
+                            if (n >= 4 && buf[0] == 1 && buf[1] == 20 && buf[2] == 0 && buf[3] == 0) {
+                                synchronized (WRITE_LOCK) {
+                                    if (remoteOut != null) {
+                                        remoteOut.write(new byte[]{1, 21, 0, 0});
+                                        remoteOut.flush();
+                                    }
+                                }
+                                continue;
+                            }
+                            if (!v1Configured) {
+                                StringBuilder hx = new StringBuilder();
+                                for (int i = 0; i < Math.min(n, 32); i++) hx.append(String.format(Locale.US, "%02x", buf[i]));
+                                Log.i(TAG, "v1 recv (" + n + "): " + hx);
+                                if (n >= 3 && buf[0] == 1 && (buf[1] == 7 || buf[1] == 27 || buf[1] == 36 || buf[1] == 38)) {
+                                    v1Configured = true;
+                                    connected = true;
+                                    lastError = "";
+                                    Log.i(TAG, "Remote v1 ACTIVE on port " + REMOTE_PORT);
+                                }
                             }
                         }
                     } else {
                         while (paired && !shuttingDown && !s.isClosed()) {
+                            stage = "v2-read";
                             byte[] frame = readVarintFrame(in);
                             handleRemoteV2Message(frame);
                         }
@@ -572,8 +639,18 @@ final class AtvRemoteV2 {
                 } catch (Throwable t) {
                     String m = t.getMessage();
                     if (paired) {
-                        lastError = m == null ? "Terputus" : m;
-                        Log.w(TAG, "Remote loop disconnected: " + lastError);
+                        lastError = stage + ": " + (m == null ? t.getClass().getSimpleName() : m);
+                        Log.w(TAG, "Remote loop disconnected [" + stage + "]: " + lastError);
+                        if ("handshake".equals(stage) || "connect".equals(stage)) {
+                            useLanIp = !useLanIp;
+                            handshakeFails++;
+                            if (protoVer == 1 && handshakeFails >= 2) {
+                                selfBlocked = true;
+                                lastError = "AtvRemoteService v4.6 menolak koneksi dari IP STB sendiri di port 6466";
+                                Log.w(TAG, "Stopping v1 reconnect loop: " + lastError);
+                                break;
+                            }
+                        }
                     }
                 } finally {
                     closeRemoteSock();
