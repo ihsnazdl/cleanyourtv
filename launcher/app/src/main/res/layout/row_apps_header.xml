@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingStart="6dp"
+    android:paddingEnd="6dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="6dp"
+    android:focusable="false"
+    android:clickable="false">
+
+    <TextView
+        android:id="@+id/appsHeaderTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:singleLine="true"
+        android:ellipsize="marquee"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:scrollHorizontally="true"
+        android:textColor="#E6FFFFFF"
+        android:textSize="15sp"
+        android:fontFamily="@string/font_medium"
+        android:letterSpacing="0.02"
+        android:text="Semua Aplikasi" />
+</LinearLayout>

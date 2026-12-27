@@ -7065,8 +7065,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      *  low-memory TV the app can push the launcher out of memory, and an apply() still in flight was lost then, so
      *  every Home press opened the app again. */
     private boolean openLiveTvAfterBoot() {
-        String app = openOnStartChoice ? getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
-                .getString(OpenOnStart.KEY, "") : "";
+        String app = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
+                .getString(OpenOnStart.KEY, "");
         if (!bootToLiveTv && app.isEmpty()) return false;
         int boot = OpenOnStart.boot(this);
         SharedPreferences prefs = getSharedPreferences(OpenOnStart.BOOT_PREFS, MODE_PRIVATE);
@@ -7661,6 +7661,85 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         rows.addView(row);
     }
 
+    private String startOnBootSummary() {
+        String pkg = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getString(OpenOnStart.KEY, "");
+        if (pkg == null || pkg.isEmpty()) return LauncherLocale.pick(this, "Mati", "Off");
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Throwable ignored) {
+            return pkg;
+        }
+    }
+
+    private void showStartOnBootDialog() {
+        PackageManager pm = getPackageManager();
+        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+        List<ResolveInfo> list = new ArrayList<>(pm.queryIntentActivities(query, 0));
+        Intent fallback = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        list.addAll(pm.queryIntentActivities(fallback, 0));
+        List<String[]> apps = new ArrayList<>();
+        String self = getPackageName();
+        for (ResolveInfo r : list) {
+            String pkg = r.activityInfo.packageName;
+            if (self.equals(pkg)) continue;
+            boolean seen = false;
+            for (String[] a : apps) if (a[1].equals(pkg)) { seen = true; break; }
+            if (!seen) apps.add(new String[]{r.loadLabel(pm).toString(), pkg});
+        }
+        java.util.Collections.sort(apps, (a, b) -> a[0].compareToIgnoreCase(b[0]));
+        String[] labels = new String[apps.size() + 1];
+        labels[0] = LauncherLocale.pick(this, "Mati (Tetap di Beranda)", "Off (Stay on Home)");
+        SharedPreferences prefs = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE);
+        String current = prefs.getString(OpenOnStart.KEY, "");
+        int checked = 0;
+        for (int i = 0; i < apps.size(); i++) {
+            labels[i + 1] = apps.get(i)[0];
+            if (apps.get(i)[1].equals(current)) checked = i + 1;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(LauncherLocale.pick(this, "Start on Boot (Buka Aplikasi Saat TV Nyala)", "Start on Boot"))
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which == 0) {
+                        prefs.edit().remove(OpenOnStart.KEY).apply();
+                        Toast.makeText(this, LauncherLocale.pick(this,
+                                "Start on Boot dimatikan (buka Beranda)", "Start on Boot disabled"), Toast.LENGTH_SHORT).show();
+                    } else {
+                        String pickedPkg = apps.get(which - 1)[1];
+                        String pickedName = apps.get(which - 1)[0];
+                        OpenOnStart.skipThisBoot(this);
+                        prefs.edit().putString(OpenOnStart.KEY, pickedPkg).apply();
+                        Toast.makeText(this, LauncherLocale.pick(this,
+                                "Saat TV menyala akan membuka: " + pickedName,
+                                "On boot, TV will open: " + pickedName), Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showLauncherLanguageDialog() {
+        String current = LauncherLocale.getOverride(this);
+        String[] labels = new String[LauncherLocale.CHOICES.length];
+        int checked = 0;
+        for (int i = 0; i < LauncherLocale.CHOICES.length; i++) {
+            labels[i] = LauncherLocale.CHOICES[i][1];
+            if (LauncherLocale.CHOICES[i][0].equalsIgnoreCase(current)) checked = i;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(LauncherLocale.pick(this, "Pilih Bahasa Launcher", "Launcher Language"))
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    String tag = LauncherLocale.CHOICES[which][0];
+                    LauncherLocale.setOverride(this, tag);
+                    Toast.makeText(this, LauncherLocale.displayName(tag), Toast.LENGTH_SHORT).show();
+                    recreate();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     private void showSettingsMenu() {
         View anchor = btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
                 ? btnControlCenter : findViewById(R.id.btnSettings);
@@ -7669,7 +7748,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         PopupWindow popup = glassPopup(panel, (int) (220 * density));
         if (!launcherSettingsButton) addSettingsMenuRow(rows, popup, R.string.launcher_settings, () -> startActivityForResult(
                 new Intent(this, LauncherSettingsActivity.class), LAUNCHER_SETTINGS_REQUEST));
-        addSettingsMenuTextRow(rows, popup, "Lokasi TV (Otomatis / Manual)", this::showLocationSettingsDialog);
+        addSettingsMenuTextRow(rows, popup, LauncherLocale.pick(this,
+                "Lokasi TV (Otomatis / Manual)", "TV Location (Auto / Manual)"), this::showLocationSettingsDialog);
+        addSettingsMenuTextRow(rows, popup, LauncherLocale.pick(this,
+                "Bahasa Launcher: " + LauncherLocale.summaryLabel(this),
+                "Launcher Language: " + LauncherLocale.summaryLabel(this)), this::showLauncherLanguageDialog);
+        addSettingsMenuTextRow(rows, popup, "Start on Boot: " + startOnBootSummary(), this::showStartOnBootDialog);
         // Firmware that ships its own settings app next to the AOSP one (Xiaomi China is one): the
         // vendor app holds pages the AOSP settings has no row for, such as Account & Security with
         // the ADB switch. Offered here only while one of them is installed.

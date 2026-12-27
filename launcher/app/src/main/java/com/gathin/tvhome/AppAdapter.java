@@ -433,29 +433,42 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return !singleRow && !reordering && pinnedChannel != null && items.size() >= dockSize;
     }
 
+    boolean hasAppsHeader() {
+        return !singleRow && !reordering && items.size() > dockSize;
+    }
+
     int pinnedChannelPosition() { return dockSize; }
+
+    int appsHeaderPosition() { return dockSize + (hasPinnedChannel() ? 1 : 0); }
 
     boolean isPinnedChannelAt(int adapterPos) {
         return hasPinnedChannel() && adapterPos == dockSize;
     }
 
+    boolean isAppsHeaderAt(int adapterPos) {
+        return hasAppsHeader() && adapterPos == appsHeaderPosition();
+    }
+
+    private int extraAboveGrid() {
+        return (hasPinnedChannel() ? 1 : 0) + (hasAppsHeader() ? 1 : 0);
+    }
+
     int appIndexAt(int adapterPos) {
         if (adapterPos < 0) return -1;
-        if (!hasPinnedChannel()) return adapterPos < items.size() ? adapterPos : -1;
-        if (adapterPos < dockSize) return adapterPos;
-        if (adapterPos == dockSize) return -1;
-        int idx = adapterPos - 1;
-        return idx < items.size() ? idx : -1;
+        if (adapterPos < dockSize) return adapterPos < items.size() ? adapterPos : -1;
+        if (isPinnedChannelAt(adapterPos) || isAppsHeaderAt(adapterPos)) return -1;
+        int idx = adapterPos - extraAboveGrid();
+        return idx >= dockSize && idx < items.size() ? idx : -1;
     }
 
     int adapterPosOfApp(int appIndex) {
-        if (!hasPinnedChannel() || appIndex < dockSize) return appIndex;
-        return appIndex + 1;
+        if (appIndex < dockSize) return appIndex;
+        return appIndex + extraAboveGrid();
     }
 
     int channelCount() { return reordering ? 0 : channelRows.size(); }
 
-    int libraryPosition() { return items.size() + (hasPinnedChannel() ? 1 : 0); }
+    int libraryPosition() { return items.size() + extraAboveGrid(); }
 
     int firstChannelPosition() { return libraryPosition() + (showLibrary ? 1 : 0); }
 
@@ -466,7 +479,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     boolean isFullWidthAt(int position) {
-        return isPinnedChannelAt(position) || isLibraryAt(position) || isChannelAt(position);
+        return isPinnedChannelAt(position) || isAppsHeaderAt(position) || isLibraryAt(position) || isChannelAt(position);
     }
 
     /** Lets go of every tile and its artwork (Home is in the background and memory is short). */
@@ -478,6 +491,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @NonNull
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        if (viewType == 3) {
+            View hdr = LayoutInflater.from(ctx).inflate(R.layout.row_apps_header, parent, false);
+            return new RecyclerView.ViewHolder(hdr) {};
+        }
         if (viewType == 2) {
             View row = LayoutInflater.from(ctx).inflate(R.layout.row_tv_channel, parent, false);
             return new TvChannels.RowHolder(row, tvChannels, channelNav);
@@ -544,6 +561,14 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @Override
     @SuppressWarnings("deprecation")
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+        if (isAppsHeaderAt(position)) {
+            TextView tv = holder.itemView.findViewById(R.id.appsHeaderTitle);
+            if (tv != null) {
+                tv.setText(LauncherLocale.pick(ctx, "Semua Aplikasi", "All Apps"));
+                Marquee.apply(tv);
+            }
+            return;
+        }
         if (isLibraryAt(position)) return;
         if (isPinnedChannelAt(position)) {
             ((TvChannels.RowHolder) holder).bind(pinnedChannel, -2);
@@ -663,7 +688,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public int getItemCount() {
-        return items.size() + (hasPinnedChannel() ? 1 : 0) + (showLibrary ? 1 : 0) + channelCount();
+        return items.size() + extraAboveGrid() + (showLibrary ? 1 : 0) + channelCount();
     }
 
     int appCount() { return items.size(); }
@@ -671,6 +696,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     boolean isLibraryAt(int position) { return showLibrary && position == libraryPosition(); }
 
     @Override public int getItemViewType(int position) {
+        if (isAppsHeaderAt(position)) return 3;
         if (isLibraryAt(position)) return 1;
         if (isPinnedChannelAt(position) || isChannelAt(position)) return 2;
         return 0;
@@ -683,6 +709,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public long getItemId(int position) {
+        if (isAppsHeaderAt(position)) return Long.MIN_VALUE + 1;
         if (isLibraryAt(position)) return Long.MIN_VALUE;
         if (isPinnedChannelAt(position)) return Long.MIN_VALUE + 2;
         if (isChannelAt(position)) return Long.MIN_VALUE + 10 + channelRows.get(position - firstChannelPosition()).id;
