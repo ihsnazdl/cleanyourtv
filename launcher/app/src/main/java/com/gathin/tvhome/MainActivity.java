@@ -25,6 +25,7 @@ import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -281,7 +282,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private LinearLayout racePager;
     private View prayerPanel, prayerBar, prayerAyahBar;
     private View prayerScheduleGroup, prayerAyahGroup;
-    private TextView prayerKicker, prayerHeadline, prayerCountdown, prayerRow1, prayerRow2;
+    private TextView prayerKicker, prayerHeadline, prayerCountdown;
+    private LinearLayout prayerPillsRow;
+    private final LinearLayout[] prayerPillViews = new LinearLayout[5];
+    private final TextView[] prayerPillLabels = new TextView[5];
+    private final TextView[] prayerPillTimes = new TextView[5];
     private TextView prayerAyahKicker, prayerAyahArabic, prayerAyahTranslation, prayerHint;
     private LinearLayout prayerPager;
     private int prayerSlide = 0; // 0=Jadwal Sholat (+ Arab), 1=Potongan Ayat Pilihan
@@ -1213,8 +1218,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         prayerKicker = findViewById(R.id.prayerKicker);
         prayerHeadline = findViewById(R.id.prayerHeadline);
         prayerCountdown = findViewById(R.id.prayerCountdown);
-        prayerRow1 = findViewById(R.id.prayerRow1);
-        prayerRow2 = findViewById(R.id.prayerRow2);
+        prayerPillsRow = findViewById(R.id.prayerPillsRow);
         prayerAyahKicker = findViewById(R.id.prayerAyahKicker);
         prayerAyahArabic = findViewById(R.id.prayerAyahArabic);
         prayerAyahTranslation = findViewById(R.id.prayerAyahTranslation);
@@ -5650,6 +5654,105 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
+    private void bindPrayerPills(PrayerHome.Data d, int nextIdx, boolean darkInk) {
+        if (prayerPillsRow == null || d == null || d.times == null) return;
+        int[] order = {0, 2, 3, 4, 5}; // Subuh, Dzuhur, Ashar, Maghrib, Isya
+        int activeIdx = (nextIdx == PrayerHome.IMSAK_INDEX || nextIdx < 0) ? 0 : nextIdx;
+        if (prayerPillsRow.getChildCount() != 5) {
+            prayerPillsRow.removeAllViews();
+            int gap = Math.round(5 * density);
+            int padV = Math.round(4 * density);
+            int padH = Math.round(4 * density);
+            for (int i = 0; i < 5; i++) {
+                LinearLayout pill = new LinearLayout(this);
+                pill.setOrientation(LinearLayout.VERTICAL);
+                pill.setGravity(Gravity.CENTER);
+                pill.setPadding(padH, padV, padH, padV);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (i < 4) lp.setMarginEnd(gap);
+
+                TextView lbl = new TextView(this);
+                lbl.setSingleLine(true);
+                lbl.setGravity(Gravity.CENTER);
+                lbl.setIncludeFontPadding(false);
+                lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.2f);
+                lbl.setLetterSpacing(0.05f);
+                lbl.setAllCaps(true);
+                try {
+                    lbl.setTypeface(getResources().getFont(R.font.google_sans_flex));
+                } catch (Throwable ignored) {}
+                pill.addView(lbl, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                TextView tm = new TextView(this);
+                tm.setSingleLine(true);
+                tm.setGravity(Gravity.CENTER);
+                tm.setIncludeFontPadding(false);
+                tm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+                tm.setLetterSpacing(0.01f);
+                try {
+                    Typeface base = getResources().getFont(R.font.google_sans_flex);
+                    tm.setTypeface(Build.VERSION.SDK_INT >= 28 ? Typeface.create(base, 700, false) : base,
+                            Build.VERSION.SDK_INT >= 28 ? Typeface.NORMAL : Typeface.BOLD);
+                } catch (Throwable ignored) {
+                    tm.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+                }
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tlp.topMargin = Math.round(1.5f * density);
+                pill.addView(tm, tlp);
+
+                prayerPillViews[i] = pill;
+                prayerPillLabels[i] = lbl;
+                prayerPillTimes[i] = tm;
+                prayerPillsRow.addView(pill, lp);
+            }
+        }
+
+        float rad = 10f * density;
+        int strokePx = Math.max(1, Math.round(1f * density));
+        for (int i = 0; i < 5; i++) {
+            int pIdx = order[i];
+            boolean isActive = (pIdx == activeIdx);
+            LinearLayout pill = prayerPillViews[i];
+            TextView lbl = prayerPillLabels[i];
+            TextView tm = prayerPillTimes[i];
+            if (pill == null || lbl == null || tm == null) continue;
+
+            lbl.setText(PrayerHome.label(pIdx).toUpperCase(Locale.ROOT));
+            tm.setText(pIdx < d.times.length && d.times[pIdx] != null ? d.times[pIdx] : "--:--");
+
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(rad);
+            if (isActive) {
+                // Bright frosted white pill like the reference image
+                bg.setColor(0xEBFFFFFF);
+                bg.setStroke(strokePx, 0xFFFFFFFF);
+                lbl.setTextColor(0xCC334155);
+                tm.setTextColor(0xFF0B1220);
+                lbl.setShadowLayer(0f, 0f, 0f, 0);
+                tm.setShadowLayer(0f, 0f, 0f, 0);
+            } else if (darkInk) {
+                bg.setColor(0x220F172A);
+                bg.setStroke(strokePx, 0x3D0F172A);
+                lbl.setTextColor(0xB80F172A);
+                tm.setTextColor(0xFF0F172A);
+                lbl.setShadowLayer(0f, 0f, 0f, 0);
+                tm.setShadowLayer(0f, 0f, 0f, 0);
+            } else {
+                // Translucent Liquid Glass rimmed pill
+                bg.setColor(0x26FFFFFF);
+                bg.setStroke(strokePx, 0x56FFFFFF);
+                lbl.setTextColor(0xD9FFFFFF);
+                tm.setTextColor(0xFFFFFFFF);
+                lbl.setShadowLayer(2f, 0f, 1f, 0x55000000);
+                tm.setShadowLayer(3f, 0f, 1f, 0x66000000);
+            }
+            pill.setBackground(bg);
+        }
+    }
+
     private void updatePrayerPanel() {
         handler.removeCallbacks(prayerRotateTick);
         if (prayerPanel == null || prayerHome == null) return;
@@ -5681,21 +5784,23 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             prayerAyahBar.setBackground(abar);
         }
 
-        // Slide 1 data (Jadwal Sholat + Arabic prayer name like the floating popup)
+        // Slide 1 data (Jadwal Sholat + Arabic prayer name + 5 Liquid Glass pills)
         String city = d.place.isEmpty() ? "JADWAL SHOLAT" : "JADWAL SHOLAT · " + d.place.toUpperCase(Locale.ROOT);
         prayerKicker.setTextColor(darkInk ? 0xD90B0F17 : 0xE6FFFFFF);
         prayerKicker.setShadowLayer(darkInk ? 0f : 4f, 0f, darkInk ? 0f : 1.5f, darkInk ? 0 : 0xCC000000);
         prayerKicker.setText(city);
+        Marquee.apply(prayerKicker);
         prayerHeadline.setTextColor(darkInk ? 0xFA0B0F17 : 0xFFFFFFFF);
         prayerHeadline.setShadowLayer(darkInk ? 0f : 7f, 0f, darkInk ? 0f : 2f, darkInk ? 0 : 0xDD000000);
         prayerHeadline.setText(PrayerHome.headlineWithArabic(d, nowMin, darkInk, accent));
+        Marquee.apply(prayerHeadline);
         prayerCountdown.setTextColor(accent);
         prayerCountdown.setShadowLayer(darkInk ? 0f : 5f, 0f, darkInk ? 0f : 1.5f, darkInk ? 0 : 0xCC000000);
         prayerCountdown.setText(PrayerHome.countdownText(d, nowMin));
-        prayerRow1.setShadowLayer(darkInk ? 0f : 4f, 0f, darkInk ? 0f : 1.5f, darkInk ? 0 : 0xCC000000);
-        prayerRow1.setText(PrayerHome.formatRow(d, new int[]{PrayerHome.IMSAK_INDEX, 0, 2}, nextIdx, darkInk, accent));
-        prayerRow2.setShadowLayer(darkInk ? 0f : 4f, 0f, darkInk ? 0f : 1.5f, darkInk ? 0 : 0xCC000000);
-        prayerRow2.setText(PrayerHome.formatRow(d, new int[]{3, 4, 5}, nextIdx, darkInk, accent));
+        bindPrayerPills(d, nextIdx, darkInk);
+        if (prayerHint != null) {
+            prayerHint.setTextColor(darkInk ? 0x8C0B0F17 : 0x8CFFFFFF);
+        }
 
         // Slide 2 data (Potongan Ayat Pilihan + Terjemahan Bahasa Indonesia — live Kemenag RI pool)
         if (prayerAyahGroup != null && PrayerHome.ayahCount() > 0) {

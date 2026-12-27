@@ -595,146 +595,54 @@
         </LinearLayout>
     </com.gathin.tvhome.LiquidGlassWidgetLayout>
 
-    <!-- Widget 3: Dedicated Prayer Times panel (Kemenag RI · 2 slides: Jadwal + Arabic, & Ayat Pilihan) -->
+    <!-- Widget 3: Dedicated Prayer Times panel (Kemenag RI · 2 slides: Jadwal + Pills, & Ayat Pilihan) -->
     <com.gathin.tvhome.LiquidGlassWidgetLayout
         android:id="@+id/prayerPanel"
-        android:layout_width="384dp"
+        android:layout_width="414dp"
         android:layout_height="128dp"
         android:minHeight="128dp"
         android:layout_marginEnd="16dp"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="7dp"
+        android:paddingTop="8dp"
         android:paddingBottom="7dp"
-        android:gravity="center_vertical"
+        android:gravity="center_vertical|start"
         android:orientation="vertical"
         android:focusable="true"
         android:clickable="true"
         android:visibility="gone">
 
-        <!-- Slide 1: Next prayer with Arabic name, countdown, and 6 daily times -->
+        <!-- Slide 1: Left-aligned Next prayer with Arabic name, countdown, and 5 Liquid Glass pills -->
         <LinearLayout
             android:id="@+id/prayerScheduleGroup"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="center_vertical|end"
+            android:gravity="center_vertical|start"
             android:orientation="vertical">
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:gravity="center_vertical|end">
-
-                <TextView
-                    android:id="@+id/prayerKicker"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxWidth="330dp"
-                    android:ellipsize="marquee"
-        android:marqueeRepeatLimit="marquee_forever"
-        android:scrollHorizontally="true"
-                    android:singleLine="true"
-                    android:textColor="#D9FFFFFF"
-                    android:shadowColor="#66000000"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
-                    android:textSize="9.5sp"
-                    android:fontFamily="@string/font_medium"
-                    android:letterSpacing="0.12"
-                    android:textAllCaps="true" />
+                android:gravity="center_vertical">
 
                 <View
                     android:id="@+id/prayerBar"
                     android:layout_width="3dp"
                     android:layout_height="11dp"
-                    android:layout_marginStart="9dp"
+                    android:layout_marginEnd="8dp"
                     android:background="#FF2BB673" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/prayerHeadline"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:singleLine="true"
-                android:ellipsize="marquee"
-        android:marqueeRepeatLimit="marquee_forever"
-        android:scrollHorizontally="true"
-                android:textColor="#FFFFFFFF"
-                android:shadowColor="#66000000"
-                android:shadowDy="1"
-                android:shadowRadius="4"
-                android:textSize="22sp"
-                android:fontFamily="@string/font_regular"
-                android:letterSpacing="-0.01"
-                android:includeFontPadding="false" />
-
-            <TextView
-                android:id="@+id/prayerCountdown"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:singleLine="true"
-                android:textColor="#FF2BB673"
-                android:textSize="11sp"
-                android:fontFamily="@string/font_medium"
-                android:letterSpacing="0.06" />
-
-            <TextView
-                android:id="@+id/prayerRow1"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:singleLine="true"
-                android:textColor="#CCFFFFFF"
-                android:shadowColor="#55000000"
-                android:shadowDy="1"
-                android:shadowRadius="2"
-                android:textSize="10sp"
-                android:fontFamily="@string/font_medium"
-                android:letterSpacing="0.03" />
-
-            <TextView
-                android:id="@+id/prayerRow2"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:singleLine="true"
-                android:textColor="#CCFFFFFF"
-                android:shadowColor="#55000000"
-                android:shadowDy="1"
-                android:shadowRadius="2"
-                android:textSize="10sp"
-                android:fontFamily="@string/font_medium"
-                android:letterSpacing="0.03" />
-        </LinearLayout>
-
-        <!-- Slide 2: Short Qur'anic verse (Arabic) + Indonesian translation -->
-        <LinearLayout
-            android:id="@+id/prayerAyahGroup"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="center_vertical|end"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical|end">
 
                 <TextView
-                    android:id="@+id/prayerAyahKicker"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/prayerKicker"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:maxWidth="330dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:ellipsize="marquee"
-        android:marqueeRepeatLimit="marquee_forever"
-        android:scrollHorizontally="true"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:scrollHorizontally="true"
                     android:singleLine="true"
                     android:textColor="#D9FFFFFF"
                     android:shadowColor="#66000000"
@@ -745,12 +653,86 @@
                     android:letterSpacing="0.11"
                     android:textAllCaps="true" />
 
+                <TextView
+                    android:id="@+id/prayerCountdown"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:textColor="#FF2BB673"
+                    android:textSize="10sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.04" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/prayerHeadline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="start"
+                android:singleLine="true"
+                android:ellipsize="marquee"
+                android:marqueeRepeatLimit="marquee_forever"
+                android:scrollHorizontally="true"
+                android:textColor="#FFFFFFFF"
+                android:shadowColor="#66000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textSize="20sp"
+                android:fontFamily="@string/font_regular"
+                android:letterSpacing="-0.01"
+                android:includeFontPadding="false" />
+
+            <!-- 5 Liquid Glass prayer time pills (Subuh, Dzuhur, Ashar, Maghrib, Isya) -->
+            <LinearLayout
+                android:id="@+id/prayerPillsRow"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical" />
+        </LinearLayout>
+
+        <!-- Slide 2: Left-aligned Short Qur'anic verse (Arabic) + Indonesian translation -->
+        <LinearLayout
+            android:id="@+id/prayerAyahGroup"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical|start"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
                 <View
                     android:id="@+id/prayerAyahBar"
                     android:layout_width="3dp"
                     android:layout_height="11dp"
-                    android:layout_marginStart="9dp"
+                    android:layout_marginEnd="8dp"
                     android:background="#FF4ADE80" />
+
+                <TextView
+                    android:id="@+id/prayerAyahKicker"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="marquee"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:scrollHorizontally="true"
+                    android:singleLine="true"
+                    android:textColor="#D9FFFFFF"
+                    android:shadowColor="#66000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:textSize="9.5sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.11"
+                    android:textAllCaps="true" />
             </LinearLayout>
 
             <TextView
@@ -758,7 +740,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:gravity="right"
+                android:gravity="left"
+                android:textDirection="rtl"
                 android:maxLines="2"
                 android:ellipsize="end"
                 android:lineSpacingExtra="1dp"
@@ -766,7 +749,7 @@
                 android:shadowColor="#88000000"
                 android:shadowDy="1"
                 android:shadowRadius="4"
-                android:textSize="16.5sp"
+                android:textSize="16sp"
                 android:includeFontPadding="false" />
 
             <TextView
@@ -774,7 +757,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:gravity="right"
+                android:gravity="start"
                 android:maxLines="2"
                 android:ellipsize="end"
                 android:lineSpacingExtra="1dp"
@@ -789,7 +772,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
             android:gravity="center_vertical">
 

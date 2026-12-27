@@ -50,6 +50,7 @@ final class TmdbCatalog {
     private static final String BASE = "https://api.themoviedb.org/3";
     private static final String IMG_POSTER = "https://image.tmdb.org/t/p/w342";
     private static final String IMG_BACKDROP = "https://image.tmdb.org/t/p/w780";
+    private static final String IMG_PROFILE = "https://image.tmdb.org/t/p/w185";
 
     static final String[][] CATEGORIES = {
             {"trending", "Trending ID"},
@@ -129,17 +130,54 @@ final class TmdbCatalog {
         }
     }
 
+    static final class CastMember {
+        final String name;
+        final String character;
+        final String profilePath;
+
+        CastMember(String name, String character, String profilePath) {
+            this.name = name == null ? "" : name.trim();
+            this.character = character == null ? "" : character.trim();
+            this.profilePath = profilePath == null ? "" : profilePath.trim();
+        }
+
+        String profileUrl() {
+            return profilePath.isEmpty() ? "" : IMG_PROFILE + profilePath;
+        }
+
+        String initials() {
+            String[] parts = name.split("\\s+");
+            StringBuilder sb = new StringBuilder();
+            for (String p : parts) {
+                if (!p.isEmpty() && Character.isLetterOrDigit(p.charAt(0))) {
+                    sb.append(Character.toUpperCase(p.charAt(0)));
+                    if (sb.length() == 2) break;
+                }
+            }
+            return sb.length() > 0 ? sb.toString() : "?";
+        }
+    }
+
     static final class Detail {
         final Item base;
         final String originalTitle;
-        final String metaLine;       // e.g. "2026 · 2j 14m · Aksi, Sci-Fi"
+        final String metaLine;       // e.g. "2026 · 2j 14m"
         final String synopsis;
         final String trailerYoutubeKey;
         final List<String> idProviders;      // Streaming (flatrate/free/ads) in Indonesia
         final List<String> rentBuyProviders; // Rent/Buy (Apple TV / Google TV) in Indonesia
+        final List<String> genres;           // Genre pills (e.g. Thriller, Mystery, Drama)
+        final List<CastMember> cast;         // Top billed cast members
 
         Detail(Item base, String originalTitle, String metaLine, String synopsis,
                String trailerYoutubeKey, List<String> idProviders, List<String> rentBuyProviders) {
+            this(base, originalTitle, metaLine, synopsis, trailerYoutubeKey,
+                    idProviders, rentBuyProviders, Collections.emptyList(), Collections.emptyList());
+        }
+
+        Detail(Item base, String originalTitle, String metaLine, String synopsis,
+               String trailerYoutubeKey, List<String> idProviders, List<String> rentBuyProviders,
+               List<String> genres, List<CastMember> cast) {
             this.base = base;
             this.originalTitle = originalTitle;
             this.metaLine = metaLine;
@@ -147,6 +185,8 @@ final class TmdbCatalog {
             this.trailerYoutubeKey = trailerYoutubeKey;
             this.idProviders = idProviders;
             this.rentBuyProviders = rentBuyProviders;
+            this.genres = genres;
+            this.cast = cast;
         }
     }
 
@@ -518,7 +558,7 @@ final class TmdbCatalog {
 
     Detail fetchDetailSync(Item item) throws Exception {
         String type = "tv".equals(item.mediaType) ? "tv" : "movie";
-        JSONObject idObj = apiGet("/" + type + "/" + item.id, "&append_to_response=videos,watch/providers");
+        JSONObject idObj = apiGet("/" + type + "/" + item.id, "&append_to_response=videos,watch/providers,credits");
         if (idObj == null) {
             return new Detail(item, "", item.year, item.overview, "", Collections.emptyList(), Collections.emptyList());
         }
@@ -542,16 +582,31 @@ final class TmdbCatalog {
             else if (mins > 0) duration = mins + " menit";
         }
 
-        StringBuilder genres = new StringBuilder();
+        List<String> genreList = new ArrayList<>();
         JSONArray ga = idObj.optJSONArray("genres");
         if (ga != null) {
-            for (int i = 0; i < Math.min(3, ga.length()); i++) {
+            for (int i = 0; i < Math.min(6, ga.length()); i++) {
                 JSONObject g = ga.optJSONObject(i);
-                String gn = g != null ? g.optString("name", "") : "";
-                if (!gn.isEmpty()) {
-                    if (genres.length() > 0) genres.append(", ");
-                    genres.append(gn);
+                String gn = g != null ? g.optString("name", "").trim() : "";
+                if (!gn.isEmpty() && !genreList.contains(gn)) {
+                    genreList.add(gn);
                 }
+            }
+        }
+
+        List<CastMember> castList = new ArrayList<>();
+        JSONObject credits = idObj.optJSONObject("credits");
+        JSONArray ca = credits != null ? credits.optJSONArray("cast") : null;
+        if (ca != null) {
+            for (int i = 0; i < ca.length() && castList.size() < 14; i++) {
+                JSONObject c = ca.optJSONObject(i);
+                if (c == null) continue;
+                String cname = c.optString("name", "").trim();
+                if (cname.isEmpty()) continue;
+                String role = c.optString("character", "").trim();
+                String pp = c.optString("profile_path", "").trim();
+                if ("null".equals(pp)) pp = "";
+                castList.add(new CastMember(cname, role, pp));
             }
         }
 
@@ -560,10 +615,6 @@ final class TmdbCatalog {
         if (!duration.isEmpty()) {
             if (meta.length() > 0) meta.append("  ·  ");
             meta.append(duration);
-        }
-        if (genres.length() > 0) {
-            if (meta.length() > 0) meta.append("  ·  ");
-            meta.append(genres);
         }
 
         String synopsis = idObj.optString("overview", "").trim();
@@ -596,7 +647,7 @@ final class TmdbCatalog {
         String watchLbl = !streamProvs.isEmpty() ? "Tonton di " + streamProvs.get(0)
                 : (!rentBuyProvs.isEmpty() ? "Sewa/Beli di " + rentBuyProvs.get(0) : item.watchLabel);
         Item enriched = new Item(item.id, type, title, year, rating, synopsis, poster, backdrop, watchLbl, item.kicker);
-        return new Detail(enriched, orig, meta.toString(), synopsis, trailerKey, streamProvs, rentBuyProvs);
+        return new Detail(enriched, orig, meta.toString(), synopsis, trailerKey, streamProvs, rentBuyProvs, genreList, castList);
     }
 
     private String translateToIndonesian(String text) {

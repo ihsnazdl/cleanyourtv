@@ -649,17 +649,17 @@ public class MovieHubActivity extends Activity {
         detailOverlay.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Centered Liquid Glass Card (800dp leaves clean space on left & right for ‹ › movie switch guides)
+        // Centered Liquid Glass Card (836×486dp gives clean room for Genre pills, Pemain carousel, Synopsis & Actions)
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setPadding(dp(28), dp(24), dp(28), dp(22));
+        card.setPadding(dp(26), dp(20), dp(26), dp(18));
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setCornerRadius(dp(22));
         cardBg.setColor(0xD6111827);
         cardBg.setStroke(dp(1), 0x40FFFFFF);
         card.setBackground(cardBg);
 
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(800), dp(436));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(836), dp(486));
         clp.gravity = Gravity.CENTER;
         detailOverlay.addView(card, clp);
 
@@ -667,15 +667,15 @@ public class MovieHubActivity extends Activity {
         boolean canSwitch = detailList != null && detailList.size() > 1;
         if (canSwitch) {
             TextView prevArrow = makeNavChevron("\u2039", () -> stepDetail(-1));
-            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(dp(44), dp(68));
+            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(dp(42), dp(68));
             pl.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-            pl.setMarginStart(dp(18));
+            pl.setMarginStart(dp(12));
             detailOverlay.addView(prevArrow, pl);
 
             TextView nextArrow = makeNavChevron("\u203A", () -> stepDetail(1));
-            FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(dp(44), dp(68));
+            FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(dp(42), dp(68));
             nl.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            nl.setMarginEnd(dp(18));
+            nl.setMarginEnd(dp(12));
             detailOverlay.addView(nextArrow, nl);
         }
 
@@ -687,54 +687,120 @@ public class MovieHubActivity extends Activity {
         pBg.setColor(0xFF1B2436);
         poster.setBackground(pBg);
         poster.setClipToOutline(true);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(230), dp(350));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(236), dp(364));
         plp.gravity = Gravity.CENTER_VERTICAL;
-        plp.setMarginEnd(dp(26));
+        plp.setMarginEnd(dp(24));
         card.addView(poster, plp);
         catalog.bindImage(poster, item.posterUrl(), 342, 513, main);
 
-        // Right: Details + Synopsis + Providers + Buttons
+        // Right: Details + Genre Pills + Cast Carousel + Synopsis + Providers + Buttons
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         String badgeStr = ("tv".equals(item.mediaType) ? "SERIES" : "FILM")
                 + (item.ratingText().isEmpty() ? "" : "  ·  " + item.ratingText() + " TMDB");
-        TextView badge = label(badgeStr, 12f, 600, 0xFFFBBF24);
+        TextView badge = label(badgeStr, 11.5f, 600, 0xFFFBBF24);
         right.addView(badge);
 
-        TextView titleTv = label(item.title, 24f, 700, Color.WHITE);
+        TextView titleTv = label(item.title, 22f, 700, Color.WHITE);
         titleTv.setMaxLines(2);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = dp(4);
+        tlp.topMargin = dp(2);
         right.addView(titleTv, tlp);
 
         TextView metaTv = label(item.year.isEmpty() ? "Memuat detail..." : item.year + "  ·  Memuat detail...",
-                12.5f, 400, 0xB8FFFFFF);
+                12f, 400, 0xB8FFFFFF);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = dp(4);
+        mlp.topMargin = dp(3);
         right.addView(metaTv, mlp);
 
+        // Genre Pills row (rounded outlined pills like reference screenshot)
+        HorizontalScrollView genreScroll = new HorizontalScrollView(this);
+        genreScroll.setHorizontalScrollBarEnabled(false);
+        genreScroll.setVisibility(View.GONE);
+        LinearLayout.LayoutParams gslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gslp.topMargin = dp(8);
+        LinearLayout genreRow = new LinearLayout(this);
+        genreRow.setOrientation(LinearLayout.HORIZONTAL);
+        genreRow.setGravity(Gravity.CENTER_VERTICAL);
+        genreScroll.addView(genreRow);
+        right.addView(genreScroll, gslp);
+
         // Watch providers row
-        TextView provTv = label("", 12f, 600, 0xFF4ADE80);
+        TextView provTv = label("", 11f, 600, 0xFF4ADE80);
+        provTv.setSingleLine(true);
+        provTv.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        prlp.topMargin = dp(10);
+        prlp.topMargin = dp(8);
         right.addView(provTv, prlp);
 
-        // Scrollable Synopsis
+        // Cast / Pemain Section (circular avatars + monogram fallback + < Geser >)
+        LinearLayout castSection = new LinearLayout(this);
+        castSection.setOrientation(LinearLayout.VERTICAL);
+        castSection.setVisibility(View.GONE);
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cslp.topMargin = dp(10);
+
+        LinearLayout castHdr = new LinearLayout(this);
+        castHdr.setOrientation(LinearLayout.HORIZONTAL);
+        castHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView castTitle = label("Pemain", 12.5f, 700, 0xF5FFFFFF);
+        castHdr.addView(castTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView castHint = label("\u2039 Geser \u203A", 10.5f, 600, 0xFF93C5FD);
+        castHint.setVisibility(View.GONE);
+        castHdr.addView(castHint);
+        castSection.addView(castHdr);
+
+        HorizontalScrollView castScroll = new HorizontalScrollView(this);
+        castScroll.setHorizontalScrollBarEnabled(false);
+        castScroll.setFocusable(true);
+        castScroll.setClipChildren(false);
+        castScroll.setClipToPadding(false);
+        castScroll.setPadding(dp(2), dp(6), dp(2), dp(2));
+        GradientDrawable castFocusBg = new GradientDrawable();
+        castFocusBg.setCornerRadius(dp(12));
+        castFocusBg.setColor(Color.TRANSPARENT);
+        castScroll.setBackground(castFocusBg);
+        castScroll.setOnFocusChangeListener((v, hasFocus) -> {
+            GradientDrawable bgd = new GradientDrawable();
+            bgd.setCornerRadius(dp(12));
+            bgd.setColor(hasFocus ? 0x18FFFFFF : Color.TRANSPARENT);
+            bgd.setStroke(hasFocus ? dp(1) : 0, hasFocus ? 0x6693C5FD : Color.TRANSPARENT);
+            v.setBackground(bgd);
+        });
+        LinearLayout castRow = new LinearLayout(this);
+        castRow.setOrientation(LinearLayout.HORIZONTAL);
+        castRow.setGravity(Gravity.TOP);
+        castScroll.addView(castRow);
+        LinearLayout.LayoutParams crlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        crlp.topMargin = dp(2);
+        castSection.addView(castScroll, crlp);
+        right.addView(castSection, cslp);
+
+        // Synopsis Header + Scrollable Synopsis
+        TextView synTitle = label("Sinopsis", 12.5f, 700, 0xF5FFFFFF);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.topMargin = dp(9);
+        right.addView(synTitle, stlp);
+
         ScrollView synScroll = new ScrollView(this);
         LinearLayout.LayoutParams sylp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        sylp.topMargin = dp(10);
-        sylp.bottomMargin = dp(14);
+        sylp.topMargin = dp(3);
+        sylp.bottomMargin = dp(10);
         synScroll.setLayoutParams(sylp);
         TextView synTv = label(item.overview.isEmpty() ? "Memuat sinopsis Bahasa Indonesia..." : item.overview,
-                13.5f, 400, 0xE6FFFFFF);
-        synTv.setLineSpacing(dp(3), 1f);
+                12.5f, 400, 0xE6FFFFFF);
+        synTv.setLineSpacing(dp(2), 1f);
         synScroll.addView(synTv);
         right.addView(synScroll);
 
@@ -749,26 +815,57 @@ public class MovieHubActivity extends Activity {
 
         TextView btnTrailer = makeActionPill("\u25B6  Tonton Trailer", 0xCCEF4444, () ->
                 openTrailer(trailerKeyHolder[0], item.title));
-        LinearLayout.LayoutParams b1lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        LinearLayout.LayoutParams b1lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
         b1lp.setMarginEnd(dp(10));
         btnTrailer.setLayoutParams(b1lp);
         actions.addView(btnTrailer);
 
         TextView btnWatch = makeActionPill("Tonton di Aplikasi", 0xCC2563EB, () ->
                 openStreamingPicker(item.title, providersHolder, rentBuyHolder));
-        LinearLayout.LayoutParams b2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        LinearLayout.LayoutParams b2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
         b2lp.setMarginEnd(dp(10));
         btnWatch.setLayoutParams(b2lp);
         actions.addView(btnWatch);
 
         TextView btnClose = makeActionPill("Tutup", 0x33FFFFFF, this::closeDetail);
-        btnClose.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        btnClose.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
         actions.addView(btnClose);
+
+        // Allow seamless D-pad Left/Right scrolling of Pemain row when focused
+        castScroll.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                castScroll.smoothScrollBy(dp(160), 0);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                castScroll.smoothScrollBy(-dp(160), 0);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                btnTrailer.requestFocus();
+                return true;
+            }
+            return false;
+        });
 
         if (canSwitch) {
             btnTrailer.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                     stepDetail(-1);
+                    return true;
+                }
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP
+                        && castSection.getVisibility() == View.VISIBLE) {
+                    castScroll.requestFocus();
+                    return true;
+                }
+                return false;
+            });
+            btnWatch.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP
+                        && castSection.getVisibility() == View.VISIBLE) {
+                    castScroll.requestFocus();
                     return true;
                 }
                 return false;
@@ -778,8 +875,25 @@ public class MovieHubActivity extends Activity {
                     stepDetail(1);
                     return true;
                 }
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP
+                        && castSection.getVisibility() == View.VISIBLE) {
+                    castScroll.requestFocus();
+                    return true;
+                }
                 return false;
             });
+        } else {
+            View.OnKeyListener upToCast = (v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP
+                        && castSection.getVisibility() == View.VISIBLE) {
+                    castScroll.requestFocus();
+                    return true;
+                }
+                return false;
+            };
+            btnTrailer.setOnKeyListener(upToCast);
+            btnWatch.setOnKeyListener(upToCast);
+            btnClose.setOnKeyListener(upToCast);
         }
 
         right.addView(actions);
@@ -787,10 +901,10 @@ public class MovieHubActivity extends Activity {
         if (canSwitch) {
             String guideText = "\u25C0  Film Sebelumnya   \u00B7   " + (detailIndex + 1) + " / " + detailList.size()
                     + "   \u00B7   Film Berikutnya  \u25B6   (atau CH\u00B1)";
-            TextView guideTv = label(guideText, 10.5f, 500, 0x99FFFFFF);
+            TextView guideTv = label(guideText, 10f, 500, 0x99FFFFFF);
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            glp.topMargin = dp(10);
+            glp.topMargin = dp(8);
             right.addView(guideTv, glp);
         }
 
@@ -810,6 +924,99 @@ public class MovieHubActivity extends Activity {
                     String meta = d.metaLine;
                     if (!d.originalTitle.isEmpty()) meta = d.originalTitle + "  ·  " + meta;
                     metaTv.setText(meta);
+
+                    // Populate outlined genre pills
+                    genreRow.removeAllViews();
+                    if (d.genres != null && !d.genres.isEmpty()) {
+                        for (int gi = 0; gi < d.genres.size(); gi++) {
+                            TextView gp = label(d.genres.get(gi), 10.5f, 500, 0xE6FFFFFF);
+                            gp.setSingleLine(true);
+                            gp.setPadding(dp(12), dp(4), dp(12), dp(4));
+                            GradientDrawable gbg = new GradientDrawable();
+                            gbg.setCornerRadius(dp(14));
+                            gbg.setColor(0x1AFFFFFF);
+                            gbg.setStroke(dp(1), 0x45FFFFFF);
+                            gp.setBackground(gbg);
+                            LinearLayout.LayoutParams gpl = new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            if (gi < d.genres.size() - 1) gpl.setMarginEnd(dp(7));
+                            genreRow.addView(gp, gpl);
+                        }
+                        genreScroll.setVisibility(View.VISIBLE);
+                    } else {
+                        genreScroll.setVisibility(View.GONE);
+                    }
+
+                    // Populate Pemain circular avatars (photo or 2-letter monogram fallback)
+                    castRow.removeAllViews();
+                    if (d.cast != null && !d.cast.isEmpty()) {
+                        for (int ci = 0; ci < d.cast.size(); ci++) {
+                            TmdbCatalog.CastMember cm = d.cast.get(ci);
+                            LinearLayout cell = new LinearLayout(MovieHubActivity.this);
+                            cell.setOrientation(LinearLayout.VERTICAL);
+                            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                            LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
+                                    dp(78), ViewGroup.LayoutParams.WRAP_CONTENT);
+                            if (ci < d.cast.size() - 1) cellLp.setMarginEnd(dp(10));
+
+                            FrameLayout avatarBox = new FrameLayout(MovieHubActivity.this);
+                            GradientDrawable avBg = new GradientDrawable();
+                            avBg.setShape(GradientDrawable.OVAL);
+                            avBg.setColor(0xFF283244);
+                            avBg.setStroke(dp(1), 0x3AFFFFFF);
+                            avatarBox.setBackground(avBg);
+                            avatarBox.setOutlineProvider(new ViewOutlineProvider() {
+                                @Override
+                                public void getOutline(View view, Outline outline) {
+                                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                                }
+                            });
+                            avatarBox.setClipToOutline(true);
+
+                            TextView initials = label(cm.initials(), 14f, 700, 0xE6FFFFFF);
+                            initials.setGravity(Gravity.CENTER);
+                            avatarBox.addView(initials, new FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                            String profUrl = cm.profileUrl();
+                            if (!profUrl.isEmpty()) {
+                                ImageView avIv = new ImageView(MovieHubActivity.this);
+                                avIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                                avatarBox.addView(avIv, new FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                                catalog.bindImage(avIv, profUrl, 185, 185, main);
+                            }
+
+                            cell.addView(avatarBox, new LinearLayout.LayoutParams(dp(50), dp(50)));
+
+                            TextView nm = label(cm.name, 10f, 600, 0xF5FFFFFF);
+                            nm.setSingleLine(true);
+                            nm.setEllipsize(TextUtils.TruncateAt.END);
+                            nm.setGravity(Gravity.CENTER_HORIZONTAL);
+                            LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            nmlp.topMargin = dp(5);
+                            cell.addView(nm, nmlp);
+
+                            if (!cm.character.isEmpty()) {
+                                TextView rl = label(cm.character, 9f, 400, 0xA8FFFFFF);
+                                rl.setSingleLine(true);
+                                rl.setEllipsize(TextUtils.TruncateAt.END);
+                                rl.setGravity(Gravity.CENTER_HORIZONTAL);
+                                LinearLayout.LayoutParams rllp = new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                                rllp.topMargin = dp(1);
+                                cell.addView(rl, rllp);
+                            }
+
+                            castRow.addView(cell, cellLp);
+                        }
+                        castHint.setVisibility(d.cast.size() > 4 ? View.VISIBLE : View.GONE);
+                        castSection.setVisibility(View.VISIBLE);
+                    } else {
+                        castSection.setVisibility(View.GONE);
+                    }
+
                     synTv.setText(d.synopsis);
                     trailerKeyHolder[0] = d.trailerYoutubeKey;
                     providersHolder.clear();
@@ -819,16 +1026,16 @@ public class MovieHubActivity extends Activity {
                     if (!d.idProviders.isEmpty() || !d.rentBuyProviders.isEmpty()) {
                         StringBuilder ps = new StringBuilder();
                         if (!d.idProviders.isEmpty()) {
-                            ps.append("Streaming di Indonesia:  ").append(TextUtils.join("  ·  ", d.idProviders));
+                            ps.append("Streaming di ID:  ").append(TextUtils.join(" · ", d.idProviders));
                         }
                         if (!d.rentBuyProviders.isEmpty()) {
                             if (ps.length() > 0) ps.append("   |   ");
-                            ps.append("Sewa/Beli:  ").append(TextUtils.join("  ·  ", d.rentBuyProviders));
+                            ps.append("Sewa/Beli:  ").append(TextUtils.join(" · ", d.rentBuyProviders));
                         }
                         provTv.setText(ps.toString());
                         provTv.setTextColor(0xFF4ADE80);
                     } else {
-                        provTv.setText("Belum terdaftar di streaming ID · Cek Bioskop / Netflix / Prime / Disney+ / Max / Vidio");
+                        provTv.setText("Cek ketersediaan di Netflix / Prime / Disney+ / Max / Vidio");
                         provTv.setTextColor(0xA8FFFFFF);
                     }
                     btnTrailer.setText(d.trailerYoutubeKey.isEmpty() ? "\u25B6  Cari Trailer YT" : "\u25B6  Tonton Trailer");
