@@ -18,6 +18,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 
 import org.json.JSONArray;
@@ -48,6 +49,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Lightweight zero-dependency local HTTP server on port 8765 serving:
@@ -66,6 +69,8 @@ final class TvWebRemoteServer {
 
     private final Context appCtx;
     private final Map<String, byte[]> iconCache = new ConcurrentHashMap<>();
+    private final ExecutorService httpPool = Executors.newFixedThreadPool(8);
+    private final ExecutorService keyExec = Executors.newSingleThreadExecutor();
     private volatile boolean running;
     private ServerSocket server;
 
@@ -123,7 +128,11 @@ final class TvWebRemoteServer {
                 Log.i(TAG, "Web Remote listening on " + localUrl(appCtx));
                 while (running) {
                     Socket sock = server.accept();
-                    new Thread(() -> handleClient(sock), "tvhome-web-req").start();
+                    try {
+                        sock.setTcpNoDelay(true);
+                    } catch (Throwable ignored) {
+                    }
+                    httpPool.execute(() -> handleClient(sock));
                 }
             } catch (Throwable e) {
                 Log.w(TAG, "Web Remote stopped: " + e.getMessage());
@@ -320,9 +329,30 @@ final class TvWebRemoteServer {
                 }
             } else if ("/api/key".equals(path)) {
                 String codeStr = params.get("code");
-                String res = handleRemoteKey(codeStr);
-                sendResponse(out, 200, "application/json; charset=utf-8",
-                        new JSONObject().put("ok", true).put("msg", res).toString());
+                JSONObject r = handleRemoteKeyJson(codeStr);
+                sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
+            } else if ("/api/gemini".equals(path)) {
+                String prompt = params.get("prompt");
+                if (prompt == null || prompt.trim().isEmpty()) {
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            "{\"ok\":false,\"msg\":\"Tulis atau ucapkan perintah dulu\"}");
+                } else {
+                    boolean ok = launchGeminiWithPrompt(prompt.trim());
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            new JSONObject().put("ok", ok)
+                                    .put("msg", ok ? "Perintah dikirim ke Gemini AI di TV" : "Gagal membuka Gemini AI").toString());
+                }
+            } else if ("/api/text".equals(path)) {
+                String text = params.get("text");
+                if (text == null || text.isEmpty()) {
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            "{\"ok\":false,\"msg\":\"Teks kosong\"}");
+                } else {
+                    boolean ok = HomeKeyService.inputTextToFocusedNode(text);
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            new JSONObject().put("ok", ok)
+                                    .put("msg", ok ? "Teks dimasukkan ke TV" : "Fokuskan kolom teks di TV terlebih dahulu").toString());
+                }
             } else if ("/api/mouse/move".equals(path)) {
                 float dx = parseFloatSafe(params.get("dx"), 0f);
                 float dy = parseFloatSafe(params.get("dy"), 0f);
@@ -363,15 +393,18 @@ final class TvWebRemoteServer {
                 sendResponse(out, 200, "application/json; charset=utf-8", openUrlInBrowser(rawUrl));
             } else if ("/api/reminder".equals(path)) {
                 String text = params.get("text");
+                String openTv = params.get("open");
                 ShowReminders.Item it = ShowReminders.addFromText(appCtx, text);
                 if (it != null) {
                     String msg = "Pengingat disetel: " + it.timeLabel + " · " + it.title
                             + (it.channel.isEmpty() ? "" : " (" + it.channel + ")");
+                    LiveScoreService.showCustomBanner(appCtx, "Pengingat TV", msg, 8);
+                    if ("1".equals(openTv)) launchTarget("_reminder");
                     sendResponse(out, 200, "application/json; charset=utf-8",
                             new JSONObject().put("ok", true).put("msg", msg).toString());
                 } else {
                     sendResponse(out, 200, "application/json; charset=utf-8",
-                            "{\"ok\":false,\"msg\":\"Jam tidak terbaca. Contoh: 19:30 Terikat Janji di RCTI\"}");
+                            "{\"ok\":false,\"msg\":\"Jam tidak terbaca. Contoh: 19:30 Berita Malam di TVRI\"}");
                 }
             } else if ("/api/reminder_del".equals(path)) {
                 try {
@@ -600,97 +633,179 @@ final class TvWebRemoteServer {
         return bytes + " B";
     }
 
-    private String handleRemoteKey(String codeStr) {
-        if (codeStr == null) return "";
-        String c = codeStr.trim().toUpperCase(Locale.ROOT);
-        if ("HOME".equals(c)) {
-            if (!HomeKeyService.performHome()) launchTarget("_home");
-            return "Home";
-        }
-        if ("BACK".equals(c)) {
-            Activity act = activeRef.get();
-            if (act != null && !act.isFinishing()) {
-                injectToActivity(act, KeyEvent.KEYCODE_BACK);
-                return "Kembali";
+    private JSONObject handleRemoteKeyJson(String codeStr) {
+        JSONObject out = new JSONObject();
+        try {
+            if (codeStr == null) {
+                return out.put("ok", false).put("mode", "none").put("msg", "Tombol tidak dikenali");
             }
-            if (HomeKeyService.performBack()) return "Kembali";
-            return "Aktifkan layanan aksesibilitas untuk Back global";
-        }
-        if ("POWER".equals(c)) {
-            if (HomeKeyService.canOpenPowerMenu()) {
-                HomeKeyService.openPowerMenu();
-                return "Menu Daya TV";
+            String c = codeStr.trim().toUpperCase(Locale.ROOT);
+            if ("HOME".equals(c)) {
+                boolean ok = HomeKeyService.performHome();
+                if (!ok) ok = launchTarget("_home");
+                return out.put("ok", ok).put("mode", "global").put("msg", ok ? "Home" : "Gagal membuka Home");
             }
-            launchTarget("_screensaver");
-            return "Screensaver";
-        }
-        if ("SETTINGS".equals(c)) {
-            launchTarget("_settings");
-            return "Setelan TV";
-        }
-        if ("CC".equals(c)) {
-            Activity act = activeRef.get();
-            if (act instanceof MainActivity) {
-                ((MainActivity) act).openControlCenterFromRemote();
-                return "Control Center";
+            if ("BACK".equals(c)) {
+                Activity act = activeRef.get();
+                if (isActFocusable(act)) {
+                    injectToActivity(act, KeyEvent.KEYCODE_BACK);
+                    return out.put("ok", true).put("mode", "direct").put("msg", "OK");
+                }
+                if (HomeKeyService.performBack()) {
+                    return out.put("ok", true).put("mode", "global").put("msg", "OK");
+                }
+                return out.put("ok", false).put("mode", "none").put("msg", "Aktifkan layanan aksesibilitas untuk Back global");
             }
-            launchTarget("_home");
-            return "Beranda";
-        }
-        if ("LAUNCHER_MENU".equals(c)) {
-            Activity act = activeRef.get();
-            if (act instanceof MainActivity) {
-                ((MainActivity) act).openLauncherMenuFromRemote();
-                return "Menu Launcher";
+            if ("RECENTS".equals(c)) {
+                boolean ok = HomeKeyService.performRecents();
+                return out.put("ok", ok).put("mode", "global").put("msg", ok ? "Aplikasi Terbaru" : "Aktifkan aksesibilitas TV");
             }
-            launchTarget("_launcher_settings");
-            return "Setelan Launcher";
-        }
-        if ("APP_LIBRARY".equals(c)) {
-            Activity act = activeRef.get();
-            if (act instanceof MainActivity) {
-                ((MainActivity) act).openAppLibraryFromRemote();
-                return "Pustaka Aplikasi";
+            if ("POWER".equals(c)) {
+                if (HomeKeyService.canOpenPowerMenu()) {
+                    HomeKeyService.openPowerMenu();
+                    return out.put("ok", true).put("mode", "global").put("msg", "Menu Daya TV");
+                }
+                launchTarget("_screensaver");
+                return out.put("ok", true).put("mode", "global").put("msg", "Screensaver");
             }
-            launchTarget("_home");
-            return "Beranda";
-        }
-        if ("QR_DIALOG".equals(c)) {
-            Activity act = activeRef.get();
-            if (act instanceof MainActivity) {
-                ((MainActivity) act).showQrRemoteFromRemote();
-                return "QR Remote Web";
+            if ("SETTINGS".equals(c)) {
+                launchTarget("_settings");
+                return out.put("ok", true).put("mode", "global").put("msg", "Setelan TV");
             }
-            return "Buka Beranda dulu";
-        }
-        if ("SPEED_TEST".equals(c)) {
-            Activity act = activeRef.get();
-            if (act instanceof MainActivity) {
-                ((MainActivity) act).showSpeedTestFromRemote();
-                return "Menjalankan Speed Test TV...";
+            if ("CC".equals(c)) {
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity && !act.isFinishing()) {
+                    ((MainActivity) act).openControlCenterFromRemote();
+                    return out.put("ok", true).put("mode", "direct").put("msg", "Control Center");
+                }
+                launchTarget("_home");
+                return out.put("ok", true).put("mode", "global").put("msg", "Beranda");
             }
-            return "Buka Beranda dulu";
-        }
+            if ("LAUNCHER_MENU".equals(c)) {
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity && !act.isFinishing()) {
+                    ((MainActivity) act).openLauncherMenuFromRemote();
+                    return out.put("ok", true).put("mode", "direct").put("msg", "Menu Launcher");
+                }
+                launchTarget("_launcher_settings");
+                return out.put("ok", true).put("mode", "global").put("msg", "Setelan Launcher");
+            }
+            if ("APP_LIBRARY".equals(c)) {
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity && !act.isFinishing()) {
+                    ((MainActivity) act).openAppLibraryFromRemote();
+                    return out.put("ok", true).put("mode", "direct").put("msg", "Pustaka Aplikasi");
+                }
+                launchTarget("_home");
+                return out.put("ok", true).put("mode", "global").put("msg", "Beranda");
+            }
+            if ("QR_DIALOG".equals(c)) {
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity && !act.isFinishing()) {
+                    ((MainActivity) act).showQrRemoteFromRemote();
+                    return out.put("ok", true).put("mode", "direct").put("msg", "QR Remote Web");
+                }
+                return out.put("ok", false).put("mode", "none").put("msg", "Buka Beranda dulu");
+            }
+            if ("SPEED_TEST".equals(c)) {
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity && !act.isFinishing()) {
+                    ((MainActivity) act).showSpeedTestFromRemote();
+                    return out.put("ok", true).put("mode", "direct").put("msg", "Menjalankan Speed Test TV...");
+                }
+                return out.put("ok", false).put("mode", "none").put("msg", "Buka Beranda dulu");
+            }
 
-        int keyCode = mapKeyCode(c);
-        if (keyCode == KeyEvent.KEYCODE_UNKNOWN) return "";
-        Activity act = activeRef.get();
-        if (act != null && !act.isFinishing()) {
-            injectToActivity(act, keyCode);
-            return "OK";
+            int keyCode = mapKeyCode(c);
+            if (keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+                return out.put("ok", false).put("mode", "none").put("msg", "Tombol tidak dikenal");
+            }
+
+            // 1. Direct KeyEvent only when our launcher Activity genuinely owns window focus
+            //    (dialogs & third-party apps fall through to Accessibility below).
+            Activity act = activeRef.get();
+            if (isActFocusable(act)) {
+                injectToActivity(act, keyCode);
+                return out.put("ok", true).put("mode", "direct").put("msg", "OK");
+            }
+
+            // 2. Global Accessibility navigation fallback (works in AlertDialogs, Settings, Play Store, etc.)
+            String res = HomeKeyService.performRemoteAction(c);
+            if ("OK".equals(res)) {
+                return out.put("ok", true).put("mode", "a11y").put("msg", "OK");
+            }
+            if ("GESTURE".equals(res)) {
+                return out.put("ok", true).put("mode", "a11y_gesture").put("msg", "OK");
+            }
+            if ("NO_SERVICE".equals(res)) {
+                return out.put("ok", false).put("mode", "none")
+                        .put("msg", "Aktifkan layanan aksesibilitas CleanYourTV di Setelan TV");
+            }
+            String hint = res.startsWith("HINT:") ? res.substring(5) : "Gunakan tab Mouse untuk aplikasi ini";
+            return out.put("ok", false).put("mode", "a11y_hint").put("msg", hint);
+        } catch (Throwable t) {
+            try { return out.put("ok", false).put("mode", "err").put("msg", "Gagal mengirim tombol"); }
+            catch (Throwable ignored) { return out; }
         }
-        return "Navigasi D-pad aktif saat di beranda CleanYourTV";
     }
 
-    private static void injectToActivity(Activity act, int keyCode) {
-        MAIN.post(() -> {
+    private static boolean isActFocusable(Activity act) {
+        if (act == null || act.isFinishing()) return false;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.JELLY_BEAN_MR1 && act.isDestroyed()) {
+            return false;
+        }
+        return act.hasWindowFocus();
+    }
+
+    private void injectToActivity(Activity act, int keyCode) {
+        keyExec.execute(() -> MAIN.post(() -> {
             try {
+                if (!isActFocusable(act)) {
+                    HomeKeyService.performRemoteAction(reverseKeyName(keyCode));
+                    return;
+                }
                 long now = SystemClock.uptimeMillis();
-                act.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
-                act.dispatchKeyEvent(new KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0));
-            } catch (Throwable ignored) {
+                int src = (keyCode >= KeyEvent.KEYCODE_DPAD_UP && keyCode <= KeyEvent.KEYCODE_DPAD_CENTER)
+                        ? InputDevice.SOURCE_DPAD : InputDevice.SOURCE_KEYBOARD;
+                KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
+                        android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, src);
+                KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, 0,
+                        android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, src);
+                act.dispatchKeyEvent(down);
+                act.dispatchKeyEvent(up);
+            } catch (Throwable t) {
+                Log.w(TAG, "injectToActivity err: " + t.getMessage());
             }
-        });
+        }));
+    }
+
+    private static String reverseKeyName(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP: return "UP";
+            case KeyEvent.KEYCODE_DPAD_DOWN: return "DOWN";
+            case KeyEvent.KEYCODE_DPAD_LEFT: return "LEFT";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "RIGHT";
+            case KeyEvent.KEYCODE_DPAD_CENTER: return "OK";
+            case KeyEvent.KEYCODE_BACK: return "BACK";
+            case KeyEvent.KEYCODE_MENU: return "MENU";
+            case KeyEvent.KEYCODE_CHANNEL_UP: return "CH_UP";
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: return "CH_DOWN";
+            case KeyEvent.KEYCODE_DEL: return "DEL";
+            default: return "";
+        }
+    }
+
+    private boolean launchGeminiWithPrompt(String prompt) {
+        try {
+            Intent i = new Intent(appCtx, GeminiActivity.class);
+            i.putExtra(GeminiActivity.EXTRA_PROMPT, prompt);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            appCtx.startActivity(i);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "launchGeminiWithPrompt err: " + t.getMessage());
+            return false;
+        }
     }
 
     private static int mapKeyCode(String c) {
@@ -728,7 +843,7 @@ final class TvWebRemoteServer {
         else return;
         long now = SystemClock.uptimeMillis();
         am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
-        am.dispatchMediaKeyEvent(new KeyEvent(now, now + 20, KeyEvent.ACTION_UP, code, 0));
+        am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0));
     }
 
     private String buildStatusJson() {
@@ -1249,9 +1364,28 @@ input::placeholder{color:var(--muted);opacity:.85}
 .slider-row input[type=range]{flex:1;min-height:44px;accent-color:var(--accent)}
 .slider-row output{min-width:38px;text-align:right;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 /* Toast feedback */
-.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);color:var(--ink);padding:10px 16px;border-radius:var(--r-ctrl);font-size:13px;font-weight:600;max-width:calc(100vw - 28px);text-align:center;display:none;z-index:99}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);color:var(--ink);padding:10px 16px;border-radius:var(--r-ctrl);font-size:13px;font-weight:600;max-width:calc(100vw - 28px);text-align:center;display:none;z-index:120}
 .toast.show{display:block}
 .toast.err{border-color:var(--danger);color:var(--danger-ink)}
+/* Bottom Sheet Command Modal (Gemini AI & Pengingat TV) */
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.68);z-index:100;display:none;align-items:flex-end;justify-content:center;padding:16px}
+.sheet-bg.open{display:flex}
+.sheet{width:100%;max-width:480px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chassis);padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.sheet-head h3{margin:0;font-size:16px;font-weight:700;color:var(--ink);letter-spacing:-.01em}
+.sheet-close{min-width:44px;min-height:44px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);display:inline-flex;align-items:center;justify-content:center}
+.sheet-close:hover{background:var(--key-hover)}
+.sheet-desc{margin:0 0 12px;font-size:13px;color:var(--muted);line-height:1.45}
+.mic-btn{min-width:46px;min-height:46px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.mic-btn.rec{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.sheet-note{margin:8px 0 0;font-size:12px;color:var(--muted);min-height:18px}
+.sheet-note.err{color:var(--danger-ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 14px}
+.chip{min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:12.5px;font-weight:600}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.sheet-foot{display:flex;gap:8px}
+.sheet-foot .btn{flex:1}
+@media (min-width:600px){.sheet-bg{align-items:center}}
 /* Toggle list divider */
 .subhead{margin:16px 0 8px;font-size:12px;font-weight:600;color:var(--muted)}
 /* Medium / Tablet Reflow: 3-column tools grid */
@@ -1372,7 +1506,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <div class="r-lbl">VOL</div>
             <button type="button" aria-label="Kecilkan volume" onclick="vol('down')">-</button>
           </div>
-          <button type="button" class="assist-btn" aria-label="Buka asisten Gemini di TV" onclick="go('_gemini')">
+          <button type="button" class="assist-btn" aria-label="Ketik atau bicara ke Gemini AI di TV" onclick="openCmd('gemini')">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
             <span>Gemini</span>
           </button>
@@ -1393,7 +1527,7 @@ input::placeholder{color:var(--muted);opacity:.85}
           <button type="button" class="num" onclick="k('7')">7</button>
           <button type="button" class="num" onclick="k('8')">8</button>
           <button type="button" class="num" onclick="k('9')">9</button>
-          <button type="button" class="num fn" onclick="go('_reminder')">Jadwal</button>
+          <button type="button" class="num fn" aria-label="Tambah pengingat TV" onclick="openCmd('reminder')">Jadwal</button>
           <button type="button" class="num" onclick="k('0')">0</button>
           <button type="button" class="num fn" aria-label="Hapus karakter" onclick="k('DEL')">Hapus</button>
         </div>
@@ -1491,8 +1625,8 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" onclick="go('_prayer')">Jadwal Sholat</button>
             <button type="button" class="btn" onclick="go('_lyrics')">Lirik TV</button>
             <button type="button" class="btn" onclick="go('_monitor')">Monitor TV</button>
-            <button type="button" class="btn" onclick="go('_reminder')">Pengingat TV</button>
-            <button type="button" class="btn" onclick="go('_gemini')">Gemini AI</button>
+            <button type="button" class="btn" onclick="openCmd('reminder')">Pengingat TV</button>
+            <button type="button" class="btn" onclick="openCmd('gemini')">Gemini AI</button>
             <button type="button" class="btn" onclick="post('/api/boost')">Boost RAM</button>
             <button type="button" class="btn" onclick="k('SPEED_TEST')">Speed Test</button>
             <button type="button" class="btn" onclick="post('/api/bmkg_latest')">Info BMKG</button>
@@ -1575,9 +1709,35 @@ input::placeholder{color:var(--muted);opacity:.85}
     </div>
   </main>
 </div>
+<div class="sheet-bg" id="cmdBg" role="dialog" aria-modal="true" aria-labelledby="cmdTitle" onclick="if(event.target===this)closeCmd()">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3 id="cmdTitle">Gemini AI di TV</h3>
+      <button type="button" class="sheet-close" aria-label="Tutup" onclick="closeCmd()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="sheet-desc" id="cmdDesc">Ketik atau ucapkan perintah langsung dari HP ke TV.</p>
+    <form onsubmit="event.preventDefault();submitCmd()">
+      <div class="row">
+        <input id="cmdIn" type="text" autocomplete="off" placeholder="Ketik perintah...">
+        <button type="button" class="mic-btn" id="cmdMic" aria-label="Bicara lewat mikrofon" aria-pressed="false" onclick="toggleMic()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+        </button>
+      </div>
+      <div class="sheet-note" id="cmdNote" role="status" aria-live="polite"></div>
+      <div class="chips" id="cmdChips"></div>
+      <div class="sheet-foot">
+        <button type="button" class="btn" id="cmdOpenTv" onclick="openCmdScreen()">Buka di TV</button>
+        <button type="submit" class="btn primary" id="cmdSend">Kirim ke TV</button>
+      </div>
+    </form>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 var _apps=[],_appsLoaded=false,_appsErr=false,_mVis=true,_mDx=0,_mDy=0,_mTimer=null,_mLast=null,_mStart=null,_mMoved=0;
+var _keyQueue=Promise.resolve(),_cmdMode='gemini',_recog=null,_recActive=false;
 function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function isWide(){return window.matchMedia&&window.matchMedia('(min-width:760px)').matches;}
 function sw(n){
@@ -1632,7 +1792,106 @@ async function post(u,b,quiet){
     if(u!=='/api/key')load();
   }catch(e){tip('Tidak dapat terhubung ke TV. Periksa koneksi Wi-Fi.',true);}
 }
-function k(c){post('/api/key','code='+encodeURIComponent(c),c==='UP'||c==='DOWN'||c==='LEFT'||c==='RIGHT'||c==='OK');}
+function k(c){
+  pulse();
+  var q=(c==='UP'||c==='DOWN'||c==='LEFT'||c==='RIGHT'||c==='OK');
+  _keyQueue=_keyQueue.then(function(){
+    return fetch('/api/key',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c)})
+      .then(function(r){return r.json();})
+      .then(function(j){if(j.ok===false||(!q&&j.msg&&j.msg!=='OK'))tip(j.msg,j.ok===false);})
+      .catch(function(){tip('Tidak dapat terhubung ke TV. Periksa koneksi Wi-Fi.',true);});
+  });
+}
+function openCmd(mode){
+  _cmdMode=mode||'gemini';
+  stopMic();
+  var bg=document.getElementById('cmdBg'),tt=document.getElementById('cmdTitle'),dd=document.getElementById('cmdDesc'),
+      inp=document.getElementById('cmdIn'),send=document.getElementById('cmdSend'),openTv=document.getElementById('cmdOpenTv'),
+      chips=document.getElementById('cmdChips'),note=document.getElementById('cmdNote');
+  var isRem=_cmdMode==='reminder';
+  tt.textContent=isRem?'Pengingat TV':'Gemini AI di TV';
+  dd.textContent=isRem?'Ketik atau ucapkan jam, nama tayangan, dan channel TV.':'Ketik atau ucapkan perintah langsung dari HP ke Gemini AI di TV.';
+  inp.value='';
+  inp.placeholder=isRem?'Contoh: 19:30 Berita Malam di TVRI':'Contoh: Buka RCTI+ atau putar TVRI Sports';
+  send.textContent=isRem?'Setel Pengingat':'Kirim ke TV';
+  openTv.textContent=isRem?'Buka Layar Jadwal':'Buka Layar Gemini';
+  note.textContent='';note.classList.remove('err');
+  var list=isRem
+    ?['19:30 Berita Malam di TVRI','20:00 Film di Trans TV','21:00 Bola di Indosiar','07:00 Kartun di RCTI']
+    :['Buka RCTI+','Putar TVRI Sports','Jadwal sholat hari ini','Cuaca sekarang'];
+  var ch='';
+  list.forEach(function(txt){ch+='<button type="button" class="chip" data-txt="'+esc(txt)+'" onclick="pickChip(this.dataset.txt)">'+esc(txt)+'</button>';});
+  chips.innerHTML=ch;
+  bg.classList.add('open');
+  setTimeout(function(){inp.focus();},60);
+}
+function closeCmd(){stopMic();document.getElementById('cmdBg').classList.remove('open');}
+function pickChip(txt){var el=document.getElementById('cmdIn');el.value=txt;el.focus();}
+function openCmdScreen(){var m=_cmdMode;closeCmd();go(m==='reminder'?'_reminder':'_gemini');}
+async function submitCmd(){
+  var inp=document.getElementById('cmdIn'),note=document.getElementById('cmdNote'),v=(inp.value||'').trim();
+  if(!v){note.textContent='Isi perintah terlebih dahulu.';note.classList.add('err');inp.focus();return;}
+  stopMic();
+  note.textContent='Mengirim ke TV...';note.classList.remove('err');
+  try{
+    var url=_cmdMode==='reminder'?'/api/reminder':'/api/gemini';
+    var body=_cmdMode==='reminder'?('text='+encodeURIComponent(v)):('prompt='+encodeURIComponent(v));
+    var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body});
+    var j=await r.json();
+    tip(j.msg,j.ok===false);
+    if(j.ok!==false){closeCmd();load();}
+    else{note.textContent=j.msg||'Gagal mengirim';note.classList.add('err');}
+  }catch(e){note.textContent='Gagal terhubung ke TV.';note.classList.add('err');}
+}
+function stopMic(){
+  _recActive=false;
+  var b=document.getElementById('cmdMic');
+  if(b){b.classList.remove('rec');b.setAttribute('aria-pressed','false');}
+  if(_recog){try{_recog.stop();}catch(e){}_recog=null;}
+}
+function toggleMic(){
+  var note=document.getElementById('cmdNote'),inp=document.getElementById('cmdIn'),b=document.getElementById('cmdMic');
+  if(_recActive){stopMic();return;}
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR||!window.isSecureContext){
+    inp.focus();
+    note.textContent='Gunakan ikon mikrofon di keyboard HP untuk bicara (browser membatasi mic di HTTP lokal).';
+    note.classList.remove('err');
+    return;
+  }
+  try{
+    var rec=new SR();
+    _recog=rec;
+    rec.lang='id-ID';
+    rec.interimResults=true;
+    rec.maxAlternatives=1;
+    _recActive=true;
+    b.classList.add('rec');b.setAttribute('aria-pressed','true');
+    note.textContent='Mendengarkan... silakan bicara.';note.classList.remove('err');
+    rec.onresult=function(ev){
+      var t='';
+      for(var i=0;i<ev.results.length;i++){t+=ev.results[i][0].transcript;}
+      inp.value=t.trim();
+    };
+    rec.onerror=function(){
+      stopMic();
+      inp.focus();
+      note.textContent='Mikrofon browser tidak tersedia. Pakai ikon mic di keyboard HP.';
+      note.classList.add('err');
+    };
+    rec.onend=function(){
+      var had=_recActive&&(inp.value||'').trim().length>0;
+      stopMic();
+      if(had)note.textContent='Selesai mendengar. Periksa teks lalu tekan Kirim.';
+    };
+    rec.start();
+  }catch(e){
+    stopMic();inp.focus();
+    note.textContent='Gunakan ikon mikrofon di keyboard HP untuk bicara.';
+    note.classList.remove('err');
+  }
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.getElementById('cmdBg').classList.contains('open'))closeCmd();});
 function go(p){post('/api/launch','pkg='+encodeURIComponent(p));}
 function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
 function med(c){post('/api/media','cmd='+encodeURIComponent(c),true);}

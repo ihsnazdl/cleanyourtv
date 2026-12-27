@@ -56,6 +56,7 @@ import java.util.concurrent.Executors;
  */
 public class GeminiActivity extends Activity {
     private static final String PREFS = "gemini_prefs";
+    static final String EXTRA_PROMPT = "prompt";
     private static final String KEY_API = "api_key";
     private static final String KEY_HISTORY = "chat_history";
     private static final String KEY_MODEL = "selected_model";
@@ -398,6 +399,26 @@ public class GeminiActivity extends Activity {
             btnVoice.post(btnVoice::requestFocus);
         } else {
             btnApiKey.post(btnApiKey::requestFocus);
+        }
+        handleIncomingPrompt(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingPrompt(intent);
+    }
+
+    private void handleIncomingPrompt(Intent intent) {
+        if (intent == null) return;
+        String p = intent.getStringExtra(EXTRA_PROMPT);
+        if (p == null) return;
+        p = p.trim();
+        intent.removeExtra(EXTRA_PROMPT);
+        if (!p.isEmpty()) {
+            final String fp = p;
+            main.postDelayed(() -> submitPrompt(fp), 240L);
         }
     }
 

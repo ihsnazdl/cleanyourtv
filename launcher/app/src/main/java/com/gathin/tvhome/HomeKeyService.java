@@ -559,6 +559,252 @@ public class HomeKeyService extends AccessibilityService {
         return service != null && service.performGlobalAction(GLOBAL_ACTION_HOME);
     }
 
+    static boolean performRecents() {
+        AccessibilityService service = activeAccessibilityService();
+        return service != null && service.performGlobalAction(GLOBAL_ACTION_RECENTS);
+    }
+
+    /**
+     * Global Accessibility-based remote navigation fallback for dialogs, system screens,
+     * and third-party apps where the launcher does not hold window focus.
+     * Returns a compact status tag: "OK", "GESTURE", "HINT:<message>", or "NO_SERVICE".
+     */
+    static String performRemoteAction(String cmd) {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null) return "NO_SERVICE";
+        if (cmd == null) return "HINT:Perintah kosong";
+
+        if ("MENU".equals(cmd)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && s.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)) {
+                return "OK";
+            }
+            return s.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) ? "OK" : "HINT:Menu tidak tersedia di aplikasi ini";
+        }
+        if ("RECENTS".equals(cmd)) {
+            return s.performGlobalAction(GLOBAL_ACTION_RECENTS) ? "OK" : "HINT:Recents tidak tersedia";
+        }
+
+        android.view.accessibility.AccessibilityNodeInfo root = null;
+        try {
+            root = s.getRootInActiveWindow();
+            if (root == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                java.util.List<android.view.accessibility.AccessibilityWindowInfo> wins = s.getWindows();
+                if (wins != null) {
+                    for (android.view.accessibility.AccessibilityWindowInfo wi : wins) {
+                        if (wi != null && wi.isActive()) {
+                            root = wi.getRoot();
+                            if (root != null) break;
+                        }
+                    }
+                    if (root == null) {
+                        for (android.view.accessibility.AccessibilityWindowInfo wi : wins) {
+                            if (wi != null && wi.isFocused()) {
+                                root = wi.getRoot();
+                                if (root != null) break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if ("DEL".equals(cmd)) {
+                android.view.accessibility.AccessibilityNodeInfo ed = findFocusedNode(root);
+                if (ed != null && ed.isEditable()) {
+                    CharSequence cur = ed.getText();
+                    String str = cur == null ? "" : cur.toString();
+                    if (!str.isEmpty()) {
+                        String next = str.substring(0, str.length() - 1);
+                        android.os.Bundle args = new android.os.Bundle();
+                        args.putCharSequence(
+                                android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                                next);
+                        if (ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                            return "OK";
+                        }
+                    }
+                }
+                return "HINT:Fokuskan kolom teks dulu untuk menghapus";
+            }
+
+            if ("OK".equals(cmd)) {
+                android.view.accessibility.AccessibilityNodeInfo focused = findFocusedNode(root);
+                if (focused != null) {
+                    if (tryClickNodeOrParent(focused)) return "OK";
+                    android.graphics.Rect b = new android.graphics.Rect();
+                    focused.getBoundsInScreen(b);
+                    if (!b.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        dispatchSimpleGesture(s, b.centerX(), b.centerY(), b.centerX(), b.centerY(), 60L);
+                        return "GESTURE";
+                    }
+                }
+                if (mouseVisible) {
+                    return mouseClick() ? "OK" : "HINT:Gunakan tab Mouse untuk layar ini";
+                }
+                return "HINT:Gunakan tab Mouse untuk menekan elemen di aplikasi ini";
+            }
+
+            int dir = 0;
+            if ("UP".equals(cmd) || "CH_UP".equals(cmd)) dir = android.view.View.FOCUS_UP;
+            else if ("DOWN".equals(cmd) || "CH_DOWN".equals(cmd)) dir = android.view.View.FOCUS_DOWN;
+            else if ("LEFT".equals(cmd)) dir = android.view.View.FOCUS_LEFT;
+            else if ("RIGHT".equals(cmd)) dir = android.view.View.FOCUS_RIGHT;
+            if (dir == 0) {
+                return "HINT:Tombol ini butuh dukungan remote aplikasi / tab Mouse";
+            }
+
+            boolean isChannel = "CH_UP".equals(cmd) || "CH_DOWN".equals(cmd);
+            if (!isChannel && root != null) {
+                android.view.accessibility.AccessibilityNodeInfo focused = findFocusedNode(root);
+                if (focused != null) {
+                    android.view.accessibility.AccessibilityNodeInfo target = null;
+                    try {
+                        target = focused.focusSearch(dir);
+                    } catch (Throwable ignored) {}
+                    if (target != null) {
+                        if (target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS)
+                                || target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)) {
+                            return "OK";
+                        }
+                    }
+                    // Try scrolling ancestor container in the requested direction
+                    int scrollAct = (dir == android.view.View.FOCUS_DOWN || dir == android.view.View.FOCUS_RIGHT)
+                            ? android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                            : android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+                    android.view.accessibility.AccessibilityNodeInfo cur = focused;
+                    for (int d = 0; d < 6 && cur != null; d++) {
+                        if (cur.isScrollable() && cur.performAction(scrollAct)) return "OK";
+                        cur = cur.getParent();
+                    }
+                } else {
+                    // Nothing focused yet: move focus to first focusable node
+                    android.view.accessibility.AccessibilityNodeInfo first = findFirstFocusable(root, 0, new int[]{0});
+                    if (first != null && first.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS)) {
+                        return "OK";
+                    }
+                }
+            }
+
+            // Fallback: try scrolling any scrollable container, then crisp gesture swipe
+            if (root != null) {
+                int scrollAct = (dir == android.view.View.FOCUS_DOWN || dir == android.view.View.FOCUS_RIGHT || "CH_DOWN".equals(cmd))
+                        ? android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                        : android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+                android.view.accessibility.AccessibilityNodeInfo sc = findFirstScrollable(root, 0, new int[]{0});
+                if (sc != null && sc.performAction(scrollAct)) return "OK";
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+                float cx = dm.widthPixels * 0.5f;
+                float cy = dm.heightPixels * 0.5f;
+                float dx = dm.widthPixels * 0.28f;
+                float dy = dm.heightPixels * 0.28f;
+                if (dir == android.view.View.FOCUS_UP) dispatchSimpleGesture(s, cx, cy - dy * 0.5f, cx, cy + dy, 210L);
+                else if (dir == android.view.View.FOCUS_DOWN) dispatchSimpleGesture(s, cx, cy + dy * 0.5f, cx, cy - dy, 210L);
+                else if (dir == android.view.View.FOCUS_LEFT) dispatchSimpleGesture(s, cx - dx * 0.5f, cy, cx + dx, cy, 210L);
+                else if (dir == android.view.View.FOCUS_RIGHT) dispatchSimpleGesture(s, cx + dx * 0.5f, cy, cx - dx, cy, 210L);
+                return "GESTURE";
+            }
+            return "HINT:Gunakan tab Mouse untuk aplikasi ini";
+        } catch (Throwable t) {
+            return "HINT:Aplikasi membatasi navigasi aksesibilitas. Gunakan tab Mouse.";
+        } finally {
+            if (root != null) {
+                try { root.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    static boolean inputTextToFocusedNode(String text) {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null || text == null) return false;
+        android.view.accessibility.AccessibilityNodeInfo root = null;
+        try {
+            root = s.getRootInActiveWindow();
+            if (root == null) return false;
+            android.view.accessibility.AccessibilityNodeInfo ed = findFocusedNode(root);
+            if (ed == null || !ed.isEditable()) {
+                ed = findFirstEditable(root, 0, new int[]{0});
+            }
+            if (ed == null) return false;
+            ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS);
+            android.os.Bundle args = new android.os.Bundle();
+            args.putCharSequence(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    text);
+            return ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            if (root != null) {
+                try { root.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findFocusedNode(
+            android.view.accessibility.AccessibilityNodeInfo root) {
+        if (root == null) return null;
+        try {
+            android.view.accessibility.AccessibilityNodeInfo f =
+                    root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT);
+            if (f != null) return f;
+            return root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findFirstFocusable(
+            android.view.accessibility.AccessibilityNodeInfo node, int depth, int[] seen) {
+        if (node == null || depth > 12 || seen[0] > 180) return null;
+        seen[0]++;
+        if (node.isFocusable() && node.isVisibleToUser() && node.isEnabled()) return node;
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) {
+            android.view.accessibility.AccessibilityNodeInfo r = findFirstFocusable(node.getChild(i), depth + 1, seen);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findFirstScrollable(
+            android.view.accessibility.AccessibilityNodeInfo node, int depth, int[] seen) {
+        if (node == null || depth > 10 || seen[0] > 160) return null;
+        seen[0]++;
+        if (node.isScrollable() && node.isVisibleToUser() && node.isEnabled()) return node;
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) {
+            android.view.accessibility.AccessibilityNodeInfo r = findFirstScrollable(node.getChild(i), depth + 1, seen);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findFirstEditable(
+            android.view.accessibility.AccessibilityNodeInfo node, int depth, int[] seen) {
+        if (node == null || depth > 12 || seen[0] > 180) return null;
+        seen[0]++;
+        if (node.isEditable() && node.isVisibleToUser()) return node;
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) {
+            android.view.accessibility.AccessibilityNodeInfo r = findFirstEditable(node.getChild(i), depth + 1, seen);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private static boolean tryClickNodeOrParent(android.view.accessibility.AccessibilityNodeInfo node) {
+        android.view.accessibility.AccessibilityNodeInfo cur = node;
+        for (int d = 0; d < 5 && cur != null; d++) {
+            if (cur.isClickable() && cur.isEnabled()) {
+                if (cur.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true;
+            }
+            cur = cur.getParent();
+        }
+        return node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+    }
+
     // ---- Automated official Android TV Settings "Data dalam cache -> OK" cleaner ----
     private volatile int cacheStage; // 0=idle, 1=open internal storage, 2=click cached data, 3=click OK
     private long cacheDeadline;
