@@ -57,7 +57,7 @@ final class NowPlaying {
     private final EqualizerView eqView;
     private final TextView titleView;
     private final TextView subtitleView;
-    private final TextView lyricView;
+    private final MiniLyricTickerView lyricView;
     private final ImageView btnPrev;
     private final ImageView btnPlayPause;
     private final ImageView btnNext;
@@ -121,7 +121,12 @@ final class NowPlaying {
         public void run() {
             if (!watching || !visible) return;
             updateProgressAndPauseExpiry();
-            long delay = (currentLyrics != null && currentLyrics.synced) ? 110L : 1000L;
+            boolean playing = false;
+            try {
+                PlaybackState st = activeController != null ? activeController.getPlaybackState() : null;
+                playing = st != null && st.getState() == PlaybackState.STATE_PLAYING;
+            } catch (Throwable ignored) {}
+            long delay = (playing && currentLyrics != null && currentLyrics.synced) ? 24L : 900L;
             main.postDelayed(this, delay);
         }
     };
@@ -167,6 +172,7 @@ final class NowPlaying {
             btnNext.setOnLongClickListener(v -> { seekBy(10_000L); return true; });
         }
         if (btnLyrics != null) btnLyrics.setOnClickListener(v -> openLyricsScreen());
+        if (lyricView != null) lyricView.setOnClickListener(v -> openLyricsScreen());
         if (btnOpen != null) btnOpen.setOnClickListener(v -> openActiveApp());
 
         sessionManager = ctx.getSystemService(MediaSessionManager.class);
@@ -377,7 +383,7 @@ final class NowPlaying {
         setVisible(true);
         updateProgressAndPauseExpiry();
         main.removeCallbacks(progressTick);
-        main.postDelayed(progressTick, (currentLyrics != null && currentLyrics.synced) ? 350L : 1000L);
+        main.postDelayed(progressTick, (playing && currentLyrics != null && currentLyrics.synced) ? 24L : 900L);
     }
 
     private void ensureLyricsLoaded(String title, String artist, String album, long durMs) {
@@ -410,7 +416,7 @@ final class NowPlaying {
             return;
         }
         if (currentLyrics.instrumental) {
-            lyricView.setText("Instrumental");
+            lyricView.setStaticText("Instrumental");
             lyricView.setVisibility(View.VISIBLE);
             return;
         }
@@ -419,14 +425,7 @@ final class NowPlaying {
             lyricView.setVisibility(View.GONE);
             return;
         }
-        if (currentLyrics.synced && !ln.words.isEmpty()) {
-            lyricView.setText(LyricsFetcher.buildKaraokeSpan(ln, posMs, 0xFF7DD3FC, 0x7AFFFFFF));
-        } else {
-            if (!ln.text.equals(lastDisplayedLyric)) {
-                lastDisplayedLyric = ln.text;
-                lyricView.setText(ln.text);
-            }
-        }
+        lyricView.updateLine(ln, posMs);
         lyricView.setVisibility(View.VISIBLE);
     }
 
