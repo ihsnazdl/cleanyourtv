@@ -307,7 +307,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private PrayerHome prayerHome;
     private View nowPlayingCard;
     private NowPlaying nowPlaying;
-    private TextView weatherHeader;
+    private View weatherHeader;
+    private ImageView weatherIcon;
+    private TextView weatherTemp, weatherCond, weatherAqiBadge, weatherSub;
     private View weatherDivider;
     private WeatherHome weatherHome;
     private View btnDream;
@@ -1293,6 +1295,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             });
         }
         weatherHeader = findViewById(R.id.weatherHeader);
+        weatherIcon = findViewById(R.id.weatherIcon);
+        weatherTemp = findViewById(R.id.weatherTemp);
+        weatherCond = findViewById(R.id.weatherCond);
+        weatherAqiBadge = findViewById(R.id.weatherAqiBadge);
+        weatherSub = findViewById(R.id.weatherSub);
         weatherDivider = findViewById(R.id.weatherDivider);
         weatherHome = new WeatherHome(this, handler, this::updateWeatherHeader);
         tvChannels = new TvChannels(this, handler);
@@ -1692,8 +1699,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             @Override
             public String weatherStatus() {
-                return weatherHeader != null && weatherHeader.getText() != null
-                        ? weatherHeader.getText().toString() : "Pematangsiantar";
+                return weatherSub != null && weatherSub.getText() != null
+                        ? weatherSub.getText().toString() : "Pematangsiantar";
             }
             @Override
             public String nextPrayerStatus() {
@@ -5510,13 +5517,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void applyWeatherContrast() {
         if (weatherHeader == null) return;
         if (rightSideLight) {
-            weatherHeader.setTextColor(0xF50B0F17);
-            weatherHeader.setCompoundDrawableTintList(ColorStateList.valueOf(0xF50B0F17));
-            weatherHeader.setShadowLayer(0f, 0f, 0f, 0);
+            if (weatherTemp != null) { weatherTemp.setTextColor(0xFA0B0F17); weatherTemp.setShadowLayer(0f, 0f, 0f, 0); }
+            if (weatherCond != null) { weatherCond.setTextColor(0xD80B0F17); weatherCond.setShadowLayer(0f, 0f, 0f, 0); }
+            if (weatherSub != null) { weatherSub.setTextColor(0xB00B0F17); weatherSub.setShadowLayer(0f, 0f, 0f, 0); }
+            if (weatherDivider != null) weatherDivider.setBackgroundColor(0x440B0F17);
         } else {
-            weatherHeader.setTextColor(0xF5FFFFFF);
-            weatherHeader.setCompoundDrawableTintList(ColorStateList.valueOf(0xF5FFFFFF));
-            weatherHeader.setShadowLayer(5f, 0f, 1.5f, 0xCC000000);
+            if (weatherTemp != null) { weatherTemp.setTextColor(0xFFFFFFFF); weatherTemp.setShadowLayer(5f, 0f, 1.5f, 0xCC000000); }
+            if (weatherCond != null) { weatherCond.setTextColor(0xE0FFFFFF); weatherCond.setShadowLayer(4f, 0f, 1.2f, 0xBB000000); }
+            if (weatherSub != null) { weatherSub.setTextColor(0xB8FFFFFF); weatherSub.setShadowLayer(4f, 0f, 1.2f, 0xAA000000); }
+            if (weatherDivider != null) weatherDivider.setBackgroundColor(0x55FFFFFF);
         }
     }
 
@@ -5528,9 +5537,54 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (weatherDivider != null) weatherDivider.setVisibility(View.GONE);
             return;
         }
-        weatherHeader.setCompoundDrawablesRelativeWithIntrinsicBounds(WeatherHome.iconRes(d), 0, 0, 0);
-        weatherHeader.setCompoundDrawablePadding(Math.round(8 * density));
-        weatherHeader.setText(WeatherHome.formatTwoLineHeader(d));
+        if (weatherIcon != null) {
+            int res = WeatherHome.iconRes(d);
+            weatherIcon.setImageResource(res);
+            int tint;
+            if (rightSideLight) {
+                tint = res == R.drawable.ic_weather_sun ? 0xFFD97706
+                        : (res == R.drawable.ic_weather_rain ? 0xFF2563EB : 0xFF334155);
+            } else {
+                tint = res == R.drawable.ic_weather_sun ? 0xFFFBBF24
+                        : (res == R.drawable.ic_weather_rain ? 0xFF60A5FA : 0xFFE2E8F0);
+            }
+            weatherIcon.setColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN);
+        }
+        if (weatherTemp != null) {
+            weatherTemp.setText(d.tempC + "°C");
+        }
+        if (weatherCond != null) {
+            String full = WeatherHome.formatHeaderLine(d);
+            String[] parts = full.split(" · ");
+            weatherCond.setText(parts.length >= 2 ? parts[1] : "");
+            Marquee.apply(weatherCond);
+        }
+        if (weatherAqiBadge != null) {
+            if (d.usAqi >= 0) {
+                int aqiCol = KeylessWeatherClient.aqiColor(d.usAqi);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(6f * density);
+                bg.setColor((aqiCol & 0x00FFFFFF) | (rightSideLight ? 0x26000000 : 0x2E000000));
+                bg.setStroke(Math.max(1, Math.round(density)), (aqiCol & 0x00FFFFFF) | 0x99000000);
+                weatherAqiBadge.setBackground(bg);
+                weatherAqiBadge.setTextColor(rightSideLight ? 0xFF0F172A : aqiCol);
+                weatherAqiBadge.setText("AQI " + d.usAqi);
+                weatherAqiBadge.setVisibility(View.VISIBLE);
+            } else {
+                weatherAqiBadge.setVisibility(View.GONE);
+            }
+        }
+        if (weatherSub != null) {
+            StringBuilder line2 = new StringBuilder();
+            if (d.humidity >= 0) line2.append(d.humidity).append('%');
+            if (d.place != null && !d.place.isEmpty()) {
+                if (line2.length() > 0) line2.append(" · ");
+                line2.append(d.place);
+            }
+            weatherSub.setText(line2.toString());
+            weatherSub.setVisibility(line2.length() > 0 ? View.VISIBLE : View.GONE);
+            Marquee.apply(weatherSub);
+        }
         applyWeatherContrast();
         weatherHeader.setVisibility(View.VISIBLE);
         if (weatherDivider != null) weatherDivider.setVisibility(View.VISIBLE);

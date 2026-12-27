@@ -1896,7 +1896,6 @@ input::placeholder{color:var(--muted);opacity:.85}
     <form onsubmit="event.preventDefault();submitCmd()">
       <div class="row">
         <input id="cmdIn" type="text" autocomplete="off" placeholder="Ketik perintah...">
-        <input id="voiceFile" type="file" accept="audio/*" capture="microphone" class="sr-only" onchange="sendVoiceFile(this.files[0])">
         <button type="button" class="mic-btn" id="cmdMic" aria-label="Bicara lewat mikrofon HP" aria-pressed="false" onclick="toggleMic()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
         </button>
@@ -2103,35 +2102,13 @@ function stopMic(){
   if(b){b.classList.remove('rec');b.setAttribute('aria-pressed','false');}
   if(_recog){try{_recog.stop();}catch(e){}_recog=null;}
 }
-async function sendVoiceFile(f){
-  if(!f)return;
-  var note=document.getElementById('cmdNote');
-  var mime=f.type||'audio/mp4';
-  note.textContent='Mengirim rekaman suara ke TV...';note.classList.remove('err');
-  try{
-    var r=await fetch('/api/gemini_audio?mode='+encodeURIComponent(_cmdMode)+'&mime='+encodeURIComponent(mime),{method:'POST',headers:{'Content-Type':mime},body:f});
-    var j=await r.json();
-    tip(j.msg,j.ok===false);
-    document.getElementById('voiceFile').value='';
-    if(j.ok!==false){closeCmd();load();}
-    else{note.textContent=j.msg||'Gagal mengirim suara';note.classList.add('err');}
-  }catch(e){note.textContent='Gagal mengirim rekaman suara ke TV.';note.classList.add('err');}
-}
 function toggleMic(){
   var note=document.getElementById('cmdNote'),inp=document.getElementById('cmdIn'),b=document.getElementById('cmdMic');
   if(_recActive){stopMic();return;}
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!window.isSecureContext){
-    // On HTTP LAN, Chrome blocks Web Speech API, so open Android's native mic recorder
-    // (which DOES request real microphone permission!) and stream the audio to Gemini on TV.
-    var vf=document.getElementById('voiceFile');
-    if(vf){
-      note.textContent='Membuka perekam mikrofon HP...';note.classList.remove('err');
-      vf.click();
-      return;
-    }
     inp.focus();
-    note.textContent='Tekan ikon mikrofon di keyboard HP untuk bicara langsung ke TV.';
+    note.textContent='Chrome memblokir popup izin mikrofon di HTTP lokal. Agar popup izin muncul di browser, buka chrome://flags/#unsafely-treat-insecure-origin-as-secure lalu tambahkan '+window.location.origin+' dan relaunch Chrome (atau gunakan ikon mic di keyboard HP).';
     note.classList.remove('err');
     return;
   }
