@@ -57,18 +57,30 @@ final class LyricsFetcher {
         final String text;
         final List<WordSpan> words;
         final boolean trueWordTiming;
+        final boolean oppositeTurn;   // true = duet singer 2 (right-aligned, from ttm:agent)
+        final boolean isBackground;   // true = backing / harmony vocal (Suara 2, from ttm:role="x-bg")
 
         Line(long timeMs, long endMs, String text, List<WordSpan> words, boolean trueWordTiming) {
+            this(timeMs, endMs, text, words, trueWordTiming, false, false);
+        }
+
+        Line(long timeMs, long endMs, String text, List<WordSpan> words, boolean trueWordTiming,
+             boolean oppositeTurn, boolean isBackground) {
             this.timeMs = timeMs;
             this.endMs = endMs;
             this.text = text;
             this.words = words == null ? Collections.emptyList() : words;
             this.trueWordTiming = trueWordTiming;
+            this.oppositeTurn = oppositeTurn;
+            this.isBackground = isBackground;
         }
 
         @Override
         public int compareTo(Line o) {
-            return Long.compare(this.timeMs, o.timeMs);
+            int c = Long.compare(this.timeMs, o.timeMs);
+            if (c != 0) return c;
+            // Lead line always sorts before simultaneous backing vocal
+            return Boolean.compare(this.isBackground, o.isBackground);
         }
     }
 
@@ -402,14 +414,28 @@ final class LyricsFetcher {
             p.setInput(new StringReader(ttml));
 
             List<Line> lines = new ArrayList<>();
+            List<String> agentsOrdered = new ArrayList<>();
+            List<String> lineAgents = new ArrayList<>();
+            String firstAgent = null;
             boolean hasAnyTrueWord = false;
             boolean inP = false;
             boolean inSpan = false;
+            boolean inBgSpan = false;
+            boolean inBgWordSpan = false;
+            boolean pIsBg = false;
+            String pAgent = "";
             long pBegin = 0, pEnd = 0;
             long spanBegin = 0, spanEnd = 0;
+            long bgBegin = 0, bgEnd = 0;
+            long bgWordBegin = 0, bgWordEnd = 0;
             StringBuilder lineBuf = new StringBuilder();
+            StringBuilder bgBuf = new StringBuilder();
             List<WordSpan> spanList = new ArrayList<>();
+            List<WordSpan> bgSpanList = new ArrayList<>();
             int spanStartChar = 0;
+            int bgWordStartChar = 0;
+            int spanDepth = 0;
+            int bgStartDepth = -1;
 
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
@@ -418,14 +444,45 @@ final class LyricsFetcher {
                     if ("p".equals(tag)) {
                         inP = true;
                         inSpan = false;
+                        inBgSpan = false;
+                        inBgWordSpan = false;
+                        spanDepth = 0;
+                        bgStartDepth = -1;
                         pBegin = parseTtmlTime(p.getAttributeValue(null, "begin"));
                         pEnd = parseTtmlTime(p.getAttributeValue(null, "end"));
+                        String role = p.getAttributeValue(null, "ttm:role");
+                        pIsBg = "x-bg".equals(role);
+                        String ag = p.getAttributeValue(null, "ttm:agent");
+                        pAgent = ag == null ? "" : ag.trim();
+                        if (!pAgent.isEmpty()) {
+                            if (firstAgent == null) firstAgent = pAgent;
+                            if (!agentsOrdered.contains(pAgent)) agentsOrdered.add(pAgent);
+                        }
                         lineBuf.setLength(0);
+                        bgBuf.setLength(0);
                         spanList = new ArrayList<>();
+                        bgSpanList = new ArrayList<>();
                     } else if (inP && "span".equals(tag)) {
+                        spanDepth++;
                         String role = p.getAttributeValue(null, "ttm:role");
                         if ("x-translation".equals(role) || "x-roman".equals(role)) {
                             skipSubtree(p);
+                            spanDepth--;
+                        } else if (!inBgSpan && "x-bg".equals(role)) {
+                            inBgSpan = true;
+                            bgStartDepth = spanDepth;
+                            bgBegin = parseTtmlTime(p.getAttributeValue(null, "begin"));
+                            bgEnd = parseTtmlTime(p.getAttributeValue(null, "end"));
+                            bgBuf.setLength(0);
+                            bgSpanList = new ArrayList<>();
+                        } else if (inBgSpan) {
+                            String bAttr = p.getAttributeValue(null, "begin");
+                            if (bAttr != null) {
+                                inBgWordSpan = true;
+                                bgWordBegin = parseTtmlTime(bAttr);
+                                bgWordEnd = parseTtmlTime(p.getAttributeValue(null, "end"));
+                                bgWordStartChar = bgBuf.length();
+                            }
                         } else {
                             String bAttr = p.getAttributeValue(null, "begin");
                             if (bAttr != null) {
@@ -438,16 +495,55 @@ final class LyricsFetcher {
                     }
                 } else if (ev == XmlPullParser.TEXT && inP) {
                     String txt = p.getText();
-                    if (txt != null) lineBuf.append(txt);
+                    if (txt != null) {
+                        if (inBgSpan) bgBuf.append(txt);
+                        else lineBuf.append(txt);
+                    }
                 } else if (ev == XmlPullParser.END_TAG) {
                     String tag = stripNs(p.getName());
-                    if ("span".equals(tag) && inP && inSpan) {
-                        int endChar = lineBuf.length();
-                        if (endChar > spanStartChar) {
-                            long eMs = spanEnd > spanBegin ? spanEnd : spanBegin + 200L;
-                            spanList.add(new WordSpan(spanStartChar, endChar, spanBegin, eMs));
+                    if ("span".equals(tag) && inP) {
+                        if (inBgSpan && spanDepth == bgStartDepth) {
+                            String bgRaw = bgBuf.toString();
+                            String bgTrim = bgRaw.trim();
+                            if (!bgTrim.isEmpty()) {
+                                int leadTrim = bgRaw.indexOf(bgTrim);
+                                boolean bgTrueWord = !bgSpanList.isEmpty();
+                                long startMs = bgBegin > 0 ? bgBegin : (!bgSpanList.isEmpty() ? bgSpanList.get(0).startMs : pBegin);
+                                long endMs = bgEnd > startMs ? bgEnd : (!bgSpanList.isEmpty() ? bgSpanList.get(bgSpanList.size() - 1).endMs : startMs + 2600L);
+                                List<WordSpan> bgWords;
+                                if (bgTrueWord) {
+                                    hasAnyTrueWord = true;
+                                    bgWords = new ArrayList<>(bgSpanList.size());
+                                    for (WordSpan ws : bgSpanList) {
+                                        int s = Math.max(0, ws.startChar - leadTrim);
+                                        int e = Math.min(bgTrim.length(), ws.endChar - leadTrim);
+                                        if (e > s) bgWords.add(new WordSpan(s, e, ws.startMs, ws.endMs));
+                                    }
+                                } else {
+                                    bgWords = synthesizeWordSpans(bgTrim, startMs, endMs);
+                                }
+                                lines.add(new Line(startMs, endMs, bgTrim, bgWords, bgTrueWord, false, true));
+                                lineAgents.add(pAgent);
+                            }
+                            inBgSpan = false;
+                            inBgWordSpan = false;
+                            bgStartDepth = -1;
+                        } else if (inBgWordSpan) {
+                            int endChar = bgBuf.length();
+                            if (endChar > bgWordStartChar) {
+                                long eMs = bgWordEnd > bgWordBegin ? bgWordEnd : bgWordBegin + 200L;
+                                bgSpanList.add(new WordSpan(bgWordStartChar, endChar, bgWordBegin, eMs));
+                            }
+                            inBgWordSpan = false;
+                        } else if (inSpan) {
+                            int endChar = lineBuf.length();
+                            if (endChar > spanStartChar) {
+                                long eMs = spanEnd > spanBegin ? spanEnd : spanBegin + 200L;
+                                spanList.add(new WordSpan(spanStartChar, endChar, spanBegin, eMs));
+                            }
+                            inSpan = false;
                         }
-                        inSpan = false;
+                        if (spanDepth > 0) spanDepth--;
                     } else if ("p".equals(tag) && inP) {
                         String raw = lineBuf.toString();
                         String trimmed = raw.trim();
@@ -468,7 +564,8 @@ final class LyricsFetcher {
                                 finalWords = synthesizeWordSpans(trimmed, pBegin, eMs);
                             }
                             lines.add(new Line(pBegin, pEnd > pBegin ? pEnd : pBegin + 3200L,
-                                    trimmed, finalWords, trueWord));
+                                    trimmed, finalWords, trueWord, false, pIsBg));
+                            lineAgents.add(pAgent);
                         }
                         inP = false;
                     }
@@ -476,6 +573,21 @@ final class LyricsFetcher {
                 ev = p.next();
             }
             if (lines.isEmpty()) return null;
+
+            // Apply duet left/right alignment ONLY when song genuinely has 2+ distinct person agents
+            if (agentsOrdered.size() >= 2 && firstAgent != null) {
+                List<Line> aligned = new ArrayList<>(lines.size());
+                for (int i = 0; i < lines.size(); i++) {
+                    Line ln = lines.get(i);
+                    String ag = i < lineAgents.size() ? lineAgents.get(i) : "";
+                    boolean opp = !ag.isEmpty() && !ag.equals(firstAgent);
+                    aligned.add(opp
+                            ? new Line(ln.timeMs, ln.endMs, ln.text, ln.words, ln.trueWordTiming, true, ln.isBackground)
+                            : ln);
+                }
+                lines = aligned;
+            }
+
             Collections.sort(lines);
             fillMissingEndTimes(lines);
             return new Result(key, sourceName, true, hasAnyTrueWord, false, lines);

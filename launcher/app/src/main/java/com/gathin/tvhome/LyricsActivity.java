@@ -652,8 +652,7 @@ public class LyricsActivity extends Activity {
         if (meshBg != null) meshBg.setPlaying(playing);
 
         String pkg = activeController.getPackageName();
-        String app = pkg != null && pkg.contains("spotify") ? "SPOTIFY"
-                : (pkg != null && pkg.contains("youtube") ? "YOUTUBE" : "MEDIA");
+        String app = resolveProviderLabel(pkg);
         sourceBadge.setText((playing ? "NOW PLAYING" : "PAUSED") + " · " + app);
         if (!title.isEmpty()) titleView.setText(title);
         artistView.setText(artist);
@@ -737,10 +736,15 @@ public class LyricsActivity extends Activity {
         interludeDots.setLayoutParams(dotLp);
 
         for (LyricsFetcher.Line ln : res.lines) {
-            AppleMusicLineView lv = new AppleMusicLineView(this, ln, boldTf, subTf, res.synced);
+            AppleMusicLineView lv = new AppleMusicLineView(this, ln, ln.isBackground ? subTf : boldTf, subTf, res.synced);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(20);
+            if (ln.isBackground) {
+                lp.topMargin = dp(-10);
+                lp.bottomMargin = dp(18);
+            } else {
+                lp.bottomMargin = dp(20);
+            }
             lyricsContainer.addView(lv, lp);
             lineViews.add(lv);
         }
@@ -1132,13 +1136,25 @@ public class LyricsActivity extends Activity {
                 int prevIdx = lastActiveIdx;
                 lastActiveIdx = idx;
                 for (int i = 0; i < lineViews.size(); i++) {
-                    lineViews.get(i).setTargetState(i == idx, i - idx, scrollingNow);
+                    LyricsFetcher.Line ln = currentLyrics.lines.get(i);
+                    boolean bgActive = ln.isBackground && pos >= ln.timeMs && pos <= ln.endMs + 220L;
+                    lineViews.get(i).setTargetState(i == idx || bgActive, i - idx, scrollingNow);
                 }
                 if (idx >= 0 && !scrollingNow) {
                     userScrolling = false;
                     if (prevIdx != idx) {
                         triggerWaveCascade(idx, prevIdx);
                         smoothScrollToLine(idx);
+                    }
+                }
+            }
+            // Keep simultaneous backing vocals (Suara 2) in sync with overlapping lead lines
+            for (int i = 0; i < lineViews.size(); i++) {
+                LyricsFetcher.Line ln = currentLyrics.lines.get(i);
+                if (ln.isBackground) {
+                    boolean bgActive = (i == idx) || (pos >= ln.timeMs && pos <= ln.endMs + 220L);
+                    if (lineViews.get(i).isCurrentlyActive() != bgActive) {
+                        lineViews.get(i).setTargetState(bgActive, i - idx, scrollingNow);
                     }
                 }
             }
@@ -1339,6 +1355,29 @@ public class LyricsActivity extends Activity {
         return String.format(Locale.ROOT, "%d:%02d", s / 60L, s % 60L);
     }
 
+    private String resolveProviderLabel(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "MEDIA";
+        String low = pkg.toLowerCase(Locale.ROOT);
+        if (low.contains("spotify")) return "SPOTIFY";
+        if (low.contains("youtube.music") || low.contains("ytmusic") || low.contains("vanced.music") || low.contains("revanced.music")) return "YOUTUBE MUSIC";
+        if (low.contains("youtube")) return "YOUTUBE";
+        if (low.contains("apple.android.music")) return "APPLE MUSIC";
+        if (low.contains("deezer")) return "DEEZER";
+        if (low.contains("tidal")) return "TIDAL";
+        if (low.contains("soundcloud")) return "SOUNDCLOUD";
+        if (low.contains("jiosaavn")) return "JIOSAAVN";
+        if (low.contains("qobuz")) return "QOBUZ";
+        if (low.contains("resso") || low.contains("luna")) return "RESSO";
+        try {
+            PackageManager pm = getPackageManager();
+            CharSequence lbl = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+            if (lbl != null && lbl.length() > 0) {
+                return lbl.toString().trim().toUpperCase(Locale.ROOT);
+            }
+        } catch (Throwable ignored) {}
+        return "MEDIA";
+    }
+
     private Typeface loadSansFont(int weight) {
         try {
             // Inter variable font (open-source SF Pro twin) exclusively for Now Playing Hub
@@ -1470,6 +1509,8 @@ public class LyricsActivity extends Activity {
         private final float subPx;
         private final float lineStepPx;
         private final float blurPadPx;
+        private final boolean isRightAligned;
+        private final boolean isBgVocal;
         private String romanText = "";
         private String transText = "";
         private android.text.StaticLayout romanLayout;
@@ -1494,10 +1535,13 @@ public class LyricsActivity extends Activity {
             super(ctx);
             this.line = line;
             this.synced = synced;
+            this.isRightAligned = line.oppositeTurn;
+            this.isBgVocal = line.isBackground;
             this.density = ctx.getResources().getDisplayMetrics().density;
-            this.textPx = 30f * ctx.getResources().getDisplayMetrics().scaledDensity;
-            this.subPx = 15f * ctx.getResources().getDisplayMetrics().scaledDensity;
-            this.lineStepPx = textPx * 1.12f; // Tight Apple Music display leading
+            float baseSp = isBgVocal ? 19f : 30f;
+            this.textPx = baseSp * ctx.getResources().getDisplayMetrics().scaledDensity;
+            this.subPx = (isBgVocal ? 12.5f : 15f) * ctx.getResources().getDisplayMetrics().scaledDensity;
+            this.lineStepPx = textPx * (isBgVocal ? 1.18f : 1.12f);
             this.blurPadPx = 6f * density;
 
             paint.setTypeface(tf);
@@ -1607,7 +1651,7 @@ public class LyricsActivity extends Activity {
                 curBlurDp = 0f;
             }
             applyBlurLayer();
-            setPivotX(blurPadPx);
+            setPivotX(isRightAligned && getWidth() > 0 ? getWidth() - blurPadPx : blurPadPx);
             setPivotY(getHeight() * 0.5f);
             // Only animate scale via ViewPropertyAnimator; alpha is driven exclusively by tick()/setEdgeFade()
             // as a SINGLE source of truth so scrolling edge-fade NEVER fights an alpha animation!
@@ -1623,6 +1667,10 @@ public class LyricsActivity extends Activity {
             }
             applyEffectiveAlpha();
             invalidate();
+        }
+
+        boolean isCurrentlyActive() {
+            return active;
         }
 
         private void applyEffectiveAlpha() {
@@ -1696,20 +1744,36 @@ public class LyricsActivity extends Activity {
         private void layoutTokens(int maxW) {
             if (maxW <= 0) return;
             layoutW = maxW;
-            float usableW = Math.max(120f, maxW - blurPadPx * 2f) * 0.94f;
+            float innerW = Math.max(120f, maxW - blurPadPx * 2f);
+            float usableW = innerW * 0.90f; // slight opposite margin just like Apple Music duet turns
             float cx = 0f;
             float cy = textPx + blurPadPx;
-            for (Token t : tokens) {
+            int rowStart = 0;
+            for (int i = 0; i < tokens.size(); i++) {
+                Token t = tokens.get(i);
                 t.w = paint.measureText(t.text);
                 if (cx > 0f && cx + t.w > usableW) {
+                    if (isRightAligned) {
+                        float shift = innerW - cx;
+                        for (int j = rowStart; j < i; j++) tokens.get(j).x += shift;
+                    }
                     cx = 0f;
                     cy += lineStepPx;
+                    rowStart = i;
                 }
                 t.x = blurPadPx + cx;
                 t.y = cy;
                 cx += t.w;
             }
-            int subW = Math.max(120, Math.round(usableW));
+            if (isRightAligned && !tokens.isEmpty()) {
+                float rowW = cx;
+                // Trim trailing whitespace on right-aligned row for crisp right edge
+                Token last = tokens.get(tokens.size() - 1);
+                float trim = last.text.endsWith(" ") ? paint.measureText(" ") : 0f;
+                float shift = Math.max(0f, innerW - (rowW - trim));
+                for (int j = rowStart; j < tokens.size(); j++) tokens.get(j).x += shift;
+            }
+            int subW = Math.max(120, Math.round(innerW));
             romanLayout = !romanText.isEmpty() ? buildSubLayout(romanText, subPaint, subW) : null;
             transLayout = !transText.isEmpty() ? buildSubLayout(transText, subPaint, subW) : null;
             transDimLayout = !transText.isEmpty() ? buildSubLayout(transText, subDimPaint, subW) : null;
@@ -1722,6 +1786,9 @@ public class LyricsActivity extends Activity {
         private android.text.StaticLayout buildSubLayout(String text, TextPaint tp, int widthPx) {
             return android.text.StaticLayout.Builder
                     .obtain(text, 0, text.length(), tp, widthPx)
+                    .setAlignment(isRightAligned
+                            ? android.text.Layout.Alignment.ALIGN_OPPOSITE
+                            : android.text.Layout.Alignment.ALIGN_NORMAL)
                     .setMaxLines(2)
                     .setEllipsize(android.text.TextUtils.TruncateAt.END)
                     .setLineSpacing(2f * density, 1.12f)
@@ -1824,12 +1891,13 @@ public class LyricsActivity extends Activity {
                     float used = 0f;
                     for (int li = 0; li < totalLines; li++) {
                         float lw = transLayout.getLineWidth(li);
+                        float lineLeft = transLayout.getLineLeft(li);
                         float lineTop = transLayout.getLineTop(li);
                         float lineBot = transLayout.getLineBottom(li);
                         if (litBudget > used && lw > 0f) {
-                            float clipRight = Math.min(lw, litBudget - used);
+                            float clipW = Math.min(lw, litBudget - used);
                             canvas.save();
-                            canvas.clipRect(0f, lineTop, clipRight, lineBot);
+                            canvas.clipRect(lineLeft, lineTop, lineLeft + clipW, lineBot);
                             transLayout.draw(canvas);
                             canvas.restore();
                         }
