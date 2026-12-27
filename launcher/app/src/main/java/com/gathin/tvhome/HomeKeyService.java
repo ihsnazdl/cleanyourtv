@@ -760,6 +760,73 @@ public class HomeKeyService extends AccessibilityService {
         }
     }
 
+    /**
+     * Injects a search query into Google TV Assistant (Katniss) and submits it.
+     * Returns "OK" when text was inserted into the search bar, "CLICKED_KB" when it tapped
+     * the keyboard toggle on the "Silakan bertanya..." screen (caller should retry shortly),
+     * or "MISS" when Katniss input isn't visible yet.
+     */
+    static String submitAssistantQuery(String query) {
+        AccessibilityService s = activeAccessibilityService();
+        if (s == null || query == null || query.trim().isEmpty()) return "MISS";
+        android.view.accessibility.AccessibilityNodeInfo root = null;
+        try {
+            root = s.getRootInActiveWindow();
+            if (root == null) return "MISS";
+            java.util.List<android.view.accessibility.AccessibilityNodeInfo> editors =
+                    root.findAccessibilityNodeInfosByViewId("com.google.android.katniss:id/lb_search_text_editor");
+            android.view.accessibility.AccessibilityNodeInfo ed =
+                    (editors != null && !editors.isEmpty()) ? editors.get(0) : findFirstEditable(root, 0, new int[]{0});
+            if (ed != null) {
+                ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS);
+                android.os.Bundle args = new android.os.Bundle();
+                args.putCharSequence(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                        query.trim());
+                boolean ok = ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                if (ok) {
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        ed.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                    }
+                    return "OK";
+                }
+            }
+            // If Katniss is showing "Silakan bertanya..." overlay, tap the keyboard icon to reveal text input
+            android.view.accessibility.AccessibilityNodeInfo kb = findKeyboardToggle(root, 0, new int[]{0});
+            if (kb != null) {
+                kb.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                return "CLICKED_KB";
+            }
+            return "MISS";
+        } catch (Throwable ignored) {
+            return "MISS";
+        } finally {
+            if (root != null) {
+                try { root.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findKeyboardToggle(
+            android.view.accessibility.AccessibilityNodeInfo node, int depth, int[] seen) {
+        if (node == null || depth > 12 || seen[0] > 180) return null;
+        seen[0]++;
+        CharSequence cd = node.getContentDescription();
+        if (cd != null && node.isClickable() && node.isVisibleToUser()) {
+            String low = cd.toString().toLowerCase(java.util.Locale.ROOT);
+            if (low.contains("keyboard") || low.contains("ketik") || low.contains("type")) {
+                return node;
+            }
+        }
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) {
+            android.view.accessibility.AccessibilityNodeInfo r = findKeyboardToggle(node.getChild(i), depth + 1, seen);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
     private static android.view.accessibility.AccessibilityNodeInfo findFocusedNode(
             android.view.accessibility.AccessibilityNodeInfo root) {
         if (root == null) return null;

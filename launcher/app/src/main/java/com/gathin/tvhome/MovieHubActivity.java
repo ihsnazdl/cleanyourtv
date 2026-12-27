@@ -99,6 +99,7 @@ public class MovieHubActivity extends Activity {
     private FrameLayout detailOverlay;
     private View lastGridFocus;
     private int activeTab = 0;
+    private int lastStepDir = 0;
     private int loadSeq = 0;
     private int currentPage = 1;
     private boolean loadingMore = false;
@@ -607,12 +608,14 @@ public class MovieHubActivity extends Activity {
 
     private void stepDetail(int delta) {
         if (detailList == null || detailList.size() < 2) return;
+        lastStepDir = delta >= 0 ? 1 : -1;
         detailIndex = ((detailIndex + delta) % detailList.size() + detailList.size()) % detailList.size();
         openDetailInternal(detailList.get(detailIndex));
     }
 
     private void openDetail(TmdbCatalog.Item item) {
         if (item == null) return;
+        lastStepDir = 0;
         if (detailOverlay.getVisibility() != View.VISIBLE) {
             lastGridFocus = getCurrentFocus();
         }
@@ -623,14 +626,22 @@ public class MovieHubActivity extends Activity {
     private void openDetailInternal(TmdbCatalog.Item item) {
         if (item == null || isFinishing()) return;
         final int seq = ++detailReqSeq;
+        final boolean isSwitch = (lastStepDir != 0 && detailOverlay.getVisibility() == View.VISIBLE);
+        final int slideDir = lastStepDir;
+        lastStepDir = 0;
         if (outer != null) {
             outer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         }
         detailOverlay.removeAllViews();
         detailOverlay.animate().cancel();
-        detailOverlay.setAlpha(0f);
-        detailOverlay.setVisibility(View.VISIBLE);
-        detailOverlay.animate().alpha(1f).setDuration(150L).setInterpolator(easeOut).start();
+        if (isSwitch) {
+            detailOverlay.setAlpha(1f);
+            detailOverlay.setVisibility(View.VISIBLE);
+        } else {
+            detailOverlay.setAlpha(0f);
+            detailOverlay.setVisibility(View.VISIBLE);
+            detailOverlay.animate().alpha(1f).setDuration(150L).setInterpolator(easeOut).start();
+        }
 
         // Backdrop image + dark translucent scrim
         ImageView bg = new ImageView(this);
@@ -662,6 +673,11 @@ public class MovieHubActivity extends Activity {
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(836), dp(486));
         clp.gravity = Gravity.CENTER;
         detailOverlay.addView(card, clp);
+        if (isSwitch) {
+            card.setAlpha(0.28f);
+            card.setTranslationX(dp(42 * slideDir));
+            card.animate().alpha(1f).translationX(0f).setDuration(175L).setInterpolator(easeOut).start();
+        }
 
         // Floating Left ‹ & Right › Movie Switch Guides when multiple movies exist
         boolean canSwitch = detailList != null && detailList.size() > 1;
@@ -760,10 +776,12 @@ public class MovieHubActivity extends Activity {
 
         HorizontalScrollView castScroll = new HorizontalScrollView(this);
         castScroll.setHorizontalScrollBarEnabled(false);
+        castScroll.setHorizontalFadingEdgeEnabled(true);
+        castScroll.setFadingEdgeLength(dp(22));
         castScroll.setFocusable(true);
-        castScroll.setClipChildren(false);
-        castScroll.setClipToPadding(false);
-        castScroll.setPadding(dp(2), dp(6), dp(2), dp(2));
+        castScroll.setClipChildren(true);
+        castScroll.setClipToPadding(true);
+        castScroll.setPadding(dp(4), dp(4), dp(4), dp(2));
         GradientDrawable castFocusBg = new GradientDrawable();
         castFocusBg.setCornerRadius(dp(12));
         castFocusBg.setColor(Color.TRANSPARENT);
@@ -778,6 +796,7 @@ public class MovieHubActivity extends Activity {
         LinearLayout castRow = new LinearLayout(this);
         castRow.setOrientation(LinearLayout.HORIZONTAL);
         castRow.setGravity(Gravity.TOP);
+        castRow.setPadding(dp(2), 0, dp(16), 0);
         castScroll.addView(castRow);
         LinearLayout.LayoutParams crlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -785,24 +804,46 @@ public class MovieHubActivity extends Activity {
         castSection.addView(castScroll, crlp);
         right.addView(castSection, cslp);
 
-        // Synopsis Header + Scrollable Synopsis
+        // Synopsis Header (+ Scroll hint when text overflows) + D-pad focusable Scrollable Synopsis
+        LinearLayout synHdr = new LinearLayout(this);
+        synHdr.setOrientation(LinearLayout.HORIZONTAL);
+        synHdr.setGravity(Gravity.CENTER_VERTICAL);
         TextView synTitle = label("Sinopsis", 12.5f, 700, 0xF5FFFFFF);
+        synHdr.addView(synTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView synHint = label("\u25B2\u25BC Scroll", 10f, 600, 0xFF93C5FD);
+        synHint.setVisibility(View.GONE);
+        synHdr.addView(synHint);
         LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stlp.topMargin = dp(9);
-        right.addView(synTitle, stlp);
+        stlp.topMargin = dp(7);
+        right.addView(synHdr, stlp);
 
         ScrollView synScroll = new ScrollView(this);
+        synScroll.setFocusable(true);
+        synScroll.setVerticalScrollBarEnabled(true);
+        synScroll.setVerticalFadingEdgeEnabled(true);
+        synScroll.setFadingEdgeLength(dp(18));
+        synScroll.setPadding(dp(6), dp(3), dp(6), dp(3));
+        synScroll.setClipToPadding(true);
+        synScroll.setOnFocusChangeListener((v, hasFocus) -> {
+            GradientDrawable sbg = new GradientDrawable();
+            sbg.setCornerRadius(dp(10));
+            sbg.setColor(hasFocus ? 0x18FFFFFF : Color.TRANSPARENT);
+            sbg.setStroke(hasFocus ? dp(1) : 0, hasFocus ? 0x6693C5FD : Color.TRANSPARENT);
+            v.setBackground(sbg);
+        });
         LinearLayout.LayoutParams sylp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        sylp.topMargin = dp(3);
-        sylp.bottomMargin = dp(10);
+        sylp.topMargin = dp(2);
+        sylp.bottomMargin = dp(8);
         synScroll.setLayoutParams(sylp);
         TextView synTv = label(item.overview.isEmpty() ? "Memuat sinopsis Bahasa Indonesia..." : item.overview,
                 12.5f, 400, 0xE6FFFFFF);
         synTv.setLineSpacing(dp(2), 1f);
         synScroll.addView(synTv);
         right.addView(synScroll);
+        synScroll.post(() -> synHint.setVisibility(
+                synScroll.canScrollVertically(1) || synScroll.canScrollVertically(-1) ? View.VISIBLE : View.GONE));
 
         // Action Buttons Row
         LinearLayout actions = new LinearLayout(this);
@@ -831,7 +872,7 @@ public class MovieHubActivity extends Activity {
         btnClose.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
         actions.addView(btnClose);
 
-        // Allow seamless D-pad Left/Right scrolling of Pemain row when focused
+        // Allow seamless D-pad Left/Right scrolling of Pemain row + UP/DOWN into Sinopsis & Actions
         castScroll.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -843,7 +884,37 @@ public class MovieHubActivity extends Activity {
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                btnTrailer.requestFocus();
+                synScroll.requestFocus();
+                return true;
+            }
+            return false;
+        });
+
+        // Allow seamless D-pad UP/DOWN scrolling of Sinopsis + LEFT/RIGHT movie switching
+        synScroll.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (synScroll.canScrollVertically(1)) {
+                    synScroll.smoothScrollBy(0, dp(72));
+                } else {
+                    btnTrailer.requestFocus();
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                if (synScroll.canScrollVertically(-1)) {
+                    synScroll.smoothScrollBy(0, -dp(72));
+                } else if (castSection.getVisibility() == View.VISIBLE) {
+                    castScroll.requestFocus();
+                }
+                return true;
+            }
+            if (canSwitch && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                stepDetail(-1);
+                return true;
+            }
+            if (canSwitch && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                stepDetail(1);
                 return true;
             }
             return false;
@@ -855,17 +926,15 @@ public class MovieHubActivity extends Activity {
                     stepDetail(-1);
                     return true;
                 }
-                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP
-                        && castSection.getVisibility() == View.VISIBLE) {
-                    castScroll.requestFocus();
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    synScroll.requestFocus();
                     return true;
                 }
                 return false;
             });
             btnWatch.setOnKeyListener((v, keyCode, event) -> {
-                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP
-                        && castSection.getVisibility() == View.VISIBLE) {
-                    castScroll.requestFocus();
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    synScroll.requestFocus();
                     return true;
                 }
                 return false;
@@ -875,25 +944,23 @@ public class MovieHubActivity extends Activity {
                     stepDetail(1);
                     return true;
                 }
-                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP
-                        && castSection.getVisibility() == View.VISIBLE) {
-                    castScroll.requestFocus();
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    synScroll.requestFocus();
                     return true;
                 }
                 return false;
             });
         } else {
-            View.OnKeyListener upToCast = (v, keyCode, event) -> {
-                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP
-                        && castSection.getVisibility() == View.VISIBLE) {
-                    castScroll.requestFocus();
+            View.OnKeyListener upToSyn = (v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    synScroll.requestFocus();
                     return true;
                 }
                 return false;
             };
-            btnTrailer.setOnKeyListener(upToCast);
-            btnWatch.setOnKeyListener(upToCast);
-            btnClose.setOnKeyListener(upToCast);
+            btnTrailer.setOnKeyListener(upToSyn);
+            btnWatch.setOnKeyListener(upToSyn);
+            btnClose.setOnKeyListener(upToSyn);
         }
 
         right.addView(actions);
@@ -987,7 +1054,7 @@ public class MovieHubActivity extends Activity {
                                 catalog.bindImage(avIv, profUrl, 185, 185, main);
                             }
 
-                            cell.addView(avatarBox, new LinearLayout.LayoutParams(dp(50), dp(50)));
+                            cell.addView(avatarBox, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
                             TextView nm = label(cm.name, 10f, 600, 0xF5FFFFFF);
                             nm.setSingleLine(true);
@@ -995,7 +1062,7 @@ public class MovieHubActivity extends Activity {
                             nm.setGravity(Gravity.CENTER_HORIZONTAL);
                             LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                            nmlp.topMargin = dp(5);
+                            nmlp.topMargin = dp(3);
                             cell.addView(nm, nmlp);
 
                             if (!cm.character.isEmpty()) {
@@ -1018,6 +1085,9 @@ public class MovieHubActivity extends Activity {
                     }
 
                     synTv.setText(d.synopsis);
+                    synScroll.scrollTo(0, 0);
+                    synScroll.post(() -> synHint.setVisibility(
+                            synScroll.canScrollVertically(1) || synScroll.canScrollVertically(-1) ? View.VISIBLE : View.GONE));
                     trailerKeyHolder[0] = d.trailerYoutubeKey;
                     providersHolder.clear();
                     providersHolder.addAll(d.idProviders);

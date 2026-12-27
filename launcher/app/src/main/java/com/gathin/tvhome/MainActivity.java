@@ -2073,9 +2073,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * Back to the top with the first dock tile focused, like the stock launcher. Back from an app
      * never comes this way, so returning to the app you left from is unchanged (#118).
      */
+    static final String EXTRA_ASSIST_QUERY = "extra_assist_query";
+    private String pendingAssistQuery = null;
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (intent != null && intent.hasExtra(EXTRA_ASSIST_QUERY)) {
+            String q = intent.getStringExtra(EXTRA_ASSIST_QUERY);
+            if (q != null && !q.trim().isEmpty()) {
+                runAssistantQueryFromRemote(q.trim());
+                return;
+            }
+        }
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openLibraryIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
@@ -2210,10 +2220,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == ASSIST_SEARCH_REQUEST) {
             // If Google Katniss rejected our caller signature and immediately returned CANCELED (<900ms),
-            // seamlessly open Android TV's native Katniss voice+keyboard search bar instead of doing nothing.
+            // seamlessly execute pending query via handleSearchQuery or open Katniss voice+keyboard bar.
             if (resultCode == RESULT_CANCELED
                     && android.os.SystemClock.uptimeMillis() - assistLaunchUptimeMs < 900L) {
-                launchSpeechSearchFallback();
+                if (pendingAssistQuery != null && !pendingAssistQuery.isEmpty()) {
+                    String pq = pendingAssistQuery;
+                    pendingAssistQuery = null;
+                    handleSearchQuery(pq);
+                } else {
+                    launchSpeechSearchFallback();
+                }
             }
             return;
         }
@@ -5264,6 +5280,37 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     void triggerAssistantVoiceFromRemote() {
         runOnUiThread(this::launchSpeechSearchFallback);
+    }
+
+    void runAssistantQueryFromRemote(String query) {
+        final String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) {
+            triggerAssistantVoiceFromRemote();
+            return;
+        }
+        runOnUiThread(() -> {
+            pendingAssistQuery = q;
+            launchAssistant();
+            // Inject query directly into Katniss search input bar once visible (with keyboard-toggle fallback)
+            long[] delays = {700L, 1250L, 1850L};
+            for (int i = 0; i < delays.length; i++) {
+                final boolean isLast = (i == delays.length - 1);
+                handler.postDelayed(() -> {
+                    if (pendingAssistQuery == null || !q.equals(pendingAssistQuery)) return;
+                    String res = HomeKeyService.submitAssistantQuery(q);
+                    if ("OK".equals(res)) {
+                        pendingAssistQuery = null;
+                        // Ensure search fires even on API 29 where ACTION_IME_ENTER isn't available
+                        handler.postDelayed(() -> {
+                            try { AtvRemoteV2.sendKey(KeyEvent.KEYCODE_ENTER); } catch (Throwable ignored) {}
+                        }, 180L);
+                    } else if (isLast && !"CLICKED_KB".equals(res)) {
+                        pendingAssistQuery = null;
+                        handleSearchQuery(q);
+                    }
+                }, delays[i]);
+            }
+        });
     }
 
     private void launchAssistant() {

@@ -937,18 +937,15 @@ final class TvWebRemoteServer {
         try {
             String q = query == null ? "" : query.trim();
             if (!q.isEmpty()) {
-                Intent si = new Intent("android.search.action.GLOBAL_SEARCH");
-                si.setPackage("com.google.android.katniss");
-                si.putExtra(android.app.SearchManager.QUERY, q);
-                si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (si.resolveActivity(appCtx.getPackageManager()) != null) {
-                    appCtx.startActivity(si);
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity && !act.isFinishing()) {
+                    ((MainActivity) act).runAssistantQueryFromRemote(q);
                     return true;
                 }
-                Intent web = new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://www.google.com/search?q=" + Uri.encode(q)));
-                web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                appCtx.startActivity(web);
+                Intent home = new Intent(appCtx, MainActivity.class);
+                home.putExtra(MainActivity.EXTRA_ASSIST_QUERY, q);
+                home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                appCtx.startActivity(home);
                 return true;
             }
             if (AtvRemoteV2.sendKey(KeyEvent.KEYCODE_VOICE_ASSIST)) {
