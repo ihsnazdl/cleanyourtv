@@ -25,7 +25,7 @@ import java.util.List;
  */
 final class Fmp4CanvasPlayer {
     private static final String TAG = "TvHomeCanvas";
-    private static final int MAX_BYTES = 3 * 1024 * 1024; // 3 MB hard safety cap for 2 GB STB
+    private static final int MAX_BYTES = 1800 * 1024; // ~1.8 MB hard safety cap; falls back to static cover if heavier
     private static final byte[] ANNEX_B = {0, 0, 0, 1};
 
     interface Listener {
@@ -135,6 +135,9 @@ final class Fmp4CanvasPlayer {
             long anchorPtsUs = 0L;
             long pausedAccumUs = 0L;
             long pauseStartRealUs = -1L;
+            long pendingWaitUntilUs = -1L;
+            int heldOutIdx = -1;
+            long heldOutPtsUs = 0L;
 
             while (!stopped) {
                 if (!playing) {
@@ -146,9 +149,10 @@ final class Fmp4CanvasPlayer {
                     pauseStartRealUs = -1L;
                 }
 
-                // Feed next input sample
-                int inIdx = codec.dequeueInputBuffer(8_000L);
-                if (inIdx >= 0) {
+                // 1. Feed up to 4 ready input slots non-blocking so the HW decoder never starves during pacing!
+                for (int fed = 0; fed < 4 && !stopped; fed++) {
+                    int inIdx = codec.dequeueInputBuffer(0L);
+                    if (inIdx < 0) break;
                     Sample s = p.samples.get(sampleIdx);
                     int annexLen = convertToAnnexB(data, s.offset, s.size, p.nalLenSize, scratch);
                     // Prepend SPS/PPS before keyframe at loop boundary for rock-solid Amlogic OMX looping
@@ -176,37 +180,58 @@ final class Fmp4CanvasPlayer {
                     }
                 }
 
-                // Drain & pace output frames
-                int outIdx = codec.dequeueOutputBuffer(info, 8_000L);
-                if (outIdx >= 0) {
-                    if (!stopped) {
-                        if (anchorRealUs < 0L) {
-                            anchorRealUs = SystemClock.elapsedRealtime() * 1000L;
-                            anchorPtsUs = info.presentationTimeUs;
-                        } else {
-                            long targetRealUs = anchorRealUs + pausedAccumUs + (info.presentationTimeUs - anchorPtsUs);
-                            long waitUs = targetRealUs - (SystemClock.elapsedRealtime() * 1000L);
-                            if (waitUs > 2_000L && waitUs < 250_000L) {
-                                try {
-                                    Thread.sleep(waitUs / 1000L);
-                                } catch (InterruptedException ie) {
-                                    codec.releaseOutputBuffer(outIdx, false);
-                                    break;
-                                }
-                            } else if (waitUs < -500_000L) {
-                                // Re-anchor cleanly if system slept or paused externally
-                                anchorRealUs = SystemClock.elapsedRealtime() * 1000L - pausedAccumUs;
-                                anchorPtsUs = info.presentationTimeUs;
-                            }
-                        }
-                        codec.releaseOutputBuffer(outIdx, true);
+                // 2. Render held frame if its exact presentation time has arrived
+                if (heldOutIdx >= 0) {
+                    long nowUs = SystemClock.elapsedRealtime() * 1000L;
+                    if (nowUs >= pendingWaitUntilUs) {
+                        codec.releaseOutputBuffer(heldOutIdx, true);
+                        heldOutIdx = -1;
                         if (!firstFrameSent) {
                             firstFrameSent = true;
                             Log.i(TAG, "Canvas first frame rendered: " + p.width + "x" + p.height);
                             if (listener != null) listener.onFirstFrame(p.width, p.height);
                         }
                     } else {
+                        long sleepMs = Math.min(12L, Math.max(1L, (pendingWaitUntilUs - nowUs) / 1000L));
+                        try { Thread.sleep(sleepMs); } catch (InterruptedException ie) { break; }
+                        continue;
+                    }
+                }
+
+                // 3. Dequeue next decoded frame (short timeout so input queue stays topped up)
+                int outIdx = codec.dequeueOutputBuffer(info, 4_000L);
+                if (outIdx >= 0) {
+                    if (stopped) {
                         codec.releaseOutputBuffer(outIdx, false);
+                        break;
+                    }
+                    long nowUs = SystemClock.elapsedRealtime() * 1000L;
+                    if (anchorRealUs < 0L) {
+                        anchorRealUs = nowUs;
+                        anchorPtsUs = info.presentationTimeUs;
+                        pendingWaitUntilUs = nowUs;
+                    } else {
+                        long targetRealUs = anchorRealUs + pausedAccumUs + (info.presentationTimeUs - anchorPtsUs);
+                        long waitUs = targetRealUs - nowUs;
+                        if (waitUs < -450_000L || waitUs > 1_000_000L) {
+                            // Re-anchor cleanly if system slept or clock shifted
+                            anchorRealUs = nowUs - pausedAccumUs;
+                            anchorPtsUs = info.presentationTimeUs;
+                            pendingWaitUntilUs = nowUs;
+                        } else {
+                            pendingWaitUntilUs = targetRealUs;
+                        }
+                    }
+                    heldOutIdx = outIdx;
+                    heldOutPtsUs = info.presentationTimeUs;
+                    if (pendingWaitUntilUs <= nowUs + 1_500L) {
+                        codec.releaseOutputBuffer(heldOutIdx, true);
+                        heldOutIdx = -1;
+                        if (!firstFrameSent) {
+                            firstFrameSent = true;
+                            Log.i(TAG, "Canvas first frame rendered: " + p.width + "x" + p.height);
+                            if (listener != null) listener.onFirstFrame(p.width, p.height);
+                        }
                     }
                 } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat outFmt = codec.getOutputFormat();
@@ -214,6 +239,9 @@ final class Fmp4CanvasPlayer {
                     int oh = outFmt.containsKey(MediaFormat.KEY_HEIGHT) ? outFmt.getInteger(MediaFormat.KEY_HEIGHT) : p.height;
                     Log.i(TAG, "Canvas output format: " + ow + "x" + oh);
                 }
+            }
+            if (heldOutIdx >= 0) {
+                try { codec.releaseOutputBuffer(heldOutIdx, false); } catch (Throwable ignored) {}
             }
         } catch (Throwable t) {
             if (!stopped) {
@@ -328,7 +356,22 @@ final class Fmp4CanvasPlayer {
             }
             off = boxEnd;
         }
-        p.totalDurUs = Math.max(0L, toUs(runningDts, p.timescale));
+        // Normalize PTS cleanly so negative B-frame composition offsets never distort frame spacing
+        long minPts = Long.MAX_VALUE;
+        long sumDurUs = 0L;
+        for (Sample s : p.samples) {
+            if (s.ptsUs < minPts) minPts = s.ptsUs;
+            sumDurUs += Math.max(10_000L, s.durUs);
+        }
+        if (minPts != Long.MAX_VALUE && minPts != 0L) {
+            List<Sample> norm = new ArrayList<>(p.samples.size());
+            for (Sample s : p.samples) {
+                norm.add(new Sample(s.offset, s.size, s.dtsUs, Math.max(0L, s.ptsUs - minPts), s.durUs, s.sync));
+            }
+            p.samples.clear();
+            p.samples.addAll(norm);
+        }
+        p.totalDurUs = Math.max(sumDurUs, Math.max(0L, toUs(runningDts, p.timescale)));
         return p;
     }
 
@@ -480,7 +523,7 @@ final class Fmp4CanvasPlayer {
                     if (samplePos >= 0L && sSize > 0 && samplePos + sSize <= b.length) {
                         boolean isSync = (sFlags & 0x00010000) == 0;
                         long dtsUs = toUs(dts, p.timescale);
-                        long ptsUs = toUs(Math.max(0L, dts + cto), p.timescale);
+                        long ptsUs = toUs(dts + cto, p.timescale);
                         long durUs = toUs(dur, p.timescale);
                         p.samples.add(new Sample((int) samplePos, sSize, dtsUs, ptsUs, durUs, isSync));
                     }

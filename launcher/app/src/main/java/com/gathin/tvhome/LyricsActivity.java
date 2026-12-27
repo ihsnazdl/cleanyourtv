@@ -2,6 +2,7 @@ package com.gathin.tvhome;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -106,6 +107,9 @@ public class LyricsActivity extends Activity {
     private AnimatedMeshBgView meshBg;
     private FrameLayout artFrame;
     private ImageView artView;
+    private FrameLayout appLogoBadge;
+    private ImageView appLogoView;
+    private String lastLogoPkg = "";
     private TextureView canvasView;
     private Fmp4CanvasPlayer canvasPlayer;
     private Surface canvasSurface;
@@ -310,9 +314,42 @@ public class LyricsActivity extends Activity {
         artFrame.addView(canvasView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Floating circular adaptive app logo badge at top-left corner of album art (works for ANY MediaSession app!)
+        FrameLayout artWrap = new FrameLayout(this);
+        artWrap.setClipChildren(false);
+        artWrap.setClipToPadding(false);
+        artWrap.addView(artFrame, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        appLogoBadge = new FrameLayout(this);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(0xEB0F1522);
+        badgeBg.setStroke(dp(1.2f), 0x70FFFFFF);
+        appLogoBadge.setBackground(badgeBg);
+        appLogoBadge.setElevation(dp(16));
+        appLogoBadge.setVisibility(View.GONE);
+        appLogoBadge.setTranslationX(-dp(10));
+        appLogoBadge.setTranslationY(-dp(10));
+
+        appLogoView = new ImageView(this);
+        appLogoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        appLogoView.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline o) {
+                o.setOval(0, 0, v.getWidth(), v.getHeight());
+            }
+        });
+        appLogoView.setClipToOutline(true);
+        appLogoBadge.addView(appLogoView, new FrameLayout.LayoutParams(
+                dp(22), dp(22), Gravity.CENTER));
+
+        artWrap.addView(appLogoBadge, new FrameLayout.LayoutParams(
+                dp(32), dp(32), Gravity.TOP | Gravity.START));
+
         LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(172), dp(172));
         artLp.bottomMargin = dp(10);
-        leftCard.addView(artFrame, artLp);
+        leftCard.addView(artWrap, artLp);
 
         sourceBadge = label("NOW PLAYING · LRC.RED", 10f, 600, 0xFF7DD3FC);
         sourceBadge.setGravity(Gravity.CENTER);
@@ -763,6 +800,7 @@ public class LyricsActivity extends Activity {
         artistView.setText(artist);
 
         bindArtwork(pkg, md);
+        bindSourceAppLogo(pkg);
 
         String key = LyricsFetcher.trackKey(title, artist);
         if (!key.equals("|") && !key.equals(currentTrackKey)) {
@@ -770,6 +808,41 @@ public class LyricsActivity extends Activity {
         }
         loadCanvasFor(title, artist, album);
         updatePlaybackSync();
+    }
+
+    /** Universal adaptive app logo loader — works for Spotify, YT Music, Apple Music, VLC, Plex, Browser, ANY app! */
+    private void bindSourceAppLogo(String pkg) {
+        if (appLogoBadge == null || appLogoView == null) return;
+        if (pkg == null || pkg.trim().isEmpty()) {
+            lastLogoPkg = "";
+            appLogoBadge.setVisibility(View.GONE);
+            return;
+        }
+        if (pkg.equals(lastLogoPkg) && appLogoBadge.getVisibility() == View.VISIBLE) return;
+        lastLogoPkg = pkg;
+        try {
+            PackageManager pm = getPackageManager();
+            android.graphics.drawable.Drawable icon = pm.getApplicationIcon(pkg);
+            appLogoView.clearColorFilter();
+            appLogoView.setImageDrawable(icon);
+            appLogoBadge.setVisibility(View.VISIBLE);
+        } catch (Throwable ignored) {
+            appLogoView.setImageResource(android.R.drawable.ic_media_play);
+            appLogoView.setColorFilter(Color.WHITE);
+            appLogoBadge.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private boolean isMemorySafeForCanvas() {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return true;
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            return !mi.lowMemory && mi.availMem >= 160L * 1024L * 1024L;
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     private void loadCanvasFor(String title, String artist, String album) {
@@ -783,6 +856,10 @@ public class LyricsActivity extends Activity {
             canvasView.animate().cancel();
             canvasView.setAlpha(0f);
             canvasView.setVisibility(View.GONE);
+        }
+        if (!isMemorySafeForCanvas()) {
+            Log.i("TvHomeCanvas", "Canvas skipped (low available RAM) — keeping static thumbnail");
+            return;
         }
         String cached = AnimatedArtworkFetcher.getCached(title, artist, album);
         if (cached != null) {
@@ -1199,11 +1276,14 @@ public class LyricsActivity extends Activity {
             int idx = Math.max(0, lastActiveIdx);
             for (int i = 0; i < lineViews.size(); i++) {
                 LyricsFetcher.Line ln = currentLyrics.lines.get(i);
-                lineViews.get(i).setTargetState(i == lastActiveIdx, i - lastActiveIdx, false, false);
-                if (ln.isBackground && i != lastActiveIdx) {
-                    lineViews.get(i).setCollapseToGone();
+                AppleMusicLineView lv = lineViews.get(i);
+                if (ln.isBackground) {
+                    lv.setCollapseToGone();
+                } else {
+                    lv.setTargetState(i == lastActiveIdx, i - lastActiveIdx, false, false);
                 }
             }
+            lastActiveIdx = -2; // force immediate re-sync of overlapping Suara 1 + Suara 2
             smoothScrollToLine(idx);
         }
     }
@@ -1457,7 +1537,9 @@ public class LyricsActivity extends Activity {
                 userScrollUntil = SystemClock.uptimeMillis() + 9000L;
             }
             boolean scrollingNow = syncFocused || (userScrolling && SystemClock.uptimeMillis() <= userScrollUntil);
-            int idx = currentLyrics.activeIndexAt(pos);
+            // Always anchor focus, blur depth, wave cascade & scroll strictly on LEAD vocals (Suara 1)!
+            int idx = currentLyrics.activeLeadIndexAt(pos);
+            int nextLeadIdx = currentLyrics.nextLeadIndexAfter(idx);
             boolean scrollModeChanged = (scrollingNow != wasUserScrolling);
             wasUserScrolling = scrollingNow;
             updateSyncNowButton(scrollingNow);
@@ -1466,13 +1548,13 @@ public class LyricsActivity extends Activity {
                 lastActiveIdx = idx;
                 for (int i = 0; i < lineViews.size(); i++) {
                     LyricsFetcher.Line ln = currentLyrics.lines.get(i);
-                    boolean bgActive = ln.isBackground && pos >= ln.timeMs - 300L && pos <= ln.endMs + 450L;
-                    boolean preActive = (i == idx + 1) && !ln.isBackground
-                            && pos >= ln.timeMs - 380L && pos < ln.timeMs + 140L;
                     AppleMusicLineView lv = lineViews.get(i);
                     if (ln.isBackground) {
+                        boolean bgActive = pos >= ln.timeMs - 260L && pos <= ln.endMs + 420L;
                         updateBgVocalVisibility(lv, bgActive || scrollingNow, bgActive, i - idx, scrollingNow);
                     } else {
+                        boolean preActive = (i == nextLeadIdx) && !scrollingNow
+                                && pos >= ln.timeMs - 380L && pos < ln.timeMs + 140L;
                         lv.setTargetState(i == idx, i - idx, scrollingNow, preActive);
                     }
                 }
@@ -1484,14 +1566,14 @@ public class LyricsActivity extends Activity {
                     }
                 }
             }
-            // Adaptive Suara 2 (backing vocals) & am-lyrics pre-active lead-in window
+            // Adaptive Suara 2 (runs cleanly alongside Suara 1 without hijacking focus/scroll!) & pre-active lead-in
             for (int i = 0; i < lineViews.size(); i++) {
                 LyricsFetcher.Line ln = currentLyrics.lines.get(i);
                 AppleMusicLineView lv = lineViews.get(i);
                 if (ln.isBackground) {
-                    boolean bgActive = (i == idx) || (pos >= ln.timeMs - 300L && pos <= ln.endMs + 450L);
+                    boolean bgActive = pos >= ln.timeMs - 260L && pos <= ln.endMs + 420L;
                     updateBgVocalVisibility(lv, bgActive || scrollingNow, bgActive, i - idx, scrollingNow);
-                } else if (i == idx + 1 && !scrollingNow) {
+                } else if (i == nextLeadIdx && !scrollingNow) {
                     boolean preActive = pos >= ln.timeMs - 380L && pos < ln.timeMs + 140L;
                     if (lv.isCurrentlyPreActive() != preActive) {
                         lv.setTargetState(false, 1, false, preActive);
@@ -1507,26 +1589,26 @@ public class LyricsActivity extends Activity {
                 }
             }
 
-            // Show am-lyrics 3-dot interlude wave inline right above the upcoming lyric line
+            // Show am-lyrics 3-dot interlude wave inline right above the upcoming LEAD lyric line
             boolean inGap = false;
             float gapProg = 0f;
             long gapDurMs = 5000L;
             int beforeIdx = 0;
-            if (idx < 0 && !currentLyrics.lines.isEmpty()) {
-                long firstStart = currentLyrics.lines.get(0).timeMs;
+            if (idx < 0 && nextLeadIdx >= 0) {
+                long firstStart = currentLyrics.lines.get(nextLeadIdx).timeMs;
                 if (firstStart > 2200L && pos < firstStart - 250L) {
                     inGap = true;
-                    beforeIdx = 0;
+                    beforeIdx = nextLeadIdx;
                     gapDurMs = firstStart;
                     gapProg = Math.max(0f, Math.min(1f, pos / (float) firstStart));
                 }
-            } else if (idx >= 0 && idx + 1 < currentLyrics.lines.size()) {
+            } else if (idx >= 0 && nextLeadIdx >= 0) {
                 LyricsFetcher.Line curL = currentLyrics.lines.get(idx);
-                LyricsFetcher.Line nxtL = currentLyrics.lines.get(idx + 1);
+                LyricsFetcher.Line nxtL = currentLyrics.lines.get(nextLeadIdx);
                 long gap = nxtL.timeMs - curL.endMs;
                 if (gap > 3500L && pos > curL.endMs + 400L && pos < nxtL.timeMs - 250L) {
                     inGap = true;
-                    beforeIdx = idx + 1;
+                    beforeIdx = nextLeadIdx;
                     gapDurMs = gap;
                     gapProg = Math.max(0f, Math.min(1f, (pos - curL.endMs) / (float) gap));
                 }
@@ -2005,7 +2087,7 @@ public class LyricsActivity extends Activity {
                 curBlurDp = 0f;
             } else if (isActive) {
                 targetScale = 1.00f;
-                targetAlpha = 1.0f;
+                targetAlpha = isBgVocal ? 0.90f : 1.0f;
                 curBlurDp = 0f;
             } else if (signedDistance < 0) {
                 targetScale = 0.99f;
@@ -2074,7 +2156,9 @@ public class LyricsActivity extends Activity {
         }
 
         private void applyEffectiveAlpha() {
-            float want = (active && !lineUserScrolling) ? 1.0f : (curAlpha * edgeFade);
+            float want = (active && !lineUserScrolling)
+                    ? (isBgVocal ? 0.90f : 1.0f)
+                    : (curAlpha * edgeFade);
             if (Math.abs(getAlpha() - want) > 0.005f) {
                 setAlpha(want);
             }

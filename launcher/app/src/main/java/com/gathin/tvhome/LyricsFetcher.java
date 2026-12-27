@@ -128,6 +128,36 @@ final class LyricsFetcher {
             return ans;
         }
 
+        /**
+         * Returns the active LEAD line index (skipping ttm:role="x-bg" backing vocals).
+         * Prevents Suara 2 from hijacking lead vocal focus, blur depth, or scroll position
+         * when Suara 1 and Suara 2 sing simultaneously.
+         */
+        int activeLeadIndexAt(long positionMs) {
+            if (!synced || lines == null || lines.isEmpty()) return -1;
+            long target = positionMs + 140L;
+            int ans = -1;
+            for (int i = 0; i < lines.size(); i++) {
+                Line ln = lines.get(i);
+                if (ln.isBackground) continue;
+                if (ln.timeMs <= target) {
+                    ans = i;
+                } else {
+                    break;
+                }
+            }
+            return ans;
+        }
+
+        /** Returns the next LEAD line index strictly after leadIdx (or -1). */
+        int nextLeadIndexAfter(int leadIdx) {
+            if (lines == null) return -1;
+            for (int i = Math.max(0, leadIdx + 1); i < lines.size(); i++) {
+                if (!lines.get(i).isBackground) return i;
+            }
+            return -1;
+        }
+
         Line activeLineAt(long positionMs) {
             if (lines == null || lines.isEmpty()) return null;
             if (!synced) return lines.get(0);
