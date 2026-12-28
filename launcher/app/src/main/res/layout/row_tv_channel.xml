@@ -20,7 +20,10 @@
         android:ellipsize="marquee"
         android:marqueeRepeatLimit="marquee_forever"
         android:scrollHorizontally="true"
-        android:textColor="#E6FFFFFF"
+        android:textColor="#F5FFFFFF"
+        android:shadowColor="#CC000000"
+        android:shadowDy="1.5"
+        android:shadowRadius="4.5"
         android:textSize="15sp"
         android:fontFamily="@string/font_medium"
         android:letterSpacing="0.02" />

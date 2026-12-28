@@ -97,12 +97,15 @@ final class GlassBackdrop {
         Color.colorToHSV(argb, hsv);
         hsv[1] = Math.min(0.65f, Math.max(0.16f, hsv[1]));
         hsv[2] = Math.min(0.86f, Math.max(0.42f, hsv[2]));
-        adaptiveTintRgb = Color.HSVToColor(hsv);
+        int next = Color.HSVToColor(hsv);
+        if (next == adaptiveTintRgb) return;
+        adaptiveTintRgb = next;
         version++;
     }
 
     static void clearBitmap() {
         Bitmap old = blurredBmp;
+        if (old == null && cachedShader == null) return;
         cachedShader = null;
         blurredBmp = null;
         version++;

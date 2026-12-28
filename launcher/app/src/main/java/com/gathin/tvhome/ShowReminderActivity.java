@@ -73,12 +73,17 @@ public class ShowReminderActivity extends Activity {
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setClipChildren(false);
+        layout.setClipToPadding(false);
         layout.setPadding(dp(26), dp(22), dp(26), dp(20));
 
         // 1. Header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setClipChildren(false);
+        header.setClipToPadding(false);
+        header.setPadding(dp(2), dp(4), dp(6), dp(4));
 
         FrameLayout iconBox = new FrameLayout(this);
         int isz = dp(38);
@@ -236,6 +241,9 @@ public class ShowReminderActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setClipChildren(false);
+        bar.setClipToPadding(false);
+        bar.setPadding(dp(4), dp(4), dp(6), dp(4));
 
         btnVoice = makeActionPill("Bicara", R.drawable.ic_mic, this::launchVoice);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(

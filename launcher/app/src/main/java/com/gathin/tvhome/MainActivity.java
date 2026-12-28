@@ -329,6 +329,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final AppNotificationStore.Listener notifBadgeListener = this::updateNotifBadge;
     private ControlCenter controlCenter;
     private String spotlightPkg = "";
+    private String pendingSpotlightPkg = "";
+    private Runnable spotlightTask;
+    private Runnable clearBackdropTask;
+    private int lastFocusedWidgetId = View.NO_ID;
+    private int lastNowPlayingBtnIdx = 1;
+    private int lastSparklePos = 0;
+    private final android.util.SparseIntArray lastChannelPosByIndex = new android.util.SparseIntArray();
     private CharSequence assistFullLabel = "Google Search";
     private CharSequence wifiFullLabel = "";
     private CharSequence bluetoothFullLabel = "Bluetooth";
@@ -929,13 +936,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             });
             racePanel.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
+                    lastFocusedWidgetId = R.id.racePanel;
                     hideGlass();
                     stopSparklePreview();
                     if (widgetShelf != null) widgetShelf.smoothScrollTo(0, 0);
                 }
                 v.setTranslationZ(hasFocus ? 8f * density : 0f);
                 if (raceHint != null) {
-                    raceHint.setTextColor(hasFocus ? 0xD9FFFFFF : 0x70FFFFFF);
+                    raceHint.setTextColor(hasFocus ? 0xFFFFFFFF : 0xCCFFFFFF);
                 }
                 v.invalidate();
                 float s = hasFocus ? 1.02f : 1f;
@@ -995,13 +1003,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             prayerPanel.setOnLongClickListener(v -> { stepPrayerSlide(1); return true; });
             prayerPanel.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
+                    lastFocusedWidgetId = R.id.prayerPanel;
                     hideGlass();
                     stopSparklePreview();
                     centerInWidgetShelf(prayerPanel);
                 }
                 v.setTranslationZ(hasFocus ? 8f * density : 0f);
                 if (prayerHint != null) {
-                    prayerHint.setTextColor(hasFocus ? 0xD9FFFFFF : 0x70FFFFFF);
+                    prayerHint.setTextColor(hasFocus ? 0xFFFFFFFF : 0xCCFFFFFF);
                 }
                 v.invalidate();
                 float s = hasFocus ? 1.02f : 1f;
@@ -1067,13 +1076,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             });
             moviePanel.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
+                    lastFocusedWidgetId = R.id.moviePanel;
                     hideGlass();
                     stopSparklePreview();
                     centerInWidgetShelf(moviePanel);
                 }
                 v.setTranslationZ(hasFocus ? 8f * density : 0f);
                 if (movieHint != null) {
-                    movieHint.setTextColor(hasFocus ? 0xD9FFFFFF : 0x70FFFFFF);
+                    movieHint.setTextColor(hasFocus ? 0xFFFFFFFF : 0xCCFFFFFF);
                 }
                 v.invalidate();
                 float s = hasFocus ? 1.02f : 1f;
@@ -1146,6 +1156,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             });
             monitorPanel.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
+                    lastFocusedWidgetId = R.id.monitorPanel;
                     hideGlass();
                     stopSparklePreview();
                     if (widgetShelf != null) {
@@ -1158,7 +1169,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
                 v.setTranslationZ(hasFocus ? 8f * density : 0f);
                 if (monitorHint != null) {
-                    monitorHint.setTextColor(hasFocus ? 0xD9FFFFFF : 0x70FFFFFF);
+                    monitorHint.setTextColor(hasFocus ? 0xFFFFFFFF : 0xCCFFFFFF);
                 }
                 v.invalidate();
                 float s = hasFocus ? 1.02f : 1f;
@@ -1192,7 +1203,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         prayerPanel.requestFocus();
                     } else if (nowPlayingCard != null && nowPlayingCard.getVisibility() == View.VISIBLE) {
                         hideGlass();
-                        nowPlaying.preferredFocusTarget().requestFocus();
+                        View[] btns = nowPlaying.controlButtons();
+                        View lastBtn = (btns != null && btns.length > 0 && btns[btns.length - 1] != null)
+                                ? btns[btns.length - 1] : nowPlaying.preferredFocusTarget();
+                        lastBtn.requestFocus();
                     } else if (racePanel != null && racePanel.getVisibility() == View.VISIBLE) {
                         hideGlass();
                         if (widgetShelf != null) widgetShelf.smoothScrollTo(0, 0);
@@ -1238,6 +1252,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             final int idx = bi;
             b.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
+                    lastFocusedWidgetId = R.id.nowPlayingCard;
+                    lastNowPlayingBtnIdx = idx;
                     hideGlass();
                     stopSparklePreview();
                     centerInWidgetShelf(nowPlayingCard);
@@ -1852,22 +1868,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return true;
         });
 
-        // Keep focus on the top bar at its ends and at the top: Android's focus finder would otherwise
-        // jump to a tile far below when there is nothing in that direction.
-        boolean rtlMenuBar = getResources().getBoolean(R.bool.rtl_menu_bar);
+        // Keep focus on the top bar at its ends and at the top: walk topButtons recursively so
+        // wrapped pills (e.g. btnControlCenter inside its badge FrameLayout) are never skipped or trapped.
+        final ViewGroup topButtonsRoot = findViewById(R.id.topButtons);
         View.OnKeyListener pillKeys = (v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (nowPlayingCard != null && nowPlayingCard.getVisibility() == View.VISIBLE) {
-                    hideGlass();
-                    nowPlaying.preferredFocusTarget().requestFocus();
-                } else if (prayerPanel != null && prayerPanel.getVisibility() == View.VISIBLE) {
-                    hideGlass();
-                    prayerPanel.requestFocus();
-                } else if (racePanel != null && racePanel.getVisibility() == View.VISIBLE) {
-                    hideGlass();
-                    racePanel.requestFocus();
+                if (focusLastWidget()) {
+                    return true;
                 } else if (sparkleShelf != null && sparkleShelf.getVisibility() == View.VISIBLE
                         && sparkleShelfAdapter.getItemCount() > 0) {
                     focusSparkleShelf();
@@ -1876,15 +1885,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
                 return true;
             }
-            int firstButton = btnInputs.getVisibility() == View.VISIBLE ? R.id.btnInputs : firstTopButton().getId();
-            int lastButton = btnSettings != null && btnSettings.getVisibility() == View.VISIBLE
-                    ? R.id.btnSettings
-                    : (btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
-                            ? R.id.btnControlCenter : R.id.btnSettings);
-            int leftButton = rtlMenuBar ? lastButton : firstButton;
-            int rightButton = rtlMenuBar ? firstButton : lastButton;
-            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return v.getId() == leftButton;
-            return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && v.getId() == rightButton;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (topButtonsRoot != null) {
+                    List<View> ordered = new ArrayList<>();
+                    collectFocusableButtons(topButtonsRoot, ordered);
+                    int idx = ordered.indexOf(v);
+                    int dir = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1;
+                    int next = idx >= 0 ? idx + dir : -1;
+                    if (next >= 0 && next < ordered.size()) {
+                        View target = ordered.get(next);
+                        if (target.requestFocus()) {
+                            topButtonsRoot.playSoundEffect(dir > 0
+                                    ? SoundEffectConstants.NAVIGATION_RIGHT
+                                    : SoundEffectConstants.NAVIGATION_LEFT);
+                        }
+                    }
+                }
+                // Always consume left/right inside top bar so fast presses never jump to widgets.
+                return true;
+            }
+            return false;
         };
         btnInputs.setOnKeyListener(pillKeys);
         btnAssist.setOnKeyListener(pillKeys);
@@ -1924,10 +1944,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             button.setOnFocusChangeListener((view, focused) -> {
                 if (focused) stopSparklePreview();
                 if (!cfg.topMenu && (view == btnAssist || view == btnGemini || view == btnReminder || view == btnControlCenter || view == btnSettings)) {
-                    if (animations && !reducedMotion && topButtonsGroup != null) {
-                        android.transition.AutoTransition tr = new android.transition.AutoTransition();
-                        tr.setDuration(140);
-                        android.transition.TransitionManager.beginDelayedTransition(topButtonsGroup, tr);
+                    if (topButtonsGroup != null) {
+                        // Cancel any in-flight AutoTransition so rapid D-pad sweeps never freeze a pill mid-width.
+                        android.transition.TransitionManager.endTransitions(topButtonsGroup);
+                        if (animations && !reducedMotion) {
+                            android.transition.AutoTransition tr = new android.transition.AutoTransition();
+                            tr.setDuration(120);
+                            android.transition.TransitionManager.beginDelayedTransition(topButtonsGroup, tr);
+                        }
                     }
                     CharSequence label = view == btnAssist ? assistFullLabel
                             : view == btnGemini ? geminiFullLabel
@@ -1937,9 +1961,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     setPillExpanded((TextView) view, focused, label);
                 }
                 if (advancedEffects) {
+                    view.animate().cancel();
                     view.animate()
                             .scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
-                            .setDuration(reducedMotion ? Motion.REDUCED_MS : 160).start();
+                            .setDuration(reducedMotion ? Motion.REDUCED_MS : 140).start();
                 }
             });
         }
@@ -2422,6 +2447,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         handler.removeCallbacks(movieRotateTick);
         handler.removeCallbacks(monitorRotateTick);
         handler.removeCallbacks(prayerRotateTick);
+        if (spotlightTask != null) {
+            handler.removeCallbacks(spotlightTask);
+            spotlightTask = null;
+        }
+        if (clearBackdropTask != null) {
+            handler.removeCallbacks(clearBackdropTask);
+            clearBackdropTask = null;
+        }
         if (lamp != null) lamp.stop();
         cancelPendingFocusScroll();
         // Nothing of ours stays on screen over another app; an undecided prompt simply returns next time.
@@ -3182,12 +3215,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             heroShown = true;
         } else if (changed) {
-            if (advancedEffects) hero.animate().cancel();
-            hero.animate().alpha(0f).translationX(-12 * density).setDuration(120).withEndAction(() -> {
+            hero.animate().cancel();
+            hero.animate().alpha(0f).translationX(-12 * density).setDuration(100).withEndAction(() -> {
                 fillHero(position, label);
                 hero.setY(y);
                 hero.setTranslationX(12 * density);
-                hero.animate().alpha(1f).translationX(0f).setDuration(200).start();
+                hero.animate().alpha(1f).translationX(0f).setDuration(180).start();
             }).start();
             if (ambientGlow && advancedEffects) {
                 transitionAmbient(color);
@@ -3412,6 +3445,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         glow.setTint(0xFF000000 | color);
     }
 
+    private void setAmbientTintOnly(int color) {
+        ambientColor = color;
+        Drawable bg = ambient.getBackground();
+        if (bg instanceof BitmapDrawable) {
+            bg.setTint(0xFF000000 | color);
+        }
+    }
+
     private void transitionAmbient(int color) {
         // A rapid focus change continues from the colour actually displayed on screen.
         stopAmbientAnimation();
@@ -3421,10 +3462,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             updateRightContrast(color);
             return;
         }
+        // Compute top-right pill/widget contrast ONCE for the target colour instead of
+        // hammering GlassBackdrop.version on every intermediate animation frame.
+        updateRightContrast(color);
         ambient.animate().alpha(1f).setDuration(180).start();
         ambientAnimator = ValueAnimator.ofObject(new ArgbEvaluator(), ambientColor, color);
-        ambientAnimator.setDuration(360);
-        ambientAnimator.addUpdateListener(animation -> setAmbient((int) animation.getAnimatedValue()));
+        ambientAnimator.setDuration(180);
+        ambientAnimator.addUpdateListener(animation -> setAmbientTintOnly((int) animation.getAnimatedValue()));
         ambientAnimator.start();
     }
 
@@ -3712,8 +3756,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             return !forward && position == 0;
         }
-        // Horizontal: swallow the key at a row's ends so focus never wraps to the next row or
-        // escapes up into the top bar. Mid-row moves fall through to the default focus search.
+        // Horizontal: handle left/right deterministically inside the row so rapid presses never
+        // escape to another section (widgets/recent channels/top bar) via global FocusFinder.
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
             boolean forward = rtlAppGrid ? keyCode == KeyEvent.KEYCODE_DPAD_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
             if (forward && position == adapter.focusablePosition(count - 1) && adapter.isLibraryAt(count)) {
@@ -3722,8 +3766,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             // In the dock, the last app is the row's end: the empty slots after it take no focus.
             int rowCount = position < COLUMNS ? Math.min(count, adapter.dockFilled()) : count;
-            return GridNavigation.atHorizontalEdge(position, rowCount, COLUMNS,
-                    rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT);
+            if (GridNavigation.atHorizontalEdge(position, rowCount, COLUMNS,
+                    rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT)) {
+                return true;
+            }
+            int nextPos = forward ? position + 1 : position - 1;
+            int rowStart = (position / COLUMNS) * COLUMNS;
+            int rowEnd = Math.min(rowStart + COLUMNS - 1, rowCount - 1);
+            if (nextPos >= rowStart && nextPos <= rowEnd) {
+                focusTile(nextPos);
+                grid.playSoundEffect(keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                        ? SoundEffectConstants.NAVIGATION_LEFT : SoundEffectConstants.NAVIGATION_RIGHT);
+            }
+            return true;
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             if (position < COLUMNS) {
@@ -3732,19 +3787,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     focusSparkleShelf();
                     return true;
                 }
-                if (nowPlayingCard != null && nowPlayingCard.getVisibility() == View.VISIBLE) {
-                    hideGlass();
-                    nowPlaying.preferredFocusTarget().requestFocus();
-                    return true;
-                }
-                if (prayerPanel != null && prayerPanel.getVisibility() == View.VISIBLE) {
-                    hideGlass();
-                    prayerPanel.requestFocus();
-                    return true;
-                }
-                if (racePanel != null && racePanel.getVisibility() == View.VISIBLE) {
-                    hideGlass();
-                    racePanel.requestFocus();
+                if (focusLastWidget()) {
                     return true;
                 }
                 return false;          // dock row: let focus move to the top bar
@@ -3931,7 +3974,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             sparkleShelfSignature = sig;
             sparkleShelfTitle.setText(queued.header);
             sparkleShelfAdapter.setData(queued.programs, -1);
-            sparkleShelfList.scrollToPosition(0);
+            int cnt = sparkleShelfAdapter.getItemCount();
+            lastSparklePos = cnt > 0 ? Math.max(0, Math.min(lastSparklePos, cnt - 1)) : 0;
+            sparkleShelfList.scrollToPosition(lastSparklePos);
         }
     }
 
@@ -3954,7 +3999,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     sparkleShelfSignature = sig;
                     sparkleShelfTitle.setText(pinned.header);
                     sparkleShelfAdapter.setData(pinned.programs, -1);
-                    sparkleShelfList.scrollToPosition(0);
+                    int cnt = sparkleShelfAdapter.getItemCount();
+                    lastSparklePos = cnt > 0 ? Math.max(0, Math.min(lastSparklePos, cnt - 1)) : 0;
+                    sparkleShelfList.scrollToPosition(lastSparklePos);
                 }
                 sparkleShelf.setVisibility(currentTopShift <= Math.round(12 * density) ? View.VISIBLE : View.INVISIBLE);
                 if (controlCenter != null && controlCenter.isOpen()) {
@@ -3997,9 +4044,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             handler.removeCallbacks(appBackdropTask);
             appBackdropTask = null;
         }
+        if (clearBackdropTask != null) {
+            handler.removeCallbacks(clearBackdropTask);
+            clearBackdropTask = null;
+        }
         appBackdropTargetPkg = key;
         if (key.isEmpty() || !appBackdropProvider.supportsBackdrop(key, tvChannels)) {
-            clearAppBackdrop();
+            if (!appBackdropShownPkg.isEmpty()) {
+                // Debounce clearing during rapid D-pad sweeps so intermediate tiles don't thrash
+                // GlassBackdrop.clearBitmap() + LiquidGlassWidgetLayout.refreshTree(root).
+                clearBackdropTask = () -> {
+                    clearBackdropTask = null;
+                    if (!stopped && key.equals(appBackdropTargetPkg)) clearAppBackdrop();
+                };
+                handler.postDelayed(clearBackdropTask, 60L);
+            }
             return;
         }
         if (key.equals(appBackdropShownPkg) && appBackdrop.getVisibility() == View.VISIBLE
@@ -4017,7 +4076,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 showAppBackdrop(loadedPkg, bmp);
             });
         };
-        handler.postDelayed(appBackdropTask, 150L);
+        handler.postDelayed(appBackdropTask, 110L);
     }
 
     private void showAppBackdrop(String pkg, Bitmap bmp) {
@@ -4038,7 +4097,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         appBackdrop.setImageBitmap(bmp);
         appBackdrop.setAlpha(0f);
         appBackdrop.setVisibility(View.VISIBLE);
-        appBackdrop.animate().alpha(0.92f).setDuration(320).withEndAction(() -> {
+        appBackdrop.animate().alpha(0.92f).setDuration(220).withEndAction(() -> {
             if (appBackdropPrev != null) {
                 appBackdropPrev.setVisibility(View.GONE);
                 appBackdropPrev.setImageDrawable(null);
@@ -4058,12 +4117,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             handler.removeCallbacks(appBackdropTask);
             appBackdropTask = null;
         }
+        if (clearBackdropTask != null) {
+            handler.removeCallbacks(clearBackdropTask);
+            clearBackdropTask = null;
+        }
+        boolean hadShown = !appBackdropShownPkg.isEmpty() || appBackdropCurrentBmp != null;
         appBackdropTargetPkg = "";
         appBackdropShownPkg = "";
         appBackdropCurrentBmp = null;
-        GlassBackdrop.clearBitmap();
-        LiquidGlassWidgetLayout.refreshTree(root);
-        if (grid != null) grid.invalidate();
+        if (hadShown) {
+            GlassBackdrop.clearBitmap();
+            LiquidGlassWidgetLayout.refreshTree(root);
+            if (grid != null) grid.invalidate();
+        }
         if (appBackdropPrev != null && appBackdropPrev.getVisibility() == View.VISIBLE) {
             appBackdropPrev.animate().cancel();
             appBackdropPrev.animate().alpha(0f).setDuration(220).withEndAction(() -> {
@@ -4113,10 +4179,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void updateSpotlightChannel(String focusedPkg) {
-        spotlightPkg = focusedPkg == null ? "" : focusedPkg;
-        if (tvChannels == null || adapter == null) return;
-        TvChannels.ChannelRow spotlight = resolveSpotlightRow(spotlightPkg);
-        adapter.setPinnedChannel(spotlight);
+        final String target = focusedPkg == null ? "" : focusedPkg;
+        pendingSpotlightPkg = target;
+        if (spotlightTask != null) {
+            handler.removeCallbacks(spotlightTask);
+            spotlightTask = null;
+        }
+        if (tvChannels == null || adapter == null || target.equals(spotlightPkg)) return;
+        spotlightTask = () -> {
+            spotlightTask = null;
+            if (stopped || !target.equals(pendingSpotlightPkg) || target.equals(spotlightPkg)) return;
+            spotlightPkg = target;
+            if (tvChannels == null || adapter == null) return;
+            TvChannels.ChannelRow spotlight = resolveSpotlightRow(spotlightPkg);
+            adapter.setPinnedChannel(spotlight);
+        };
+        handler.postDelayed(spotlightTask, 80L);
     }
 
     void openControlCenterFromRemote() {
@@ -4125,6 +4203,28 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (controlCenter.isOpen()) controlCenter.close();
                 else openControlCenter();
             }
+        });
+    }
+
+    void refreshGlassThemeFromRemote() {
+        handler.post(() -> {
+            applyRightContrast();
+            LiquidGlassWidgetLayout.refreshTree(root);
+            if (grid != null) grid.invalidate();
+            if (controlCenter != null) controlCenter.refreshGlassTheme();
+        });
+    }
+
+    void refreshPerfModeFromRemote() {
+        handler.post(() -> {
+            TopFade.applyLayer(grid);
+            LiquidGlassWidgetLayout.refreshTree(root);
+            if (glass != null) glass.invalidate();
+            if (grid != null) {
+                grid.invalidateItemDecorations();
+                grid.invalidate();
+            }
+            if (controlCenter != null) controlCenter.refreshGlassTheme();
         });
     }
 
@@ -4871,7 +4971,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 stopSparklePreview();
             }
         };
-        handler.postDelayed(livePreviewTask, 280L);
+        handler.postDelayed(livePreviewTask, 300L);
     }
 
     private void stopSparklePreview() {
@@ -4900,15 +5000,83 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
+    private boolean focusWidgetById(int id) {
+        if (id == R.id.nowPlayingCard && nowPlayingCard != null && nowPlayingCard.getVisibility() == View.VISIBLE) {
+            hideGlass();
+            View[] btns = nowPlaying.controlButtons();
+            View target = (btns != null && lastNowPlayingBtnIdx >= 0 && lastNowPlayingBtnIdx < btns.length
+                    && btns[lastNowPlayingBtnIdx] != null && btns[lastNowPlayingBtnIdx].getVisibility() == View.VISIBLE)
+                    ? btns[lastNowPlayingBtnIdx] : nowPlaying.preferredFocusTarget();
+            return target != null && target.requestFocus();
+        }
+        if (id == R.id.prayerPanel && prayerPanel != null && prayerPanel.getVisibility() == View.VISIBLE) {
+            hideGlass();
+            return prayerPanel.requestFocus();
+        }
+        if (id == R.id.racePanel && racePanel != null && racePanel.getVisibility() == View.VISIBLE) {
+            hideGlass();
+            return racePanel.requestFocus();
+        }
+        if (id == R.id.moviePanel && moviePanel != null && moviePanel.getVisibility() == View.VISIBLE) {
+            hideGlass();
+            return moviePanel.requestFocus();
+        }
+        if (id == R.id.monitorPanel && monitorPanel != null && monitorPanel.getVisibility() == View.VISIBLE) {
+            hideGlass();
+            return monitorPanel.requestFocus();
+        }
+        return false;
+    }
+
+    private boolean focusLastWidget() {
+        if (lastFocusedWidgetId != View.NO_ID && focusWidgetById(lastFocusedWidgetId)) {
+            return true;
+        }
+        if (focusWidgetById(R.id.nowPlayingCard)) return true;
+        if (focusWidgetById(R.id.prayerPanel)) return true;
+        if (focusWidgetById(R.id.racePanel)) return true;
+        if (focusWidgetById(R.id.moviePanel)) return true;
+        return focusWidgetById(R.id.monitorPanel);
+    }
+
+    private int findRowAdapterPosition(View card) {
+        if (card == null) return RecyclerView.NO_POSITION;
+        View cur = card;
+        while (cur != null) {
+            android.view.ViewParent p = cur.getParent();
+            if (p instanceof RecyclerView) {
+                return ((RecyclerView) p).getChildAdapterPosition(cur);
+            }
+            cur = p instanceof View ? (View) p : null;
+        }
+        return RecyclerView.NO_POSITION;
+    }
+
+    private boolean focusListItemAt(RecyclerView list, int pos) {
+        if (list == null) return false;
+        RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(pos);
+        if (vh != null) {
+            View card = vh.itemView.findViewById(R.id.programCard);
+            if (card != null && card.requestFocus()) return true;
+        }
+        return false;
+    }
+
     private void focusSparkleShelf() {
-        if (sparkleShelf == null || sparkleShelf.getVisibility() != View.VISIBLE) return;
+        if (sparkleShelf == null || sparkleShelf.getVisibility() != View.VISIBLE || sparkleShelfAdapter == null) return;
+        int count = sparkleShelfAdapter.getItemCount();
+        if (count <= 0) return;
         hideGlass();
-        sparkleShelfList.scrollToPosition(0);
+        final int targetPos = Math.max(0, Math.min(lastSparklePos, count - 1));
+        if (focusListItemAt(sparkleShelfList, targetPos)) return;
+        sparkleShelfList.scrollToPosition(targetPos);
         sparkleShelfList.post(() -> {
-            View first = sparkleShelfList.getChildCount() > 0 ? sparkleShelfList.getChildAt(0) : null;
-            if (first != null) {
-                View card = first.findViewById(R.id.programCard);
-                if (card != null) card.requestFocus();
+            if (!focusListItemAt(sparkleShelfList, targetPos)) {
+                View first = sparkleShelfList.getChildCount() > 0 ? sparkleShelfList.getChildAt(0) : null;
+                if (first != null) {
+                    View card = first.findViewById(R.id.programCard);
+                    if (card != null) card.requestFocus();
+                }
             }
         });
     }
@@ -4926,6 +5094,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (card != null && card.getWidth() > 0) {
                 activeChannelCard = card;
                 activeChannelIndex = channelIndex;
+                int rowPos = findRowAdapterPosition(card);
+                if (rowPos >= 0) {
+                    if (channelIndex == -1) lastSparklePos = rowPos;
+                    else lastChannelPosByIndex.put(channelIndex, rowPos);
+                }
                 showChannelGlowOn(channelIndex, card);
                 // Re-sync after horizontal safe-edge auto-scroll settles (cancel stale callback first!)
                 handler.removeCallbacks(channelGlowResync);
@@ -4973,16 +5146,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 // Sparkle TV Recent Channels shelf ABOVE the dock:
                 // UP -> Now Playing (when visible) else top bar, DOWN -> Dock!
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    if (nowPlayingCard != null && nowPlayingCard.getVisibility() == View.VISIBLE) {
-                        hideGlass();
-                        nowPlaying.preferredFocusTarget().requestFocus();
-                    } else if (prayerPanel != null && prayerPanel.getVisibility() == View.VISIBLE) {
-                        hideGlass();
-                        prayerPanel.requestFocus();
-                    } else if (racePanel != null && racePanel.getVisibility() == View.VISIBLE) {
-                        hideGlass();
-                        racePanel.requestFocus();
-                    } else {
+                    if (!focusLastWidget()) {
                         View top = firstTopButton();
                         if (top != null) top.requestFocus();
                     }
@@ -5019,17 +5183,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void focusPinnedChannel() {
         if (!adapter.hasPinnedChannel()) return;
-        focusChannelAdapterPos(adapter.pinnedChannelPosition());
+        focusChannelAdapterPos(adapter.pinnedChannelPosition(), -2);
     }
 
     private void focusChannelRow(int channelIndex) {
         if (channelIndex < 0 || channelIndex >= adapter.channelCount()) return;
-        focusChannelAdapterPos(adapter.firstChannelPosition() + channelIndex);
+        focusChannelAdapterPos(adapter.firstChannelPosition() + channelIndex, channelIndex);
     }
 
-    private boolean focusChannelRowHolder(RecyclerView.ViewHolder vh) {
+    private boolean focusChannelRowHolder(RecyclerView.ViewHolder vh, int channelIndex) {
         if (!(vh instanceof TvChannels.RowHolder)) return false;
         RecyclerView hList = ((TvChannels.RowHolder) vh).list;
+        RecyclerView.Adapter<?> rowAdapter = hList.getAdapter();
+        int count = rowAdapter != null ? rowAdapter.getItemCount() : 0;
+        int saved = lastChannelPosByIndex.get(channelIndex, -1);
+        if (saved >= 0 && count > 0) {
+            final int targetPos = Math.min(saved, count - 1);
+            if (focusListItemAt(hList, targetPos)) return true;
+            hList.scrollToPosition(targetPos);
+            hList.post(() -> focusListItemAt(hList, targetPos));
+            return true;
+        }
         int n = hList.getChildCount();
         View target = null;
         int minLeft = -Math.round(8 * density);
@@ -5051,22 +5225,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return false;
     }
 
-    private void focusChannelAdapterPos(int adapterPos) {
+    private void focusChannelAdapterPos(int adapterPos, int channelIndex) {
         long now = SystemClock.uptimeMillis();
         boolean rapid = (now - lastChannelNavMs) < 230L;
         lastChannelNavMs = now;
         cancelPendingFocusScroll();
         RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(adapterPos);
         if (vh instanceof TvChannels.RowHolder) {
-            if (focusChannelRowHolder(vh)) return;
-            ((TvChannels.RowHolder) vh).list.post(() -> focusChannelRowHolder(grid.findViewHolderForAdapterPosition(adapterPos)));
+            if (focusChannelRowHolder(vh, channelIndex)) return;
+            ((TvChannels.RowHolder) vh).list.post(() -> focusChannelRowHolder(grid.findViewHolderForAdapterPosition(adapterPos), channelIndex));
             return;
         }
         if (rapid || !animations || reducedMotion) {
             grid.scrollToPosition(adapterPos);
             grid.post(() -> {
                 updateTopShelvesForScroll(grid);
-                focusChannelRowHolder(grid.findViewHolderForAdapterPosition(adapterPos));
+                focusChannelRowHolder(grid.findViewHolderForAdapterPosition(adapterPos), channelIndex);
             });
             return;
         }
@@ -5074,7 +5248,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 RecyclerView.ViewHolder h = rv.findViewHolderForAdapterPosition(adapterPos);
-                if (h instanceof TvChannels.RowHolder && focusChannelRowHolder(h)) {
+                if (h instanceof TvChannels.RowHolder && focusChannelRowHolder(h, channelIndex)) {
                     rv.removeOnScrollListener(this);
                     if (pendingFocusScroll == this) pendingFocusScroll = null;
                 }
@@ -5087,8 +5261,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (pendingFocusScroll != this) return;
                 pendingFocusScroll = null;
                 RecyclerView.ViewHolder h = rv.findViewHolderForAdapterPosition(adapterPos);
-                if (!focusChannelRowHolder(h) && h instanceof TvChannels.RowHolder) {
-                    ((TvChannels.RowHolder) h).list.post(() -> focusChannelRowHolder(rv.findViewHolderForAdapterPosition(adapterPos)));
+                if (!focusChannelRowHolder(h, channelIndex) && h instanceof TvChannels.RowHolder) {
+                    ((TvChannels.RowHolder) h).list.post(() -> focusChannelRowHolder(rv.findViewHolderForAdapterPosition(adapterPos), channelIndex));
                 }
             }
         };
@@ -5259,6 +5433,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (shamsi) shamsiDate.setText(Shamsi.today(getResources()));
         if (lunar) lunarDate.setText(PrayerHome.hijriToday(prayerHome != null ? prayerHome.data() : null));
+    }
+
+    private static void collectFocusableButtons(ViewGroup group, List<View> out) {
+        if (group == null || group.getVisibility() != View.VISIBLE) return;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child == null || child.getVisibility() != View.VISIBLE) continue;
+            if (child.isFocusable() && child.isClickable()) {
+                out.add(child);
+            } else if (child instanceof ViewGroup) {
+                collectFocusableButtons((ViewGroup) child, out);
+            }
+        }
     }
 
     private void setPillExpanded(TextView tv, boolean expanded, CharSequence label) {
@@ -5681,9 +5868,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (weatherSub != null) { weatherSub.setTextColor(0xB00B0F17); weatherSub.setShadowLayer(0f, 0f, 0f, 0); }
             if (weatherDivider != null) weatherDivider.setBackgroundColor(0x440B0F17);
         } else {
-            if (weatherTemp != null) { weatherTemp.setTextColor(0xFFFFFFFF); weatherTemp.setShadowLayer(5f, 0f, 1.5f, 0xCC000000); }
-            if (weatherCond != null) { weatherCond.setTextColor(0xE0FFFFFF); weatherCond.setShadowLayer(4f, 0f, 1.2f, 0xBB000000); }
-            if (weatherSub != null) { weatherSub.setTextColor(0xB8FFFFFF); weatherSub.setShadowLayer(4f, 0f, 1.2f, 0xAA000000); }
+            if (weatherTemp != null) { weatherTemp.setTextColor(0xFFFFFFFF); weatherTemp.setShadowLayer(6f, 0f, 1.5f, 0xE6000000); }
+            if (weatherCond != null) { weatherCond.setTextColor(0xF2FFFFFF); weatherCond.setShadowLayer(5f, 0f, 1.5f, 0xD9000000); }
+            if (weatherSub != null) { weatherSub.setTextColor(0xD9FFFFFF); weatherSub.setShadowLayer(5f, 0f, 1.5f, 0xCC000000); }
             if (weatherDivider != null) weatherDivider.setBackgroundColor(0x55FFFFFF);
         }
     }
@@ -5980,7 +6167,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         prayerCountdown.setText(PrayerHome.countdownText(d, nowMin));
         bindPrayerPills(d, nextIdx, darkInk);
         if (prayerHint != null) {
-            prayerHint.setTextColor(darkInk ? 0x8C0B0F17 : 0x8CFFFFFF);
+            prayerHint.setTextColor(darkInk ? 0xC80B0F17 : 0xCCFFFFFF);
         }
 
         // Slide 2 data (Potongan Ayat Pilihan + Terjemahan Bahasa Indonesia — live Kemenag RI pool)
@@ -7775,6 +7962,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             LiquidGlassWidgetLayout.refreshTree(root);
             if (grid != null) grid.invalidate();
             if (controlCenter != null) controlCenter.refreshGlassTheme();
+        });
+        addSettingsMenuTextRow(rows, popup, "Mode Performa: " + PerfMode.label(this), () -> {
+            boolean lite = PerfMode.toggle(MainActivity.this);
+            TopFade.applyLayer(grid);
+            LiquidGlassWidgetLayout.refreshTree(root);
+            if (glass != null) glass.invalidate();
+            if (grid != null) {
+                grid.invalidateItemDecorations();
+                grid.invalidate();
+            }
+            if (controlCenter != null) controlCenter.refreshGlassTheme();
+            Toast.makeText(MainActivity.this,
+                    lite ? "Mode Lite aktif (rendering ringan untuk STB)" : "Mode Regular aktif (efek Liquid Glass penuh)",
+                    Toast.LENGTH_SHORT).show();
         });
         // Firmware that ships its own settings app next to the AOSP one (Xiaomi China is one): the
         // vendor app holds pages the AOSP settings has no row for, such as Account & Security with

@@ -92,7 +92,10 @@
         android:ellipsize="marquee"
         android:marqueeRepeatLimit="marquee_forever"
         android:scrollHorizontally="true"
-        android:textColor="#B3FFFFFF"
+        android:textColor="#E0FFFFFF"
+        android:shadowColor="#CC000000"
+        android:shadowDy="1.5"
+        android:shadowRadius="4"
         android:textSize="12sp"
         android:fontFamily="@string/font_regular" />
 </LinearLayout>

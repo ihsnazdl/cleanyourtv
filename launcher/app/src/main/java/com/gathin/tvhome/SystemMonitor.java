@@ -316,6 +316,7 @@ final class SystemMonitor {
                     }
                 }
             }
+            PackageManager pm = ctx.getPackageManager();
             for (Map.Entry<Integer, long[]> e : perUid.entrySet()) {
                 int uid = e.getKey();
                 long rx = e.getValue()[0];
@@ -332,8 +333,30 @@ final class SystemMonitor {
                     pkg = "android";
                     lbl = "Sistem Android";
                 } else {
-                    pkg = "uid:" + uid;
-                    lbl = "App Sistem (#" + uid + ")";
+                    String resolvedPkg = null;
+                    String resolvedLbl = null;
+                    try {
+                        String[] uidPkgs = pm.getPackagesForUid(uid);
+                        if (uidPkgs != null && uidPkgs.length > 0 && uidPkgs[0] != null) {
+                            resolvedPkg = uidPkgs[0];
+                            ApplicationInfo ai = pm.getApplicationInfo(resolvedPkg, 0);
+                            CharSequence cl = ai != null ? pm.getApplicationLabel(ai) : null;
+                            if (cl != null && cl.length() > 0) resolvedLbl = cl.toString().trim();
+                        }
+                    } catch (Throwable ignored) {}
+                    if (resolvedPkg != null && resolvedPkg.equals(selfPkg)) {
+                        pkg = selfPkg;
+                        lbl = "CleanYourTV Launcher";
+                    } else if (resolvedLbl != null && !resolvedLbl.isEmpty()) {
+                        pkg = resolvedPkg;
+                        lbl = resolvedLbl;
+                    } else {
+                        String name = null;
+                        try { name = pm.getNameForUid(uid); } catch (Throwable ignored) {}
+                        if (name != null && name.contains(":")) name = name.substring(0, name.indexOf(':'));
+                        pkg = resolvedPkg != null ? resolvedPkg : ("uid:" + uid);
+                        lbl = (name != null && !name.isEmpty()) ? name : "Layanan Sistem";
+                    }
                 }
                 outList.add(new AppStat(pkg, lbl, tot, rx, tx, 0L));
             }

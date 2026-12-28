@@ -103,6 +103,9 @@ final class ControlCenter {
     private TextView notifStatusLine;
     private TextView notifClearBtn;
     private int activeTab = 0; // 0 = Kontrol, 1 = Notifikasi
+    private View lastControlFocus;
+    private int lastNotifPos = 0;
+    private boolean lastNotifOnDismiss;
     private final AppNotificationStore.Listener notifListener = this::refreshNotificationsUi;
     private boolean open;
     private final java.util.Map<View, Integer> savedDescFocus = new java.util.IdentityHashMap<>();
@@ -147,19 +150,57 @@ final class ControlCenter {
                 .setInterpolator(new DecelerateInterpolator(2.2f))
                 .start();
 
-        if (activeTab == 1 && tabNotifBtn != null) {
+        if (activeTab == 1) {
+            focusLastNotifOrTab();
+        } else {
+            focusLastControlOrFirst();
+        }
+    }
+
+    private void focusLastControlOrFirst() {
+        View target = (lastControlFocus != null && lastControlFocus.isAttachedToWindow()
+                && lastControlFocus.getVisibility() == View.VISIBLE && lastControlFocus.isFocusable())
+                ? lastControlFocus : firstTile;
+        if (target == null) return;
+        final View t = target;
+        t.requestFocus();
+        t.post(t::requestFocus);
+        t.postDelayed(() -> { if (open && activeTab == 0) t.requestFocus(); }, 90L);
+    }
+
+    private void focusLastNotifOrTab() {
+        if (notifList != null && notifList.getChildCount() > 0) {
+            int pos = Math.max(0, Math.min(lastNotifPos, notifList.getChildCount() - 1));
+            View rowWrap = notifList.getChildAt(pos);
+            if (rowWrap instanceof ViewGroup) {
+                ViewGroup rg = (ViewGroup) rowWrap;
+                int childIdx = (lastNotifOnDismiss && rg.getChildCount() > 1) ? 1 : 0;
+                View target = rg.getChildCount() > childIdx ? rg.getChildAt(childIdx) : null;
+                if (target != null && target.isFocusable()) {
+                    final View t = target;
+                    t.requestFocus();
+                    t.post(t::requestFocus);
+                    return;
+                }
+            }
+        }
+        if (notifClearBtn != null && notifClearBtn.getVisibility() == View.VISIBLE) {
+            notifClearBtn.requestFocus();
+        } else if (tabNotifBtn != null) {
             tabNotifBtn.requestFocus();
             tabNotifBtn.post(tabNotifBtn::requestFocus);
             tabNotifBtn.postDelayed(() -> { if (open && activeTab == 1) tabNotifBtn.requestFocus(); }, 90L);
-        } else if (firstTile != null) {
-            firstTile.requestFocus();
-            firstTile.post(firstTile::requestFocus);
-            firstTile.postDelayed(() -> { if (open && activeTab == 0) firstTile.requestFocus(); }, 90L);
         }
     }
 
     void close() {
         if (!open || scrim == null) return;
+        if (drawer != null) {
+            View cur = drawer.findFocus();
+            if (activeTab == 0 && cur != null && cur != tabControlBtn && cur != tabNotifBtn) {
+                lastControlFocus = cur;
+            }
+        }
         open = false;
         AppNotificationStore.removeListener(notifListener);
         blockBackgroundFocus(false);
@@ -295,6 +336,12 @@ final class ControlCenter {
 
     private void switchTab(int target, boolean animate) {
         int next = target == 1 ? 1 : 0;
+        if (activeTab == 0 && next != 0 && drawer != null) {
+            View cur = drawer.findFocus();
+            if (cur != null && cur != tabControlBtn && cur != tabNotifBtn) {
+                lastControlFocus = cur;
+            }
+        }
         boolean changed = next != activeTab;
         activeTab = next;
         updateTabStyles();
@@ -473,6 +520,7 @@ final class ControlCenter {
             dismissBtn.setOnFocusChangeListener((v, f) -> {
                 dismissBtn.setBackground(f ? xFocus : xIdle);
                 dismissBtn.setTextColor(Color.WHITE);
+                if (f) { lastNotifPos = idx; lastNotifOnDismiss = true; }
                 v.animate().scaleX(f ? 1.15f : 1f).scaleY(f ? 1.15f : 1f).setDuration(100).start();
             });
             dismissBtn.setOnClickListener(v -> {
@@ -498,6 +546,7 @@ final class ControlCenter {
 
             final TextView bodyRef = col.getChildCount() > 2 ? (TextView) col.getChildAt(2) : null;
             card.setOnFocusChangeListener((v, f) -> {
+                if (f) { lastNotifPos = idx; lastNotifOnDismiss = false; }
                 card.setBackground(f ? cFocus : cIdle);
                 appTv.setTextColor(f ? 0xFF0369A1 : 0xFF7DD3FC);
                 timeTv.setTextColor(f ? 0x990A0D14 : 0x99FFFFFF);
@@ -666,21 +715,20 @@ final class ControlCenter {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (kc == KeyEvent.KEYCODE_BACK || kc == KeyEvent.KEYCODE_DPAD_LEFT) { close(); return true; }
             if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) { switchTab(1, true); tabNotifBtn.requestFocus(); return true; }
-            if (kc == KeyEvent.KEYCODE_DPAD_DOWN && weatherLine != null) { weatherLine.requestFocus(); return true; }
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                focusLastControlOrFirst();
+                return true;
+            }
             return kc == KeyEvent.KEYCODE_DPAD_UP;
         });
         tabNotifBtn.setOnKeyListener((v, kc, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (kc == KeyEvent.KEYCODE_BACK) { close(); return true; }
             if (kc == KeyEvent.KEYCODE_DPAD_LEFT) { switchTab(0, true); tabControlBtn.requestFocus(); return true; }
-            if (kc == KeyEvent.KEYCODE_DPAD_DOWN && notifList != null && notifList.getChildCount() > 0) {
-                View first = notifList.getChildAt(0);
-                if (first instanceof ViewGroup && ((ViewGroup) first).getChildCount() > 0 && ((ViewGroup) first).getChildAt(0).isFocusable()) {
-                    ((ViewGroup) first).getChildAt(0).requestFocus();
-                    return true;
-                }
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                focusLastNotifOrTab();
+                return true;
             }
-            if (kc == KeyEvent.KEYCODE_DPAD_DOWN && notifClearBtn != null) { notifClearBtn.requestFocus(); return true; }
             return kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_DPAD_RIGHT;
         });
 

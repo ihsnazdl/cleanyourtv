@@ -133,48 +133,48 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
 
         boolean dark = GlassTheme.isDark(getContext());
         lastBackdropVersion = GlassBackdrop.getVersion();
-        int adaptTint = GlassBackdrop.getTintArgb(dark ? 0x26 : 0x1C);
+        int adaptTint = GlassBackdrop.getTintArgb(dark ? 0x18 : 0x12);
         tintPaint.setColor(adaptTint);
 
         if (dark) {
             fillPaint.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0xAC0B101B, 0x94080C14, 0x8205080F},
+                    new int[]{0x7C0B101B, 0x64080C14, 0x5605080F},
                     new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
 
             glowPaint.setShader(new RadialGradient(w * glowCenterXRatio, h * 0.14f, Math.max(w, h) * 0.72f,
-                    new int[]{scaleAlpha(glowPrimary, 0.55f), scaleAlpha(glowSecondary, 0.45f), 0x00000000},
+                    new int[]{scaleAlpha(glowPrimary, 0.42f), scaleAlpha(glowSecondary, 0.34f), 0x00000000},
                     new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
 
             sheenPaint.setShader(new LinearGradient(0, 0, 0, h * 0.50f,
-                    new int[]{0x1FFFFFFF, 0x08FFFFFF, 0x00FFFFFF},
+                    new int[]{0x15FFFFFF, 0x05FFFFFF, 0x00FFFFFF},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
 
-            // Double rim specular (outer sharp specular + recessed inner refraction bevel)
+            // Double rim specular (balanced subtle outer hairline + recessed inner bevel)
             rimPaint.setShader(new LinearGradient(0, 0, w * 0.35f, h,
-                    new int[]{0x6EFFFFFF, 0x24FFFFFF, 0x1AFFFFFF, 0x42FFFFFF},
+                    new int[]{0x54FFFFFF, 0x1AFFFFFF, 0x12FFFFFF, 0x30FFFFFF},
                     new float[]{0f, 0.28f, 0.76f, 1f}, Shader.TileMode.CLAMP));
             innerRimPaint.setShader(new LinearGradient(0, h, w * 0.25f, 0,
-                    new int[]{0x28FFFFFF, 0x08FFFFFF, 0x22FFFFFF},
+                    new int[]{0x1EFFFFFF, 0x06FFFFFF, 0x18FFFFFF},
                     new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
         } else {
             fillPaint.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0x32FFFFFF, 0x1CFFFFFF, 0x14FFFFFF},
+                    new int[]{0x22FFFFFF, 0x12FFFFFF, 0x0DFFFFFF},
                     new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
 
             glowPaint.setShader(new RadialGradient(w * glowCenterXRatio, h * 0.14f, Math.max(w, h) * 0.72f,
-                    new int[]{glowPrimary, glowSecondary, 0x00000000},
+                    new int[]{scaleAlpha(glowPrimary, 0.72f), scaleAlpha(glowSecondary, 0.68f), 0x00000000},
                     new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
 
             sheenPaint.setShader(new LinearGradient(0, 0, 0, h * 0.50f,
-                    new int[]{0x38FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
+                    new int[]{0x24FFFFFF, 0x0AFFFFFF, 0x00FFFFFF},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
 
-            // Double rim specular (outer luminous hairline + recessed inner bevel)
+            // Double rim specular (balanced crystalline hairline + recessed inner bevel)
             rimPaint.setShader(new LinearGradient(0, 0, w * 0.35f, h,
-                    new int[]{0xAEFFFFFF, 0x3EFFFFFF, 0x2AFFFFFF, 0x6CFFFFFF},
+                    new int[]{0x7CFFFFFF, 0x2AFFFFFF, 0x1EFFFFFF, 0x4CFFFFFF},
                     new float[]{0f, 0.28f, 0.76f, 1f}, Shader.TileMode.CLAMP));
             innerRimPaint.setShader(new LinearGradient(0, h, w * 0.25f, 0,
-                    new int[]{0x34FFFFFF, 0x0CFFFFFF, 0x3CFFFFFF},
+                    new int[]{0x24FFFFFF, 0x08FFFFFF, 0x28FFFFFF},
                     new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
         }
     }
@@ -186,15 +186,26 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (PerfMode.isLite(getContext())) {
+            // Lite profile: 2 simple draw calls (translucent fill + crisp rim) — huge Mali-G31 speedup!
+            canvas.drawRoundRect(bounds, radius, radius, fillPaint);
+            if (isFocused() || highlightBorder) {
+                canvas.drawRoundRect(focusRimBounds, radius, radius, focusRimPaint);
+            } else {
+                canvas.drawRoundRect(rimBounds, radius, radius, rimPaint);
+            }
+            super.onDraw(canvas);
+            return;
+        }
         if (useHomeBackdrop && GlassBackdrop.getVersion() != lastBackdropVersion) {
             boolean dark = GlassTheme.isDark(getContext());
-            tintPaint.setColor(GlassBackdrop.getTintArgb(dark ? 0x26 : 0x1C));
+            tintPaint.setColor(GlassBackdrop.getTintArgb(dark ? 0x18 : 0x12));
             lastBackdropVersion = GlassBackdrop.getVersion();
         }
         // 1. Single-pass GPU frosted backdrop via BitmapShader (zero clipPath!)
         if (useHomeBackdrop) {
             boolean dark = GlassTheme.isDark(getContext());
-            GlassBackdrop.drawRoundSlice(canvas, this, bounds, radius, dark ? 115 : 155);
+            GlassBackdrop.drawRoundSlice(canvas, this, bounds, radius, dark ? 82 : 96);
         }
         // 2. Translucent glass fill + adaptive backdrop tint + radial refraction + specular sheen
         canvas.drawRoundRect(bounds, radius, radius, fillPaint);

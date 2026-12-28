@@ -98,6 +98,8 @@ public class MovieHubActivity extends Activity {
     private PosterAdapter adapter;
     private FrameLayout detailOverlay;
     private View lastGridFocus;
+    private int lastGridPos = 0;
+    private View lastDetailActionBtn;
     private int activeTab = 0;
     private int lastStepDir = 0;
     private int loadSeq = 0;
@@ -302,6 +304,22 @@ public class MovieHubActivity extends Activity {
                 }
             });
             tabView.setOnClickListener(v -> selectTab(idx, true));
+            tabView.setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    focusLastGridItem();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (idx > 0) tabViews.get(idx - 1).requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (idx + 1 < tabViews.size()) tabViews.get(idx + 1).requestFocus();
+                    return true;
+                }
+                return false;
+            });
             tabViews.add(tabView);
             tabRow.addView(tabView);
         }
@@ -366,6 +384,7 @@ public class MovieHubActivity extends Activity {
 
     private void selectTab(int index, boolean immediate) {
         if (index < 0 || index >= TmdbCatalog.CATEGORIES.length) return;
+        if (index != activeTab) lastGridPos = 0;
         int prev = activeTab;
         activeTab = index;
         if (prev >= 0 && prev < tabViews.size()) {
@@ -436,6 +455,19 @@ public class MovieHubActivity extends Activity {
             tabScrollAnim.setDuration(155L);
             tabScrollAnim.setInterpolator(easeOut);
             tabScrollAnim.start();
+        });
+    }
+
+    private void focusLastGridItem() {
+        if (grid == null || adapter == null || adapter.getItemCount() == 0) return;
+        final int target = Math.max(0, Math.min(lastGridPos, adapter.getItemCount() - 1));
+        RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(target);
+        if (vh != null && vh.itemView.requestFocus()) return;
+        grid.scrollToPosition(target);
+        grid.post(() -> {
+            RecyclerView.ViewHolder nh = grid.findViewHolderForAdapterPosition(target);
+            if (nh != null) nh.itemView.requestFocus();
+            else grid.requestFocus();
         });
     }
 
@@ -900,7 +932,7 @@ public class MovieHubActivity extends Activity {
                 if (synScroll.canScrollVertically(1)) {
                     synScroll.smoothScrollBy(0, dp(72));
                 } else {
-                    btnTrailer.requestFocus();
+                    (lastDetailActionBtn != null ? lastDetailActionBtn : btnTrailer).requestFocus();
                 }
                 return true;
             }
@@ -923,6 +955,13 @@ public class MovieHubActivity extends Activity {
             return false;
         });
 
+        lastDetailActionBtn = btnTrailer;
+        View.OnFocusChangeListener trackActionFocus = (v, f) -> {
+            if (f) lastDetailActionBtn = v;
+        };
+        btnTrailer.setOnFocusChangeListener(trackActionFocus);
+        btnWatch.setOnFocusChangeListener(trackActionFocus);
+        btnClose.setOnFocusChangeListener(trackActionFocus);
         if (canSwitch) {
             btnTrailer.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
@@ -1382,6 +1421,16 @@ public class MovieHubActivity extends Activity {
                 h.badge.setVisibility(View.GONE);
             }
             catalog.bindImage(h.poster, it.posterUrl(), 260, 390, main);
+            h.itemView.setOnFocusChangeListener((v, f) -> {
+                if (f) {
+                    lastGridFocus = v;
+                    int p = h.getBindingAdapterPosition();
+                    if (p >= 0) lastGridPos = p;
+                }
+                v.animate().scaleX(f ? 1.04f : 1.0f).scaleY(f ? 1.04f : 1.0f).setDuration(130L).start();
+                v.setTranslationZ(f ? dp(8) : 0f);
+                v.setBackground(f ? h.focusBg : h.idleBg);
+            });
             h.itemView.setOnClickListener(v -> openDetail(it));
             h.itemView.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() == KeyEvent.ACTION_DOWN

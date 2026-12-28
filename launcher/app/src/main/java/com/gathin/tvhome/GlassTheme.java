@@ -29,16 +29,20 @@ final class GlassTheme {
         return loaded;
     }
 
-    static boolean toggle(Context ctx) {
-        boolean next = !isDark(ctx);
-        cachedDark = next;
+    static void setDark(Context ctx, boolean dark) {
+        cachedDark = dark;
         if (ctx != null) {
             try {
                 ctx.getApplicationContext()
                         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        .edit().putBoolean(KEY_DARK, next).apply();
+                        .edit().putBoolean(KEY_DARK, dark).apply();
             } catch (Throwable ignored) {}
         }
+    }
+
+    static boolean toggle(Context ctx) {
+        boolean next = !isDark(ctx);
+        setDark(ctx, next);
         return next;
     }
 

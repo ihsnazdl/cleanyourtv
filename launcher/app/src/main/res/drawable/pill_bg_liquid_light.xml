@@ -33,9 +33,9 @@
                 <shape android:shape="rectangle">
                     <gradient
                         android:angle="270"
-                        android:startColor="#48FFFFFF"
-                        android:centerColor="#26FFFFFF"
-                        android:endColor="#32FFFFFF" />
+                        android:startColor="#30FFFFFF"
+                        android:centerColor="#18FFFFFF"
+                        android:endColor="#20FFFFFF" />
                     <corners android:radius="21dp" />
                 </shape>
             </item>
@@ -44,16 +44,16 @@
                 <shape android:shape="rectangle">
                     <gradient
                         android:angle="270"
-                        android:startColor="#42FFFFFF"
+                        android:startColor="#2AFFFFFF"
                         android:endColor="#00FFFFFF" />
                     <corners android:radius="20dp" />
                 </shape>
             </item>
-            <!-- Crisp bright glass rim -->
+            <!-- Crisp glass rim -->
             <item>
                 <shape android:shape="rectangle">
                     <solid android:color="@android:color/transparent" />
-                    <stroke android:width="1.15dp" android:color="#78FFFFFF" />
+                    <stroke android:width="1.1dp" android:color="#58FFFFFF" />
                     <corners android:radius="21dp" />
                 </shape>
             </item>

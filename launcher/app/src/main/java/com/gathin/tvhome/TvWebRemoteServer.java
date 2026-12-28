@@ -536,6 +536,56 @@ final class TvWebRemoteServer {
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         new JSONObject().put("ok", true).put("enabled", next)
                                 .put("msg", next ? "Auto-Clean Mingguan diaktifkan" : "Auto-Clean Mingguan dimatikan").toString());
+            } else if ("/api/glass_mode".equals(path)) {
+                String dp = params.get("dark");
+                boolean next;
+                if ("1".equals(dp) || "true".equalsIgnoreCase(dp)) {
+                    GlassTheme.setDark(appCtx, true);
+                    next = true;
+                } else if ("0".equals(dp) || "false".equalsIgnoreCase(dp)) {
+                    GlassTheme.setDark(appCtx, false);
+                    next = false;
+                } else {
+                    next = GlassTheme.toggle(appCtx);
+                }
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity) {
+                    ((MainActivity) act).refreshGlassThemeFromRemote();
+                } else if (act != null) {
+                    act.runOnUiThread(() -> {
+                        View decor = act.getWindow() != null ? act.getWindow().getDecorView() : null;
+                        if (decor != null) LiquidGlassWidgetLayout.refreshTree(decor);
+                    });
+                }
+                String lbl = GlassTheme.label(appCtx);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("darkGlass", next).put("glassLabel", lbl)
+                                .put("msg", "Mode Liquid Glass: " + lbl).toString());
+            } else if ("/api/perf_mode".equals(path)) {
+                String lp = params.get("lite");
+                boolean next;
+                if ("1".equals(lp) || "true".equalsIgnoreCase(lp)) {
+                    PerfMode.setLite(appCtx, true);
+                    next = true;
+                } else if ("0".equals(lp) || "false".equalsIgnoreCase(lp)) {
+                    PerfMode.setLite(appCtx, false);
+                    next = false;
+                } else {
+                    next = PerfMode.toggle(appCtx);
+                }
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity) {
+                    ((MainActivity) act).refreshPerfModeFromRemote();
+                } else if (act != null) {
+                    act.runOnUiThread(() -> {
+                        View decor = act.getWindow() != null ? act.getWindow().getDecorView() : null;
+                        if (decor != null) LiquidGlassWidgetLayout.refreshTree(decor);
+                    });
+                }
+                String lbl = PerfMode.label(appCtx);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("perfLite", next).put("perfLabel", lbl)
+                                .put("msg", "Mode Performa: " + lbl).toString());
             } else if ("/api/livescore_test".equals(path)) {
                 LiveScoreService.showTestPreview(appCtx);
                 sendResponse(out, 200, "application/json; charset=utf-8",
@@ -1183,6 +1233,10 @@ final class TvWebRemoteServer {
             o.put("liveScore", LiveScoreService.isEnabled(appCtx));
             o.put("ambientMusic", StorageMonitor.isAmbientMusicEnabled(appCtx));
             o.put("weeklyClean", StorageMonitor.isWeeklyCleanEnabled(appCtx));
+            o.put("darkGlass", GlassTheme.isDark(appCtx));
+            o.put("glassLabel", GlassTheme.label(appCtx));
+            o.put("perfLite", PerfMode.isLite(appCtx));
+            o.put("perfLabel", PerfMode.label(appCtx));
             o.put("bmkg", BmkgQuakeMonitor.isEnabled(appCtx));
             o.put("hasWallpaper", AutoWallpaperManager.hasCustomOrAuto(appCtx));
             o.put("wpAuto", AutoWallpaperManager.isAutoEnabled(appCtx));
@@ -2054,6 +2108,8 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" id="bmkgBtn" aria-pressed="false" onclick="post('/api/bmkg_toggle')">BMKG: Memuat</button>
             <button type="button" class="btn" id="ambBtn" aria-pressed="false" onclick="post('/api/ambient_toggle')">Ambient: Memuat</button>
             <button type="button" class="btn" id="acBtn" aria-pressed="false" onclick="post('/api/autoclean_toggle')">AutoClean: Memuat</button>
+            <button type="button" class="btn" id="glassBtn" aria-pressed="false" onclick="post('/api/glass_mode')">Glass: Memuat</button>
+            <button type="button" class="btn" id="perfBtn" aria-pressed="false" onclick="post('/api/perf_mode')">Performa: Memuat</button>
           </div>
           <p class="subhead">Sistem &amp; Tampilan</p>
           <div class="grid3">
@@ -2602,6 +2658,10 @@ async function load(){
     setToggle('bmkgBtn','BMKG',!!j.bmkg);
     setToggle('ambBtn','Ambient',!!j.ambientMusic);
     setToggle('acBtn','AutoClean',!!j.weeklyClean);
+    var gb=document.getElementById('glassBtn');
+    if(gb){var dg=!!j.darkGlass;gb.textContent='Glass: '+(j.glassLabel||(dg?'Dark Glass':'Light Glass'));gb.classList.toggle('active-state',dg);gb.setAttribute('aria-pressed',dg?'true':'false');}
+    var pb=document.getElementById('perfBtn');
+    if(pb){var pl=!!j.perfLite;pb.textContent='Performa: '+(j.perfLabel||(pl?'Lite (Ringan)':'Regular'));pb.classList.toggle('active-state',pl);pb.setAttribute('aria-pressed',pl?'true':'false');}
     window._wpAuto=!!j.wpAuto;
     setToggle('wpAutoBtn','Auto Wallpaper',!!j.wpAuto);
     var wiv=document.getElementById('wpIvSel');if(wiv&&j.wpInterval)wiv.value=String(j.wpInterval);

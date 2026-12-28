@@ -82,7 +82,10 @@
                 android:ellipsize="marquee"
         android:marqueeRepeatLimit="marquee_forever"
         android:scrollHorizontally="true"
-                android:textColor="#BFFFFFFF"
+                android:textColor="#E0FFFFFF"
+                android:shadowColor="#CC000000"
+                android:shadowDy="1"
+                android:shadowRadius="3.5"
                 android:textSize="10sp"
                 android:fontFamily="@string/font_regular"
                 android:visibility="gone" />

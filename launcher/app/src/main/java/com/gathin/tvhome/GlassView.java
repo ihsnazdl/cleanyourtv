@@ -91,7 +91,7 @@ public class GlassView extends View {
         // Wide diffused outer glow: 20 smooth rings with quadratic falloff cached on the hardware layer,
         // so the lush bloom costs ONE GPU texture blit per spring frame.
         if (!flat || halo) {
-            int rings = 20;
+            int rings = PerfMode.isLite(getContext()) ? 4 : 20;
             float step = inset / rings;
             int alpha = flat ? glowAlpha / 2 : glowAlpha;
             glow.setStrokeWidth(step + 0.8f);

@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -196,6 +197,24 @@ public class SportsHubActivity extends Activity {
                 updateTabs();
             });
             tab.setOnClickListener(v -> selectLeague(idx, true));
+            tab.setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_UP) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    View targetPane = (lastFocusedPane == 1 && scScrollRef != null) ? scScrollRef : stScrollRef;
+                    if (targetPane != null) targetPane.requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (idx > 0) tabs.get(idx - 1).requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (idx + 1 < tabs.size()) tabs.get(idx + 1).requestFocus();
+                    return true;
+                }
+                return false;
+            });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(7);
@@ -228,9 +247,26 @@ public class SportsHubActivity extends Activity {
 
         FrameLayout stWrap = new FrameLayout(this);
         ScrollView stScroll = new ScrollView(this);
+        stScrollRef = stScroll;
         stScroll.setVerticalScrollBarEnabled(false);
         stScroll.setFocusable(true);
-        stScroll.setOnFocusChangeListener((v, f) -> leftCard.setHighlightBorder(f));
+        stScroll.setOnFocusChangeListener((v, f) -> {
+            if (f) lastFocusedPane = 0;
+            leftCard.setHighlightBorder(f);
+        });
+        stScroll.setOnKeyListener((v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_DPAD_RIGHT && scScrollRef != null) {
+                scScrollRef.requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+            if (kc == KeyEvent.KEYCODE_DPAD_UP && !stScroll.canScrollVertically(-1)) {
+                if (activeLeague >= 0 && activeLeague < tabs.size()) tabs.get(activeLeague).requestFocus();
+                return true;
+            }
+            return false;
+        });
         standingsList = new LinearLayout(this);
         standingsList.setOrientation(LinearLayout.VERTICAL);
         standingsList.setPadding(0, 0, dp(10), 0);
@@ -258,9 +294,26 @@ public class SportsHubActivity extends Activity {
 
         FrameLayout scWrap = new FrameLayout(this);
         ScrollView scScroll = new ScrollView(this);
+        scScrollRef = scScroll;
         scScroll.setVerticalScrollBarEnabled(false);
         scScroll.setFocusable(true);
-        scScroll.setOnFocusChangeListener((v, f) -> rightCard.setHighlightBorder(f));
+        scScroll.setOnFocusChangeListener((v, f) -> {
+            if (f) lastFocusedPane = 1;
+            rightCard.setHighlightBorder(f);
+        });
+        scScroll.setOnKeyListener((v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_DPAD_LEFT && stScrollRef != null) {
+                stScrollRef.requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            if (kc == KeyEvent.KEYCODE_DPAD_UP && !scScroll.canScrollVertically(-1)) {
+                if (activeLeague >= 0 && activeLeague < tabs.size()) tabs.get(activeLeague).requestFocus();
+                return true;
+            }
+            return false;
+        });
         scoresList = new LinearLayout(this);
         scoresList.setOrientation(LinearLayout.VERTICAL);
         scoresList.setPadding(0, 0, dp(10), 0);
@@ -281,6 +334,10 @@ public class SportsHubActivity extends Activity {
 
         tabs.get(0).requestFocus();
     }
+
+    private int lastFocusedPane = 0;
+    private ScrollView stScrollRef;
+    private ScrollView scScrollRef;
 
     private void updateTabs() {
         for (int i = 0; i < tabs.size(); i++) {

@@ -209,11 +209,13 @@ final class WallpaperPlayer {
                     return;
                 }
                 if (bmp == null) {
-                    // Online fetch failed: fall back cleanly to normal launcher gradient.
+                    // Online fetch failed: fall back cleanly and try rotating past the broken URL (max 2 retries).
                     clearCustomViews();
                     if (current == null) root.setBackgroundColor(backgroundColor);
+                    AutoWallpaperManager.skipBadUrlAndRotate(appContext, urlStr, this::reloadCustomWallpaper);
                     return;
                 }
+                AutoWallpaperManager.markOnlineWallpaperSuccess();
                 stopVideo();
                 stopGif();
                 if (videoView.getParent() != null) root.removeView(videoView);
@@ -285,6 +287,11 @@ final class WallpaperPlayer {
             c.setReadTimeout(12000);
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10)");
             if (c.getResponseCode() != 200) return null;
+            String ct = c.getContentType();
+            if (ct != null && !ct.toLowerCase(java.util.Locale.ROOT).startsWith("image/")) {
+                Log.w("TvHome.Wallpaper", "Rejected non-image Content-Type: " + ct + " url=" + urlStr);
+                return null;
+            }
             byte[] data;
             try (java.io.InputStream is = c.getInputStream();
                  java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream()) {
@@ -292,12 +299,15 @@ final class WallpaperPlayer {
                 int n, total = 0;
                 while ((n = is.read(buf)) > 0) {
                     total += n;
-                    if (total > 10 * 1024 * 1024) return null;
+                    if (total > 8 * 1024 * 1024) return null;
                     bos.write(buf, 0, n);
                 }
                 data = bos.toByteArray();
             }
             if (data.length < 10_000) return null;
+            // Reject HTML / JSON / XML / plain-text payloads disguised with image extensions
+            byte b0 = data[0];
+            if (b0 == '<' || b0 == '{' || b0 == '[') return null;
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(data, 0, data.length, o);

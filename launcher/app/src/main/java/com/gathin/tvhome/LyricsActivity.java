@@ -143,7 +143,41 @@ public class LyricsActivity extends Activity {
     private GlassScrollBar lyricsScrollBar;
     private TextView translateBtn;
     private TextView sourceBtn;
+    private TextView videoBtn;
     private TextView syncNowBtn;
+    private TextView mvOpenExtBtn;
+    private FrameLayout mvStage;
+    private android.webkit.WebView mvWebView;
+    private TextView mvStatusLabel;
+    private boolean mvPreferred; // User's sticky MV choice across tracks (persists if a middle track lacks MV!)
+    private boolean mvMode;
+    private boolean mvReady;
+    private final Runnable mvLoadTimeout = () -> {
+        if (this.mvMode && !this.mvReady && this.mvWebView != null && !isFinishing() && !isDestroyed()) {
+            Log.w("TvHomeMv", "MV WebView startup timeout — showing lyrics for this track");
+            Toast.makeText(this, "MV terlalu lama dimuat — menampilkan lirik sementara", Toast.LENGTH_SHORT).show();
+            showLyricsTemporarilyForNoMv();
+        }
+    };
+    private boolean mvLastPlaying = true;
+    private double mvReportedSec = -1.0;
+    private long mvReportedAtMs = 0L;
+    private long mvLastSeekAtMs = 0L;
+    private long mvLastSyncPushMs = 0L;
+    private double mvCurrentRate = 1.0;
+    private boolean mvInitialAligned = false;
+    private String lastLyricStatus = "MENCARI LIRIK...";
+    private String currentMvTrackKey = "";
+    private String activeMvVideoId = "";
+    private String activeMvQuery = "";
+    private final List<String> mvCandidates = new ArrayList<>();
+    private int mvCandidateIdx = 0;
+    private final ExecutorService mvIo = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tvhome-mv-net");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile boolean videoLookupBusy;
     private boolean translateEnabled;
     private String preferredSource = "AUTO";
     private String curTitle = "";
@@ -227,7 +261,13 @@ public class LyricsActivity extends Activity {
         super.onResume();
         TvWebRemoteServer.setActiveActivity(this);
         startSessionWatch();
-        if (pendingCanvasUrl != null && !pendingCanvasUrl.isEmpty()
+        if (mvMode) {
+            if (!activeMvVideoId.isEmpty() && mvWebView == null) {
+                loadMvInWebView(activeMvVideoId, currentSongPositionMs());
+            } else if (!curTitle.isEmpty() && activeMvVideoId.isEmpty()) {
+                startMvLookupFor(curTitle, curArtist, curDurMs);
+            }
+        } else if (pendingCanvasUrl != null && !pendingCanvasUrl.isEmpty()
                 && canvasView != null && canvasView.isAvailable() && canvasPlayer == null) {
             startCanvasPlayback(canvasView.getSurfaceTexture(), pendingCanvasUrl);
         }
@@ -241,6 +281,7 @@ public class LyricsActivity extends Activity {
         main.removeCallbacks(syncTick);
         if (scrollAnim != null) scrollAnim.cancel();
         releaseCanvasPlayer();
+        stopMvPlayer();
         stopSessionWatch();
         super.onPause();
     }
@@ -248,8 +289,10 @@ public class LyricsActivity extends Activity {
     @Override
     protected void onDestroy() {
         releaseCanvasPlayer();
+        stopMvPlayer();
         io.shutdownNow();
         canvasIo.shutdownNow();
+        mvIo.shutdownNow();
         super.onDestroy();
     }
 
@@ -498,9 +541,19 @@ public class LyricsActivity extends Activity {
         srcLp.leftMargin = dp(6);
         modeRow.addView(sourceBtn, srcLp);
 
-        // Explicit D-pad wiring: Seek <-> Controls <-> (Translate | Source) <-> Scroll Lyrics
+        videoBtn = makeHeaderChip("Video MV", false, this::toggleMusicVideoMode);
+        videoBtn.setId(View.generateViewId());
+        videoBtn.setGravity(Gravity.CENTER);
+        videoBtn.setPadding(dp(8), dp(5), dp(8), dp(5));
+        Marquee.apply(videoBtn);
+        LinearLayout.LayoutParams vidLp = new LinearLayout.LayoutParams(0, dp(32), 0.92f);
+        vidLp.leftMargin = dp(6);
+        modeRow.addView(videoBtn, vidLp);
+
+        // Explicit D-pad wiring: Seek <-> Controls <-> (Translate | Source | Video MV) <-> Scroll Lyrics
         for (int i = 0; i < allBtns.length; i++) {
-            allBtns[i].setNextFocusDownId(i < 3 ? translateBtn.getId() : sourceBtn.getId());
+            allBtns[i].setNextFocusDownId(i < 2 ? translateBtn.getId()
+                    : (i < 4 ? sourceBtn.getId() : videoBtn.getId()));
         }
         translateBtn.setNextFocusUpId(btnPlayPause.getId());
         translateBtn.setNextFocusLeftId(translateBtn.getId());
@@ -508,7 +561,7 @@ public class LyricsActivity extends Activity {
         translateBtn.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                scrollLyricsManually(dp(120));
+                if (!mvMode) scrollLyricsManually(dp(120));
                 return true;
             }
             return false;
@@ -516,16 +569,34 @@ public class LyricsActivity extends Activity {
 
         sourceBtn.setNextFocusUpId(btnFf.getId());
         sourceBtn.setNextFocusLeftId(translateBtn.getId());
-        sourceBtn.setNextFocusRightId(sourceBtn.getId());
+        sourceBtn.setNextFocusRightId(videoBtn.getId());
         sourceBtn.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                scrollLyricsManually(dp(120));
+                if (!mvMode) scrollLyricsManually(dp(120));
                 return true;
             }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && syncNowBtn != null && syncNowBtn.getVisibility() == View.VISIBLE) {
-                syncNowBtn.requestFocus();
+            return false;
+        });
+
+        videoBtn.setNextFocusUpId(btnOpen.getId());
+        videoBtn.setNextFocusLeftId(sourceBtn.getId());
+        videoBtn.setNextFocusRightId(videoBtn.getId());
+        videoBtn.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (!mvMode) scrollLyricsManually(dp(120));
                 return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (mvMode && mvOpenExtBtn != null && mvOpenExtBtn.getVisibility() == View.VISIBLE) {
+                    mvOpenExtBtn.requestFocus();
+                    return true;
+                }
+                if (!mvMode && syncNowBtn != null && syncNowBtn.getVisibility() == View.VISIBLE) {
+                    syncNowBtn.requestFocus();
+                    return true;
+                }
             }
             return false;
         });
@@ -538,7 +609,7 @@ public class LyricsActivity extends Activity {
         boolean ambient = getIntent().getBooleanExtra(EXTRA_AMBIENT, false);
         TextView hint = label(ambient
                 ? "AMBIENT MUSIK  ·  ▲ Geser Waktu  ·  Back Kembali"
-                : "▲ Geser Waktu  ·  ▼ Terjemahan & Gulir  ·  ⏪/⏩ ±10d", 9.5f, 400, 0x99FFFFFF);
+                : "▲ Geser Waktu  ·  ▼ Mode & Gulir  ·  ⏪/⏩ ±10d", 9.5f, 400, 0x99FFFFFF);
         hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -568,6 +639,21 @@ public class LyricsActivity extends Activity {
         Marquee.apply(statusLabel);
         statusLabel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         statusRow.addView(statusLabel);
+
+        mvOpenExtBtn = makeHeaderChip("Buka penuh", false, () -> {
+            if (!activeMvVideoId.isEmpty() || !activeMvQuery.isEmpty()) {
+                launchMusicVideoIntent(activeMvVideoId.isEmpty() ? null : activeMvVideoId, activeMvQuery);
+            }
+        });
+        mvOpenExtBtn.setId(View.generateViewId());
+        mvOpenExtBtn.setPadding(dp(12), dp(5), dp(12), dp(5));
+        mvOpenExtBtn.setVisibility(View.GONE);
+        mvOpenExtBtn.setNextFocusLeftId(videoBtn.getId());
+        mvOpenExtBtn.setNextFocusDownId(videoBtn.getId());
+        LinearLayout.LayoutParams extLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        extLp.leftMargin = dp(10);
+        statusRow.addView(mvOpenExtBtn, extLp);
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -625,6 +711,35 @@ public class LyricsActivity extends Activity {
         syncLp.rightMargin = dp(16);
         syncLp.bottomMargin = dp(12);
         rightBody.addView(syncNowBtn, syncLp);
+
+        // Inline Music Video stage (lazy zero-cache WebView YouTube IFrame, destroyed on exit/pause)
+        mvStage = new FrameLayout(this);
+        GradientDrawable mvBg = new GradientDrawable();
+        mvBg.setColor(0xFF000000);
+        mvBg.setCornerRadius(dp(22));
+        mvBg.setStroke(dp(1), 0x33FFFFFF);
+        mvStage.setBackground(mvBg);
+        mvStage.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(22));
+            }
+        });
+        mvStage.setClipToOutline(true);
+        mvStage.setVisibility(View.GONE);
+        mvStage.setAlpha(0f);
+
+        mvStatusLabel = label("Mencari video musik...", 14f, 600, 0xEEFFFFFF);
+        mvStatusLabel.setGravity(Gravity.CENTER);
+        mvStatusLabel.setPadding(dp(20), dp(12), dp(20), dp(12));
+        mvStage.addView(mvStatusLabel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        FrameLayout.LayoutParams mvStageLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        mvStageLp.topMargin = dp(8);
+        mvStageLp.bottomMargin = dp(10);
+        rightBody.addView(mvStage, mvStageLp);
 
         rightStage.addView(rightBody);
 
@@ -838,6 +953,7 @@ public class LyricsActivity extends Activity {
     }
 
     private boolean isMemorySafeForCanvas() {
+        if (PerfMode.isLite(this)) return false; // Lite mode keeps static album art (saves HW decoder + ~25MB RAM)
         try {
             ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
             if (am == null) return true;
@@ -861,8 +977,10 @@ public class LyricsActivity extends Activity {
             canvasView.setAlpha(0f);
             canvasView.setVisibility(View.GONE);
         }
-        if (!isMemorySafeForCanvas()) {
-            Log.i("TvHomeCanvas", "Canvas skipped (low available RAM) — keeping static thumbnail");
+        if (!isMemorySafeForCanvas() || mvMode) {
+            if (!mvMode) {
+                Log.i("TvHomeCanvas", "Canvas skipped (low available RAM) — keeping static thumbnail");
+            }
             return;
         }
         String cached = AnimatedArtworkFetcher.getCached(title, artist, album);
@@ -1016,9 +1134,12 @@ public class LyricsActivity extends Activity {
             return;
         }
         if ("AUTO".equals(pref)) {
-            statusLabel.setText("MENCARI LIRIK (10 SUMBER ONLINE)...");
+            setLyricStatusText("MENCARI LIRIK (10 SUMBER ONLINE)...");
         } else {
-            statusLabel.setText("MENCARI LIRIK DI " + pref + "...");
+            setLyricStatusText("MENCARI LIRIK DI " + pref + "...");
+        }
+        if (mvPreferred && !curTitle.isEmpty()) {
+            startMvLookupFor(curTitle, curArtist, curDurMs);
         }
         lyricsContainer.removeAllViews();
         lineViews.clear();
@@ -1044,9 +1165,9 @@ public class LyricsActivity extends Activity {
 
         if (res == null || res.isEmpty()) {
             if ("AUTO".equals(preferredSource)) {
-                statusLabel.setText("10 SUMBER ONLINE · TIDAK DITEMUKAN");
+                setLyricStatusText("10 SUMBER ONLINE · TIDAK DITEMUKAN");
             } else {
-                statusLabel.setText(preferredSource + " · TIDAK DITEMUKAN");
+                setLyricStatusText(preferredSource + " · TIDAK DITEMUKAN");
             }
             TextView empty = label("AUTO".equals(preferredSource)
                     ? "Lirik belum tersedia untuk lagu ini."
@@ -1056,18 +1177,18 @@ public class LyricsActivity extends Activity {
             return;
         }
         if (res.instrumental) {
-            statusLabel.setText(res.source + " · INSTRUMENTAL");
+            setLyricStatusText(res.source + " · INSTRUMENTAL");
             TextView inst = label("♪  Lagu Instrumental", 26f, 600, Color.WHITE);
             lyricsContainer.addView(inst);
             return;
         }
 
         if (res.wordSynced) {
-            statusLabel.setText(res.source + " · WORD-BY-WORD");
+            setLyricStatusText(res.source + " · WORD-BY-WORD");
         } else if (res.synced) {
-            statusLabel.setText(res.source + " · LINE-SYNCED");
+            setLyricStatusText(res.source + " · LINE-SYNCED");
         } else {
-            statusLabel.setText(res.source + " · TEKS POLOS (▼ GULIR)");
+            setLyricStatusText(res.source + " · TEKS POLOS (▼ GULIR)");
         }
 
         Typeface boldTf = loadSansFont(800);
@@ -1378,6 +1499,7 @@ public class LyricsActivity extends Activity {
             optimisticUntil = SystemClock.uptimeMillis() + 1400L;
             userScrolling = false;
             lastActiveIdx = -2;
+            forceMvSeek(target);
             updatePlaybackSync();
         } catch (Throwable t) {
             Toast.makeText(this, "Aplikasi pemutar tidak mendukung geser waktu", Toast.LENGTH_SHORT).show();
@@ -1540,6 +1662,10 @@ public class LyricsActivity extends Activity {
             }
         }
 
+        if (mvMode && mvReady && mvWebView != null) {
+            syncMvWithSong(pos, isSongCurrentlyPlaying());
+        }
+
         if (currentLyrics != null && currentLyrics.synced && !lineViews.isEmpty()) {
             boolean syncFocused = syncNowBtn != null && syncNowBtn.isFocused();
             if (syncFocused) {
@@ -1697,6 +1823,658 @@ public class LyricsActivity extends Activity {
         if (i != null) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try { startActivity(i); finish(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void setLyricStatusText(String text) {
+        lastLyricStatus = text == null ? "" : text;
+        if (!mvMode && statusLabel != null) {
+            statusLabel.setText(lastLyricStatus);
+        }
+    }
+
+    private long currentSongPositionMs() {
+        if (activeController != null) {
+            PlaybackState st = activeController.getPlaybackState();
+            MediaMetadata md = activeController.getMetadata();
+            if (st != null) {
+                long dur = md != null ? md.getLong(MediaMetadata.METADATA_KEY_DURATION) : 0L;
+                return computeCurrentPositionMs(st, dur);
+            }
+        } else if (previewMode && previewStartElapsed >= 0L) {
+            return Math.max(0L, SystemClock.elapsedRealtime() - previewStartElapsed);
+        }
+        return 0L;
+    }
+
+    private boolean isSongCurrentlyPlaying() {
+        if (activeController != null) {
+            PlaybackState st = activeController.getPlaybackState();
+            return st != null && st.getState() == PlaybackState.STATE_PLAYING;
+        }
+        return previewMode;
+    }
+
+    /**
+     * Toggles inline Music Video mode inside Now Playing Hub's right stage.
+     * Uses a lazy, zero-disk-cache WebView YouTube IFrame player synced directly to the active
+     * song timestamp (muted so Spotify / YT Music audio stays untouched). WebView is created
+     * ONLY while MV mode is open and fully destroyed on exit/pause to protect 2 GB STB RAM.
+     */
+    private void toggleMusicVideoMode() {
+        if (!mvPreferred) {
+            String t = curTitle == null ? "" : curTitle.trim();
+            if (t.isEmpty()) {
+                Toast.makeText(this, "Tidak ada lagu yang sedang diputar", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            mvPreferred = true;
+            enterMusicVideoVisual();
+            startMvLookupFor(curTitle, curArtist, curDurMs);
+        } else {
+            mvPreferred = false;
+            exitMusicVideoMode();
+        }
+    }
+
+    private void enterMusicVideoVisual() {
+        mvMode = true;
+        if (videoBtn != null) {
+            videoBtn.setText("Lihat Lirik");
+            styleHeaderChip(videoBtn, true, videoBtn.isFocused());
+        }
+        if (mvOpenExtBtn != null) {
+            mvOpenExtBtn.setVisibility(View.VISIBLE);
+        }
+        // Pause album art Canvas decoder to keep GPU/RAM headroom for WebView MV
+        if (canvasPlayer != null) {
+            Log.i("TvHomeCanvas", "Canvas paused/released while MV mode is active");
+        }
+        releaseCanvasPlayer();
+        if (canvasView != null) {
+            canvasView.animate().cancel();
+            canvasView.setAlpha(0f);
+            canvasView.setVisibility(View.GONE);
+        }
+        if (syncNowBtn != null) {
+            syncBtnShown = false;
+            syncNowBtn.setVisibility(View.GONE);
+        }
+        if (lyricsScroll != null) {
+            lyricsScroll.animate().cancel();
+            lyricsScroll.animate().alpha(0f).setDuration(120L)
+                    .withEndAction(() -> {
+                        if (mvMode && lyricsScroll != null) lyricsScroll.setVisibility(View.GONE);
+                    }).start();
+        }
+        if (mvStage != null) {
+            mvStage.animate().cancel();
+            mvStage.setVisibility(View.VISIBLE);
+            mvStage.animate().alpha(1f).setDuration(140L).start();
+        }
+    }
+
+    private void showLyricsTemporarilyForNoMv() {
+        mvMode = false;
+        videoLookupBusy = false;
+        activeMvVideoId = "";
+        mvCandidates.clear();
+        mvCandidateIdx = 0;
+        main.removeCallbacks(mvLoadTimeout);
+        stopMvPlayer();
+        // Keep mvPreferred = true and button highlighted so next track with MV auto-resumes MV!
+        if (videoBtn != null) {
+            videoBtn.setText("Lihat Lirik");
+            styleHeaderChip(videoBtn, true, videoBtn.isFocused());
+        }
+        if (mvOpenExtBtn != null) {
+            if (mvOpenExtBtn.isFocused() && videoBtn != null) videoBtn.requestFocus();
+            mvOpenExtBtn.setVisibility(View.GONE);
+        }
+        if (mvStage != null) {
+            mvStage.animate().cancel();
+            mvStage.animate().alpha(0f).setDuration(140L)
+                    .withEndAction(() -> {
+                        if (!mvMode && mvStage != null) mvStage.setVisibility(View.GONE);
+                    }).start();
+        }
+        if (lyricsScroll != null) {
+            lyricsScroll.animate().cancel();
+            lyricsScroll.setVisibility(View.VISIBLE);
+            lyricsScroll.animate().alpha(1f).setDuration(180L).start();
+        }
+        if (statusLabel != null) {
+            statusLabel.setText(lastLyricStatus);
+        }
+        restoreCanvasAfterMv();
+    }
+
+    private void restoreCanvasAfterMv() {
+        if (isMemorySafeForCanvas() && canvasView != null && canvasPlayer == null) {
+            if (pendingCanvasUrl != null && !pendingCanvasUrl.isEmpty()) {
+                Log.i("TvHomeCanvas", "Canvas resumed after MV exit");
+                canvasView.setAlpha(0f);
+                canvasView.setVisibility(View.VISIBLE);
+                if (canvasView.isAvailable()) {
+                    startCanvasPlayback(canvasView.getSurfaceTexture(), pendingCanvasUrl);
+                }
+            } else if (!curTitle.isEmpty()) {
+                Log.i("TvHomeCanvas", "Canvas re-fetching after song changed during MV");
+                currentCanvasKey = "";
+                loadCanvasFor(curTitle, curArtist, curAlbum);
+            }
+        }
+    }
+
+    private void exitMusicVideoMode() {
+        mvMode = false;
+        videoLookupBusy = false;
+        currentMvTrackKey = "";
+        activeMvVideoId = "";
+        mvCandidates.clear();
+        mvCandidateIdx = 0;
+        main.removeCallbacks(mvLoadTimeout);
+        stopMvPlayer();
+        if (videoBtn != null) {
+            videoBtn.setText("Video MV");
+            videoBtn.setAlpha(1f);
+            styleHeaderChip(videoBtn, false, videoBtn.isFocused());
+        }
+        if (mvOpenExtBtn != null) {
+            if (mvOpenExtBtn.isFocused() && videoBtn != null) videoBtn.requestFocus();
+            mvOpenExtBtn.setVisibility(View.GONE);
+        }
+        if (mvStage != null) {
+            mvStage.animate().cancel();
+            mvStage.animate().alpha(0f).setDuration(140L)
+                    .withEndAction(() -> {
+                        if (!mvMode && mvStage != null) mvStage.setVisibility(View.GONE);
+                    }).start();
+        }
+        if (lyricsScroll != null) {
+            lyricsScroll.animate().cancel();
+            lyricsScroll.setVisibility(View.VISIBLE);
+            lyricsScroll.animate().alpha(1f).setDuration(180L).start();
+        }
+        if (statusLabel != null) {
+            statusLabel.setText(lastLyricStatus);
+        }
+        restoreCanvasAfterMv();
+    }
+
+    private void startMvLookupFor(String title, String artist, long durMs) {
+        String t = title == null ? "" : title.trim();
+        String a = artist == null ? "" : artist.trim();
+        if (t.isEmpty()) return;
+        String key = LyricsFetcher.trackKey(t, a);
+        if (key.equals(currentMvTrackKey) && (mvWebView != null || videoLookupBusy)) return;
+        currentMvTrackKey = key;
+        activeMvVideoId = "";
+        mvCandidates.clear();
+        mvCandidateIdx = 0;
+        activeMvQuery = (a.isEmpty() ? t : (a + " " + t)) + " official music video";
+        stopMvPlayer();
+
+        if (statusLabel != null && mvMode) {
+            statusLabel.setText("MENCARI VIDEO MUSIK...");
+        }
+        if (mvStatusLabel != null && mvMode) {
+            mvStatusLabel.setText("Mencari video musik...");
+            mvStatusLabel.setVisibility(View.VISIBLE);
+            mvStatusLabel.bringToFront();
+        }
+        if (mvIo.isShutdown()) return;
+        videoLookupBusy = true;
+        final String query = activeMvQuery;
+        mvIo.execute(() -> {
+            List<String> ranked = resolveRankedYouTubeIds(t, a, durMs);
+            main.post(() -> {
+                if (!mvPreferred || !key.equals(currentMvTrackKey) || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                videoLookupBusy = false;
+                if (ranked.isEmpty()) {
+                    Toast.makeText(this, "Lagu ini belum ada MV — menampilkan lirik sementara", Toast.LENGTH_SHORT).show();
+                    showLyricsTemporarilyForNoMv();
+                    return;
+                }
+                if (!mvMode) {
+                    enterMusicVideoVisual();
+                }
+                mvCandidates.clear();
+                mvCandidates.addAll(ranked);
+                mvCandidateIdx = 0;
+                activeMvVideoId = mvCandidates.get(0);
+                loadMvInWebView(activeMvVideoId, currentSongPositionMs());
+            });
+        });
+    }
+
+    private final class MvJsBridge {
+        @android.webkit.JavascriptInterface
+        public void onPlayerReady() {
+            main.post(() -> {
+                if (!mvMode || mvWebView == null) return;
+                mvReady = true;
+                if (statusLabel != null) statusLabel.setText("MV INLINE · SINKRON LAGU");
+                syncMvWithSong(currentSongPositionMs(), isSongCurrentlyPlaying());
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onState(int state) {
+            main.post(() -> {
+                if (!mvMode) return;
+                if (state == 1) { // PLAYING
+                    mvReady = true;
+                    main.removeCallbacks(mvLoadTimeout);
+                    if (mvStatusLabel != null) mvStatusLabel.setVisibility(View.GONE);
+                    if (mvWebView != null && mvWebView.getAlpha() < 1f) {
+                        mvWebView.animate().alpha(1f).setDuration(180L).start();
+                    }
+                    if (statusLabel != null) statusLabel.setText("MV INLINE · SINKRON LAGU");
+                    if (!mvInitialAligned && mvWebView != null) {
+                        mvInitialAligned = true;
+                        // Immediate lip-sync lock compensating initial iframe buffer latency
+                        double target = Math.max(0.0, currentSongPositionMs() / 1000.0);
+                        double proj = mvReportedAtMs > 0L
+                                ? (mvReportedSec + (SystemClock.elapsedRealtime() - mvReportedAtMs) / 1000.0)
+                                : target;
+                        if (Math.abs(target - proj) > 0.45) {
+                            mvLastSeekAtMs = SystemClock.elapsedRealtime();
+                            try {
+                                mvWebView.evaluateJavascript(String.format(Locale.US,
+                                        "if(window.mvSync)mvSync(%.2f,%s,true,1.0);",
+                                        target + 0.30, isSongCurrentlyPlaying() ? "true" : "false"), null);
+                            } catch (Throwable ignored) {}
+                        }
+                    }
+                } else if (state == 3) { // BUFFERING
+                    if (statusLabel != null) statusLabel.setText("MV · MEMUAT VIDEO...");
+                }
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onTime(double sec) {
+            mvReportedSec = sec;
+            mvReportedAtMs = SystemClock.elapsedRealtime();
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onError(int code) {
+            main.post(() -> {
+                if (!mvMode || isFinishing() || isDestroyed()) return;
+                Log.w("TvHomeMv", "YouTube iframe error=" + code + " vid=" + activeMvVideoId);
+                // Auto-try next ranked candidate when embed is restricted (101/150/152/153) or removed (100)
+                if (mvCandidateIdx + 1 < mvCandidates.size()) {
+                    mvCandidateIdx++;
+                    activeMvVideoId = mvCandidates.get(mvCandidateIdx);
+                    if (mvStatusLabel != null) {
+                        mvStatusLabel.setText("Mencoba versi video lain...");
+                        mvStatusLabel.setVisibility(View.VISIBLE);
+                        mvStatusLabel.bringToFront();
+                    }
+                    loadMvInWebView(activeMvVideoId, currentSongPositionMs());
+                } else {
+                    stopMvPlayer();
+                    if (statusLabel != null) statusLabel.setText("MV EMBED DIBATASI (" + code + ")");
+                    if (mvStatusLabel != null) {
+                        mvStatusLabel.setText("Video ini membatasi pemutaran embed (kode " + code + ").\nTekan 'Buka penuh' untuk TizenTube / YouTube TV.");
+                        mvStatusLabel.setVisibility(View.VISIBLE);
+                        mvStatusLabel.bringToFront();
+                    }
+                }
+            });
+        }
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private void loadMvInWebView(String videoId, long startPosMs) {
+        stopMvPlayer();
+        if (mvStage == null || videoId == null || videoId.isEmpty() || !mvMode) return;
+        int startSec = Math.max(0, (int) (startPosMs / 1000L));
+        mvReady = false;
+        mvCurrentRate = 1.0;
+        mvInitialAligned = false;
+        mvLastPlaying = isSongCurrentlyPlaying();
+        mvReportedSec = startSec;
+        mvReportedAtMs = SystemClock.elapsedRealtime();
+        mvLastSeekAtMs = 0L;
+        mvLastSyncPushMs = 0L;
+
+        if (statusLabel != null) statusLabel.setText("MV · MEMUAT VIDEO...");
+        if (mvStatusLabel != null) {
+            mvStatusLabel.setText("Memuat video musik...");
+            mvStatusLabel.setVisibility(View.VISIBLE);
+            mvStatusLabel.bringToFront();
+        }
+
+        try {
+            android.webkit.WebView wv = new android.webkit.WebView(this);
+            wv.setBackgroundColor(Color.BLACK);
+            wv.setAlpha(0f); // Reveal smoothly ONLY after PLAYING starts (eliminates cold-start flicker!)
+            wv.setFocusable(false);
+            wv.setFocusableInTouchMode(false);
+            wv.setVerticalScrollBarEnabled(false);
+            wv.setHorizontalScrollBarEnabled(false);
+            wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            wv.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+
+            android.webkit.WebSettings ws = wv.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setMediaPlaybackRequiresUserGesture(false);
+            ws.setDomStorageEnabled(true);
+            ws.setDatabaseEnabled(false);
+            ws.setGeolocationEnabled(false);
+            ws.setAllowFileAccess(false);
+            ws.setAllowContentAccess(false);
+            ws.setSaveFormData(false);
+            ws.setOffscreenPreRaster(false);
+            ws.setCacheMode(android.webkit.WebSettings.LOAD_NO_CACHE);
+            ws.setLoadWithOverviewMode(true);
+            ws.setUseWideViewPort(true);
+            ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+
+            wv.setWebChromeClient(new android.webkit.WebChromeClient());
+            wv.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(android.webkit.WebView view, android.webkit.WebResourceRequest request) {
+                    String host = request.getUrl() != null ? request.getUrl().getHost() : "";
+                    return host == null || !(host.contains("youtube") || host.contains("googlevideo") || host.contains("ytimg") || host.contains("gstatic"));
+                }
+            });
+            wv.addJavascriptInterface(new MvJsBridge(), "AndroidMv");
+
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            mvStage.addView(wv, 0, lp);
+            if (mvStatusLabel != null) mvStatusLabel.bringToFront();
+            mvWebView = wv;
+
+            String safeId = videoId.replaceAll("[^A-Za-z0-9_-]", "");
+            String html = "<!DOCTYPE html><html><head>"
+                    + "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>"
+                    + "<meta name='referrer' content='strict-origin-when-cross-origin'>"
+                    + "<style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}#p{width:100%;height:100%;transform:scale(1.04);transform-origin:center center;}</style>"
+                    + "</head><body><div id='p'></div>"
+                    + "<script src='https://www.youtube.com/iframe_api'></script>"
+                    + "<script>"
+                    + "var p=null,wantPlay=" + (mvLastPlaying ? "true" : "false") + ";"
+                    + "function onYouTubeIframeAPIReady(){"
+                    + "  p=new YT.Player('p',{videoId:'" + safeId + "',width:'100%',height:'100%',"
+                    + "  host:'https://www.youtube-nocookie.com',"
+                    + "  playerVars:{autoplay:" + (mvLastPlaying ? 1 : 0) + ",mute:1,controls:0,rel:0,modestbranding:1,iv_load_policy:3,fs:0,disablekb:1,playsinline:1,start:" + startSec + ",origin:'https://www.youtube-nocookie.com'},"
+                    + "  events:{"
+                    + "    onReady:function(e){try{e.target.mute();e.target.setVolume(0);if(!wantPlay)e.target.pauseVideo();}catch(_){} AndroidMv.onPlayerReady();},"
+                    + "    onStateChange:function(e){try{AndroidMv.onState(e.data);}catch(_){}},"
+                    + "    onError:function(e){try{AndroidMv.onError(e.data);}catch(_){}}"
+                    + "  }});"
+                    + "  setInterval(function(){try{if(p&&p.getCurrentTime){AndroidMv.onTime(p.getCurrentTime());}}catch(_){}},250);"
+                    + "}"
+                    + "function mvSync(sec,play,forceSeek,rate){wantPlay=play;if(!p||!p.seekTo)return;try{p.mute();if(rate&&p.setPlaybackRate&&p.getPlaybackRate&&p.getPlaybackRate()!=rate){p.setPlaybackRate(rate);}var cur=p.getCurrentTime?p.getCurrentTime():sec;if(forceSeek||Math.abs(cur-sec)>0.80){p.seekTo(sec,true);}if(play){if(p.getPlayerState&&p.getPlayerState()!=1&&p.getPlayerState()!=3)p.playVideo();}else{if(p.getPlayerState&&p.getPlayerState()==1)p.pauseVideo();}}catch(_){}}"
+                    + "</script></body></html>";
+
+            main.removeCallbacks(mvLoadTimeout);
+            main.postDelayed(mvLoadTimeout, 12_000L);
+            wv.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null);
+        } catch (Throwable t) {
+            Log.w("TvHomeMv", "WebView MV init failed: " + t.getMessage());
+            stopMvPlayer();
+            if (mvStatusLabel != null) {
+                mvStatusLabel.setText("WebView tidak tersedia di TV ini.\nTekan 'Buka penuh' untuk TizenTube / YouTube TV.");
+                mvStatusLabel.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    private void syncMvWithSong(long posMs, boolean playing) {
+        android.webkit.WebView wv = mvWebView;
+        if (wv == null || !mvReady) return;
+        long now = SystemClock.elapsedRealtime();
+        boolean playChanged = (playing != mvLastPlaying);
+        double songSec = Math.max(0.0, posMs / 1000.0);
+
+        // Project true live video time forward from last 250ms sample to eliminate JS-bridge staleness!
+        double projVideoSec = songSec;
+        boolean hasSample = mvReportedAtMs > 0L && mvReportedSec >= 0.0;
+        if (hasSample) {
+            double dt = playing ? Math.min(1.5, Math.max(0.0, (now - mvReportedAtMs) / 1000.0)) : 0.0;
+            projVideoSec = mvReportedSec + dt * mvCurrentRate;
+        }
+        // Positive errSec = video is BEHIND music (lips move late); negative = video is AHEAD
+        double errSec = songSec - projVideoSec;
+        boolean hardSeek = hasSample && Math.abs(errSec) > 0.78 && (now - mvLastSeekAtMs) > 2200L;
+
+        // BitChord-style subtle playbackRate nudging to lock lip-sync smoothly without jarring seeks!
+        double wantRate = 1.0;
+        if (playing && hasSample && !hardSeek) {
+            if (errSec > 0.22) wantRate = 1.25;
+            else if (errSec < -0.22) wantRate = 0.75;
+            else if (Math.abs(errSec) < 0.08) wantRate = 1.0;
+            else wantRate = mvCurrentRate; // hysteresis prevents oscillating 1.0<->1.25
+        }
+        boolean rateChanged = Math.abs(wantRate - mvCurrentRate) > 0.01;
+        if (!playChanged && !hardSeek && !rateChanged && (now - mvLastSyncPushMs) < 900L) return;
+
+        mvLastPlaying = playing;
+        mvLastSyncPushMs = now;
+        mvCurrentRate = hardSeek ? 1.0 : wantRate;
+        // Aim +0.30s ahead on hard seek to absorb YouTube iframe decode/buffer landing latency
+        double targetSec = hardSeek ? (songSec + 0.30) : songSec;
+        if (hardSeek) {
+            mvLastSeekAtMs = now;
+            mvReportedSec = targetSec;
+            mvReportedAtMs = now;
+        }
+        String js = String.format(Locale.US, "if(window.mvSync)mvSync(%.2f,%s,%s,%.2f);",
+                targetSec, playing ? "true" : "false", hardSeek ? "true" : "false", mvCurrentRate);
+        try {
+            wv.evaluateJavascript(js, null);
+        } catch (Throwable ignored) {}
+    }
+
+    private void forceMvSeek(long targetMs) {
+        android.webkit.WebView wv = mvWebView;
+        if (wv == null || !mvReady) return;
+        double sec = Math.max(0.0, targetMs / 1000.0) + 0.28;
+        mvLastSeekAtMs = SystemClock.elapsedRealtime();
+        mvCurrentRate = 1.0;
+        mvReportedSec = sec;
+        mvReportedAtMs = mvLastSeekAtMs;
+        String js = String.format(Locale.US, "if(window.mvSync)mvSync(%.2f,%s,true,1.0);",
+                sec, isSongCurrentlyPlaying() ? "true" : "false");
+        try {
+            wv.evaluateJavascript(js, null);
+        } catch (Throwable ignored) {}
+    }
+
+    private void stopMvPlayer() {
+        main.removeCallbacks(mvLoadTimeout);
+        mvReady = false;
+        mvReportedSec = -1.0;
+        mvReportedAtMs = 0L;
+        android.webkit.WebView wv = mvWebView;
+        mvWebView = null;
+        if (wv != null) {
+            try {
+                wv.stopLoading();
+                wv.onPause();
+                wv.loadUrl("about:blank");
+                wv.clearCache(true);
+                wv.clearHistory();
+                wv.clearFormData();
+                wv.removeJavascriptInterface("AndroidMv");
+                if (mvStage != null) mvStage.removeView(wv);
+                wv.destroy();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private List<String> resolveRankedYouTubeIds(String songTitle, String songArtist, long targetDurMs) {
+        String query = (songArtist.isEmpty() ? songTitle : (songArtist + " " + songTitle)) + " official music video";
+        String[] titleTokens = songTitle.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\\s]", " ").trim().split("\\s+");
+        String artistLow = songArtist.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\\s]", " ").trim();
+        List<String> out = new ArrayList<>();
+        java.net.HttpURLConnection conn = null;
+        try {
+            java.net.URL url = new java.net.URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false");
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(5500);
+            conn.setReadTimeout(6500);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            org.json.JSONObject client = new org.json.JSONObject()
+                    .put("clientName", "WEB")
+                    .put("clientVersion", "2.20241201.00.00")
+                    .put("hl", "id")
+                    .put("gl", "ID");
+            org.json.JSONObject body = new org.json.JSONObject()
+                    .put("context", new org.json.JSONObject().put("client", client))
+                    .put("query", query);
+            byte[] payload = body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try (java.io.OutputStream os = conn.getOutputStream()) {
+                os.write(payload);
+            }
+            if (conn.getResponseCode() != 200) return out;
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(65536);
+            byte[] buf = new byte[16384];
+            int totalRead = 0;
+            try (java.io.InputStream is = conn.getInputStream()) {
+                int n;
+                while ((n = is.read(buf)) > 0 && totalRead < 262144) {
+                    totalRead += n;
+                    bos.write(buf, 0, n);
+                }
+            }
+            String raw = bos.toString("UTF-8");
+            java.util.regex.Pattern vrPat = java.util.regex.Pattern.compile(
+                    "\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\".*?\"title\":\\{\"runs\":\\[\\{\"text\":\"([^\"]+)\"");
+            java.util.regex.Matcher m = vrPat.matcher(raw);
+            List<String[]> scored = new ArrayList<>();
+            int checked = 0;
+            while (m.find() && checked < 14) {
+                checked++;
+                String vid = m.group(1);
+                String vTitle = m.group(2).toLowerCase(Locale.ROOT);
+                String vNorm = " " + vTitle.replaceAll("[^a-z0-9\\s]", " ") + " ";
+
+                // Strict title, artist, MV-tag, and duration matching (falls back to Lyrics if no real MV exists)
+                int totalTok = 0, matchedTok = 0;
+                for (String tk : titleTokens) {
+                    if (tk.length() < 2) continue;
+                    totalTok++;
+                    if (vNorm.contains(" " + tk + " ")) matchedTok++;
+                }
+                float ratio = totalTok > 0 ? ((float) matchedTok / totalTok) : 0f;
+                if (ratio < 0.70f) continue;
+
+                boolean artistOk = artistLow.isEmpty();
+                if (!artistOk) {
+                    for (String ak : artistLow.split("\\s+")) {
+                        if (ak.length() >= 2 && vNorm.contains(" " + ak + " ")) {
+                            artistOk = true;
+                            break;
+                        }
+                    }
+                }
+                if (!artistOk) continue;
+
+                boolean isMv = vTitle.contains("official music video")
+                        || vTitle.contains("official video")
+                        || vTitle.contains("(mv)")
+                        || vTitle.contains(" mv")
+                        || vTitle.contains("m/v");
+                if (!isMv) continue;
+
+                if (vTitle.contains("karaoke") || vTitle.contains("reaction") || vTitle.contains("cover")
+                        || vTitle.contains("remix") || vTitle.contains("1 hour") || vTitle.contains("10 hour")
+                        || vTitle.contains("slowed") || vTitle.contains("sped up") || vTitle.contains("instrumental")
+                        || vTitle.contains("lyric") || vTitle.contains("lirik")) {
+                    continue;
+                }
+
+                int score = Math.round(ratio * 80f) + (vTitle.contains("official music video") ? 40 : 25);
+                if (targetDurMs > 15_000L) {
+                    int endSlice = Math.min(raw.length(), m.end() + 4000);
+                    String chunk = raw.substring(m.start(), endSlice);
+                    int ltPos = chunk.indexOf("\"lengthText\":");
+                    if (ltPos >= 0) {
+                        String ltSlice = chunk.substring(ltPos, Math.min(chunk.length(), ltPos + 320));
+                        java.util.regex.Matcher lm = java.util.regex.Pattern.compile(
+                                "\"simpleText\":\"([0-9]+:[0-9]{2}(?::[0-9]{2})?)\"").matcher(ltSlice);
+                        if (lm.find()) {
+                            long vDurMs = parseDurationTextMs(lm.group(1));
+                            if (vDurMs > 0L) {
+                                long diff = Math.abs(vDurMs - targetDurMs);
+                                if (diff > 45_000L) continue;
+                                score += Math.round(Math.max(0L, 45_000L - diff) / 1000f);
+                            }
+                        }
+                    }
+                }
+                scored.add(new String[]{vid, String.valueOf(score)});
+            }
+            scored.sort((x, y) -> Integer.compare(Integer.parseInt(y[1]), Integer.parseInt(x[1])));
+            for (String[] pair : scored) {
+                if (!out.contains(pair[0]) && out.size() < 5) out.add(pair[0]);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return out;
+    }
+
+    private static long parseDurationTextMs(String txt) {
+        if (txt == null || txt.isEmpty()) return 0L;
+        String[] parts = txt.split(":");
+        long sec = 0L;
+        try {
+            for (String p : parts) sec = sec * 60L + Long.parseLong(p.trim());
+            return sec * 1000L;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    private void launchMusicVideoIntent(String videoId, String query) {
+        String[] preferredPkgs = {
+                "io.gh.reisxd.tizentube.cobalt",
+                "com.google.android.youtube.tv",
+                "com.teamsmart.videomanager.tv"
+        };
+        PackageManager pm = getPackageManager();
+        String targetPkg = null;
+        for (String p : preferredPkgs) {
+            if (pm.getLeanbackLaunchIntentForPackage(p) != null || pm.getLaunchIntentForPackage(p) != null) {
+                targetPkg = p;
+                break;
+            }
+        }
+        try {
+            Intent i;
+            if (videoId != null && !videoId.isEmpty()) {
+                i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=" + videoId));
+            } else {
+                i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                        "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(query)));
+            }
+            if (targetPkg != null) i.setPackage(targetPkg);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return;
+        } catch (Throwable ignored) {}
+        try {
+            Intent fallback = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                    videoId != null ? "https://www.youtube.com/watch?v=" + videoId
+                            : "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(query)));
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(fallback);
+        } catch (Throwable t) {
+            android.widget.Toast.makeText(this, "Tidak ada aplikasi pemutar video YouTube", android.widget.Toast.LENGTH_SHORT).show();
         }
     }
 

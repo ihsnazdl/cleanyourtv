@@ -156,12 +156,17 @@ public class GeminiActivity extends Activity {
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setClipChildren(false);
+        layout.setClipToPadding(false);
         layout.setPadding(dp(26), dp(22), dp(26), dp(20));
 
         // 1. Header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setClipChildren(false);
+        header.setClipToPadding(false);
+        header.setPadding(dp(2), dp(4), dp(6), dp(4));
 
         FrameLayout logoBox = new FrameLayout(this);
         int lsz = dp(38);
@@ -202,6 +207,8 @@ public class GeminiActivity extends Activity {
         titleCol.addView(titleLine);
 
         tvSub = label("", 11f, 400, 0xA6FFFFFF);
+        tvSub.setSingleLine(true);
+        Marquee.apply(tvSub);
         tvSub.setPadding(0, dp(2), 0, 0);
         titleCol.addView(tvSub);
         header.addView(titleCol);
@@ -357,6 +364,9 @@ public class GeminiActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setClipChildren(false);
+        bar.setClipToPadding(false);
+        bar.setPadding(dp(4), dp(4), dp(6), dp(4));
 
         btnVoice = makeActionPill("Bicara", R.drawable.ic_mic, this::launchVoice);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(

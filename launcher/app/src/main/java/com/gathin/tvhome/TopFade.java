@@ -31,8 +31,14 @@ final class TopFade extends RecyclerView.ItemDecoration {
     }
 
     static void attach(RecyclerView grid, float length) {
-        grid.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        applyLayer(grid);
         grid.addItemDecoration(new TopFade(length));
+    }
+
+    static void applyLayer(RecyclerView grid) {
+        if (grid == null) return;
+        // Skip full-screen 1920x1080 offscreen hardware layer in Lite mode (saves ~8MB GPU RAM + 1 full pass!)
+        grid.setLayerType(PerfMode.isLite(grid.getContext()) ? View.LAYER_TYPE_NONE : View.LAYER_TYPE_HARDWARE, null);
     }
 
     /** How tall the fade is after scrolling {@code scrolled} pixels: nothing at rest, then up to {@code length}. */
@@ -42,6 +48,7 @@ final class TopFade extends RecyclerView.ItemDecoration {
 
     @Override
     public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+        if (PerfMode.isLite(parent.getContext())) return;
         float fade = height(parent.computeVerticalScrollOffset(), length);
         if (fade <= 0f) return;
         if (fade != shaderHeight) {

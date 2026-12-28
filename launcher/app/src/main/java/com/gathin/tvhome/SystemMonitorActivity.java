@@ -145,6 +145,7 @@ public final class SystemMonitorActivity extends Activity {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                lastTopBtn = v;
                 tabBtns[activeTab].requestFocus();
                 return true;
             }
@@ -155,6 +156,7 @@ public final class SystemMonitorActivity extends Activity {
         btnRefresh.setOnKeyListener(topBarKeys);
         btnBoost.setOnKeyListener(topBarKeys);
         btnBack.setOnKeyListener(topBarKeys);
+        lastTopBtn = btnRefresh;
         btnRefresh.setNextFocusRightId(btnBoost.getId());
         btnBoost.setNextFocusLeftId(btnRefresh.getId());
         btnBoost.setNextFocusRightId(btnBack.getId());
@@ -196,7 +198,7 @@ public final class SystemMonitorActivity extends Activity {
             tab.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    btnRefresh.requestFocus();
+                    (lastTopBtn != null && lastTopBtn.getVisibility() == View.VISIBLE ? lastTopBtn : btnRefresh).requestFocus();
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -326,8 +328,19 @@ public final class SystemMonitorActivity extends Activity {
         if (focusTab) tabBtns[activeTab].requestFocus();
     }
 
+    private View lastTopBtn;
+    private final int[] lastRowIdxByTab = new int[3];
+
     private void focusFirstListItem() {
-        if (listBox == null) return;
+        if (listBox == null || listBox.getChildCount() == 0) return;
+        int saved = lastRowIdxByTab[Math.max(0, Math.min(2, activeTab))];
+        if (saved >= 0 && saved < listBox.getChildCount()) {
+            View ch = listBox.getChildAt(saved);
+            if (ch != null && ch.isFocusable()) {
+                ch.requestFocus();
+                return;
+            }
+        }
         for (int i = 0; i < listBox.getChildCount(); i++) {
             View ch = listBox.getChildAt(i);
             if (ch != null && ch.isFocusable()) {
@@ -473,7 +486,10 @@ public final class SystemMonitorActivity extends Activity {
         row.setFocusable(true);
         row.setClickable(true);
         styleRow(row, false);
-        row.setOnFocusChangeListener((v, f) -> styleRow(row, f));
+        row.setOnFocusChangeListener((v, f) -> {
+            if (f) lastRowIdxByTab[Math.max(0, Math.min(2, activeTab))] = index;
+            styleRow(row, f);
+        });
         row.setOnClickListener(v -> openAppInfo(it.pkg));
         row.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;

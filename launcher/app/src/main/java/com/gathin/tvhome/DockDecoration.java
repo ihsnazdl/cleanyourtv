@@ -42,8 +42,10 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final boolean lightGlass;
     /** Padding all round the tiles equal to the gap between them (config.xml dock_even_padding). */
     private final boolean evenPadding;
-    /** The band's top and bottom the glass gradient was made for; it is remade when they move. */
+    /** The band's bounds the glass gradients were made for; rebuilt only when they move or theme flips. */
+    private float shaderLeft = Float.NaN, shaderRight = Float.NaN;
     private float shaderTop = Float.NaN, shaderBottom = Float.NaN;
+    private int lastTintColor;
     private boolean lastDarkGlass;
     /** Draw the band and its edge (config.xml dock_band); false leaves the tiles floating on the wallpaper. */
     private final boolean bandVisible;
@@ -163,25 +165,33 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             rect.right = Math.min(rect.right, parent.getWidth() - density);
         }
         float wantRoom = (alwaysNames || dockFocused) ? maxNamesRoom : 0f;
-        long now = SystemClock.uptimeMillis();
-        if (!animInitialized) {
-            animInitialized = true;
+        boolean liteMode = PerfMode.isLite(parent.getContext());
+        if (liteMode) {
             currentNamesRoom = wantRoom;
             animFromRoom = wantRoom;
             animTargetRoom = wantRoom;
-        } else if (wantRoom != animTargetRoom) {
-            animFromRoom = currentNamesRoom;
-            animTargetRoom = wantRoom;
-            animStartMs = now;
-        }
-        if (currentNamesRoom != animTargetRoom) {
-            float t = Math.min(1f, (now - animStartMs) / (float) ROOM_ANIM_MS);
-            float ease = 1f - (1f - t) * (1f - t) * (1f - t);
-            currentNamesRoom = animFromRoom + (animTargetRoom - animFromRoom) * ease;
-            if (t < 1f) {
-                parent.postInvalidateOnAnimation();
-            } else {
-                currentNamesRoom = animTargetRoom;
+            animInitialized = true;
+        } else {
+            long now = SystemClock.uptimeMillis();
+            if (!animInitialized) {
+                animInitialized = true;
+                currentNamesRoom = wantRoom;
+                animFromRoom = wantRoom;
+                animTargetRoom = wantRoom;
+            } else if (wantRoom != animTargetRoom) {
+                animFromRoom = currentNamesRoom;
+                animTargetRoom = wantRoom;
+                animStartMs = now;
+            }
+            if (currentNamesRoom != animTargetRoom) {
+                float t = Math.min(1f, (now - animStartMs) / (float) ROOM_ANIM_MS);
+                float ease = 1f - (1f - t) * (1f - t) * (1f - t);
+                currentNamesRoom = animFromRoom + (animTargetRoom - animFromRoom) * ease;
+                if (t < 1f) {
+                    parent.postInvalidateOnAnimation();
+                } else {
+                    currentNamesRoom = animTargetRoom;
+                }
             }
         }
         rect.bottom += currentNamesRoom;
@@ -197,74 +207,82 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             lastDarkGlass = darkGlass;
             shaderTop = Float.NaN;
         }
-        if (rect.top != shaderTop || rect.bottom != shaderBottom) {
+        float half = edge.getStrokeWidth() * 0.5f;
+        rimRect.set(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
+        float iInset = 1.6f * density + innerEdge.getStrokeWidth() * 0.5f;
+        innerRimRect.set(rect.left + iInset, rect.top + iInset, rect.right - iInset, rect.bottom - iInset);
+        if (rect.top != shaderTop || rect.bottom != shaderBottom
+                || rect.left != shaderLeft || rect.right != shaderRight) {
             if (darkGlass) {
                 band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
-                        new int[]{0xB00A0F1A, 0x94070B13, 0x9E060910},
+                        new int[]{0x7A0A0F1A, 0x62070B13, 0x6B060910},
+                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+                innerRefraction.setShader(new RadialGradient(
+                        rect.centerX(), rect.top + rect.height() * 0.10f, rect.width() * 0.48f,
+                        new int[]{0x12FFFFFF, 0x04FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
+                sheen.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        new int[]{0x18FFFFFF, 0x05FFFFFF, 0x00FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.22f, 0.46f, 1f}, Shader.TileMode.CLAMP));
+                bottomBounce.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        new int[]{0x00FFFFFF, 0x00FFFFFF, 0x0CFFFFFF},
+                        new float[]{0f, 0.70f, 1f}, Shader.TileMode.CLAMP));
+                edge.setShader(new LinearGradient(0, rimRect.top, rimRect.right * 0.35f, rimRect.bottom,
+                        new int[]{0x50FFFFFF, 0x1AFFFFFF, 0x2EFFFFFF},
+                        new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
+                innerEdge.setShader(new LinearGradient(0, innerRimRect.bottom, innerRimRect.right * 0.25f, innerRimRect.top,
+                        new int[]{0x1CFFFFFF, 0x06FFFFFF, 0x18FFFFFF},
+                        new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
+            } else {
+                band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        new int[]{0x30FFFFFF, 0x1AFFFFFF, 0x20FFFFFF},
                         new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
                 innerRefraction.setShader(new RadialGradient(
                         rect.centerX(), rect.top + rect.height() * 0.10f, rect.width() * 0.48f,
                         new int[]{0x18FFFFFF, 0x06FFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
-                sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * 0.46f,
-                        new int[]{0x24FFFFFF, 0x08FFFFFF, 0x00FFFFFF},
-                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-                bottomBounce.setShader(new LinearGradient(0, rect.bottom - rect.height() * 0.30f, 0, rect.bottom,
-                        new int[]{0x00FFFFFF, 0x12FFFFFF},
-                        null, Shader.TileMode.CLAMP));
-            } else {
-                band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
-                        new int[]{0x4EFFFFFF, 0x2BFFFFFF, 0x36FFFFFF},
-                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-                innerRefraction.setShader(new RadialGradient(
-                        rect.centerX(), rect.top + rect.height() * 0.10f, rect.width() * 0.48f,
-                        new int[]{0x26FFFFFF, 0x0AFFFFFF, 0x00FFFFFF},
+                sheen.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        new int[]{0x2AFFFFFF, 0x0AFFFFFF, 0x00FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.22f, 0.46f, 1f}, Shader.TileMode.CLAMP));
+                bottomBounce.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        new int[]{0x00FFFFFF, 0x00FFFFFF, 0x16FFFFFF},
+                        new float[]{0f, 0.70f, 1f}, Shader.TileMode.CLAMP));
+                edge.setShader(new LinearGradient(0, rimRect.top, rimRect.right * 0.35f, rimRect.bottom,
+                        new int[]{0x7CFFFFFF, 0x2CFFFFFF, 0x4EFFFFFF},
+                        new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
+                innerEdge.setShader(new LinearGradient(0, innerRimRect.bottom, innerRimRect.right * 0.25f, innerRimRect.top,
+                        new int[]{0x24FFFFFF, 0x08FFFFFF, 0x26FFFFFF},
                         new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
-                sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * 0.46f,
-                        new int[]{0x46FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
-                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-                bottomBounce.setShader(new LinearGradient(0, rect.bottom - rect.height() * 0.30f, 0, rect.bottom,
-                        new int[]{0x00FFFFFF, 0x24FFFFFF},
-                        null, Shader.TileMode.CLAMP));
             }
+            shaderLeft = rect.left;
+            shaderRight = rect.right;
             shaderTop = rect.top;
             shaderBottom = rect.bottom;
         }
+        if (liteMode) {
+            // Lite profile: 2 simple draw calls (band + outer hairline rim), zero BitmapShader/refraction passes
+            c.drawRoundRect(rect, radius, radius, band);
+            c.drawRoundRect(rimRect, Math.max(0f, radius - half), Math.max(0f, radius - half), edge);
+            return;
+        }
         // 1. Single-pass GPU frosted backdrop via BitmapShader (zero clipPath!)
-        GlassBackdrop.drawRoundSlice(c, parent, rect, radius, darkGlass ? 110 : 150);
+        GlassBackdrop.drawRoundSlice(c, parent, rect, radius, darkGlass ? 78 : 92);
 
         // 2. Glass body + adaptive tint + inner refraction
         c.drawRoundRect(rect, radius, radius, band);
-        tintVeil.setColor(GlassBackdrop.getTintArgb(darkGlass ? 0x22 : 0x18));
+        int tint = GlassBackdrop.getTintArgb(darkGlass ? 0x15 : 0x10);
+        if (tint != lastTintColor) {
+            lastTintColor = tint;
+            tintVeil.setColor(tint);
+        }
         c.drawRoundRect(rect, radius, radius, tintVeil);
         c.drawRoundRect(rect, radius, radius, innerRefraction);
 
-        // Curved top specular sheen + bottom bounce reflection (GPU clipRect only)
-        c.save();
-        c.clipRect(rect.left, rect.top, rect.right, rect.top + rect.height() * 0.46f);
+        // Curved top specular sheen + bottom bounce reflection without clipRect save/restore state switches
         c.drawRoundRect(rect, radius, radius, sheen);
-        c.restore();
-
-        c.save();
-        c.clipRect(rect.left, rect.bottom - rect.height() * 0.30f, rect.right, rect.bottom);
         c.drawRoundRect(rect, radius, radius, bottomBounce);
-        c.restore();
 
         // 3. Double rim specular (outer sharp hairline + recessed inner bevel)
-        float half = edge.getStrokeWidth() * 0.5f;
-        rimRect.set(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
-        edge.setShader(new LinearGradient(0, rimRect.top, rimRect.right * 0.35f, rimRect.bottom,
-                darkGlass
-                        ? new int[]{0x6AFFFFFF, 0x24FFFFFF, 0x3EFFFFFF}
-                        : new int[]{0xB2FFFFFF, 0x42FFFFFF, 0x70FFFFFF},
-                new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
-        float iInset = 1.6f * density + innerEdge.getStrokeWidth() * 0.5f;
-        innerRimRect.set(rect.left + iInset, rect.top + iInset, rect.right - iInset, rect.bottom - iInset);
-        innerEdge.setShader(new LinearGradient(0, innerRimRect.bottom, innerRimRect.right * 0.25f, innerRimRect.top,
-                darkGlass
-                        ? new int[]{0x26FFFFFF, 0x08FFFFFF, 0x20FFFFFF}
-                        : new int[]{0x34FFFFFF, 0x0CFFFFFF, 0x38FFFFFF},
-                new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
         c.drawRoundRect(innerRimRect, Math.max(0f, radius - iInset), Math.max(0f, radius - iInset), innerEdge);
         c.drawRoundRect(rimRect, Math.max(0f, radius - half), Math.max(0f, radius - half), edge);
     }

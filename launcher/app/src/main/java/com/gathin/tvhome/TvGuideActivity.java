@@ -7,8 +7,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -29,11 +31,15 @@ public class TvGuideActivity extends Activity {
 
     private LinearLayout channelList;
     private LinearLayout showList;
+    private ScrollView chScroll;
+    private ScrollView showScroll;
     private TextView chHdrLabel;
     private TextView selectedChannelHeader;
     private TextView selectedChannelSub;
     private final List<LiveEpg.ChannelGuide> guides = new ArrayList<>();
     private final List<View> channelRows = new ArrayList<>();
+    private final List<View> showRows = new ArrayList<>();
+    private final SparseIntArray lastShowIdxByChannel = new SparseIntArray();
     private int selectedIdx = -1;
 
     @Override
@@ -99,7 +105,7 @@ public class TvGuideActivity extends Activity {
         leftCard.addView(chHdrLabel);
 
         FrameLayout chWrap = new FrameLayout(this);
-        ScrollView chScroll = new ScrollView(this);
+        chScroll = new ScrollView(this);
         chScroll.setVerticalScrollBarEnabled(false);
         channelList = new LinearLayout(this);
         channelList.setOrientation(LinearLayout.VERTICAL);
@@ -129,7 +135,7 @@ public class TvGuideActivity extends Activity {
         rightCard.addView(selectedChannelSub);
 
         FrameLayout showWrap = new FrameLayout(this);
-        ScrollView showScroll = new ScrollView(this);
+        showScroll = new ScrollView(this);
         showScroll.setVerticalScrollBarEnabled(false);
         showList = new LinearLayout(this);
         showList.setOrientation(LinearLayout.VERTICAL);
@@ -189,10 +195,27 @@ public class TvGuideActivity extends Activity {
             row.addView(sub);
 
             row.setOnFocusChangeListener((v, f) -> {
-                if (f) selectChannel(idx);
+                if (f && idx != selectedIdx) selectChannel(idx);
                 updateChannelRowStyles();
             });
             row.setOnClickListener(v -> selectChannel(idx));
+            row.setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    focusLastShowForSelectedChannel();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (idx > 0) channelRows.get(idx - 1).requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (idx + 1 < channelRows.size()) channelRows.get(idx + 1).requestFocus();
+                    return true;
+                }
+                return false;
+            });
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -212,6 +235,14 @@ public class TvGuideActivity extends Activity {
         }
     }
 
+    private void focusLastShowForSelectedChannel() {
+        if (showRows.isEmpty()) return;
+        int saved = lastShowIdxByChannel.get(selectedIdx, 0);
+        int target = Math.max(0, Math.min(saved, showRows.size() - 1));
+        View v = showRows.get(target);
+        v.requestFocus();
+    }
+
     private void selectChannel(int idx) {
         if (idx < 0 || idx >= guides.size()) return;
         selectedIdx = idx;
@@ -221,7 +252,11 @@ public class TvGuideActivity extends Activity {
         selectedChannelSub.setText(cg.shows.size() + " tayangan hari ini · Tekan Kanan untuk pilih acara");
 
         showList.removeAllViews();
-        for (LiveEpg.ShowSlot s : cg.shows) {
+        showRows.clear();
+        if (showScroll != null) showScroll.scrollTo(0, 0);
+        for (int si = 0; si < cg.shows.size(); si++) {
+            final int showIdx = si;
+            final LiveEpg.ShowSlot s = cg.shows.get(si);
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
@@ -258,7 +293,31 @@ public class TvGuideActivity extends Activity {
             badge.setBackground(bbg);
             card.addView(badge);
 
-            card.setOnFocusChangeListener((v, f) -> styleShowCard(card, f, s.isLive));
+            card.setOnFocusChangeListener((v, f) -> {
+                if (f && selectedIdx >= 0) {
+                    lastShowIdxByChannel.put(selectedIdx, showIdx);
+                }
+                styleShowCard(card, f, s.isLive);
+            });
+            card.setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (selectedIdx >= 0 && selectedIdx < channelRows.size()) {
+                        channelRows.get(selectedIdx).requestFocus();
+                    }
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (showIdx > 0) showRows.get(showIdx - 1).requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (showIdx + 1 < showRows.size()) showRows.get(showIdx + 1).requestFocus();
+                    return true;
+                }
+                return false;
+            });
             card.setOnClickListener(v -> {
                 if (s.isLive) {
                     openSparkleTv();
@@ -273,6 +332,7 @@ public class TvGuideActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             clp.bottomMargin = dp(7);
             showList.addView(card, clp);
+            showRows.add(card);
         }
     }
 

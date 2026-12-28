@@ -1182,7 +1182,7 @@ final class TvChannels {
                 h.card.setScaleX(1f);
                 h.card.setScaleY(1f);
                 h.card.setTranslationZ(0f);
-                h.title.setTextColor(0xB3FFFFFF);
+                h.title.setTextColor(0xE0FFFFFF);
             }
             h.card.setOnClickListener(v -> openProgram(v.getContext(), p));
             h.card.setOnLongClickListener(v -> {
@@ -1196,19 +1196,57 @@ final class TvChannels {
                 float scale = focused ? 1.055f : 1.0f;
                 v.animate().scaleX(scale).scaleY(scale).setDuration(140).start();
                 v.setTranslationZ(focused ? 8f : 0f);
-                h.title.setTextColor(focused ? 0xFFFFFFFF : 0xB3FFFFFF);
+                h.title.setTextColor(focused ? 0xFFFFFFFF : 0xE0FFFFFF);
                 if (focused) nav.onProgramFocused(channelIndex, v);
             });
             h.card.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-                int pos = h.getBindingAdapterPosition();
-                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && pos == 0) return true;
-                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && pos == items.size() - 1) return true;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                     return nav.onChannelVerticalKey(channelIndex, keyCode);
                 }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    int pos = h.getBindingAdapterPosition();
+                    if (pos == RecyclerView.NO_POSITION || items.isEmpty()) return true;
+                    int dir = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1;
+                    int target = pos + dir;
+                    if (target < 0 || target >= items.size()) return true;
+                    RecyclerView rv = findParentRecyclerView(v);
+                    if (rv == null) return true;
+                    RecyclerView.ViewHolder next = rv.findViewHolderForAdapterPosition(target);
+                    if (next != null) {
+                        View nextCard = next.itemView.findViewById(R.id.programCard);
+                        if (nextCard != null && nextCard.requestFocus()) {
+                            rv.playSoundEffect(dir > 0
+                                    ? android.view.SoundEffectConstants.NAVIGATION_RIGHT
+                                    : android.view.SoundEffectConstants.NAVIGATION_LEFT);
+                        }
+                    } else {
+                        final int t = target;
+                        rv.scrollToPosition(t);
+                        rv.post(() -> {
+                            RecyclerView.ViewHolder nh = rv.findViewHolderForAdapterPosition(t);
+                            if (nh != null) {
+                                View nc = nh.itemView.findViewById(R.id.programCard);
+                                if (nc != null) nc.requestFocus();
+                            }
+                        });
+                    }
+                    // Always consume horizontal keys so Android FocusFinder can NEVER jump out
+                    // of Recent Channels or any channel row onto widgets or the dock during rapid presses.
+                    return true;
+                }
                 return false;
             });
+        }
+
+        private static RecyclerView findParentRecyclerView(View v) {
+            View cur = v;
+            while (cur != null) {
+                android.view.ViewParent p = cur.getParent();
+                if (p instanceof RecyclerView) return (RecyclerView) p;
+                cur = p instanceof View ? (View) p : null;
+            }
+            return null;
         }
 
         @Override

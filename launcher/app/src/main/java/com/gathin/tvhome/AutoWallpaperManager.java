@@ -313,6 +313,33 @@ final class AutoWallpaperManager {
         return System.currentTimeMillis() - last >= intervalMs;
     }
 
+    private static final int MAX_BAD_RETRIES = 2;
+    private static int badRetryCount;
+
+    static void skipBadUrlAndRotate(Context ctx, String badUrl, Runnable onUpdated) {
+        if (fetching || !isAutoEnabled(ctx)) return;
+        if (badRetryCount >= MAX_BAD_RETRIES) return;
+        badRetryCount++;
+        final Context app = ctx.getApplicationContext();
+        try {
+            List<String> urls = loadUrls(app);
+            if (badUrl != null && !badUrl.isEmpty()) {
+                urls.remove(badUrl);
+                JSONArray arr = new JSONArray();
+                for (String u : urls) arr.put(u);
+                prefs(app).edit()
+                        .putString(KEY_AUTO_URLS_JSON, arr.toString())
+                        .remove(KEY_AUTO_CURRENT_URL)
+                        .apply();
+            }
+        } catch (Throwable ignored) {}
+        rotateAsync(app, true, onUpdated);
+    }
+
+    static void markOnlineWallpaperSuccess() {
+        badRetryCount = 0;
+    }
+
     static void rotateAsync(Context ctx, boolean force, Runnable onUpdated) {
         if (fetching) return;
         if (!force && !isDue(ctx)) return;
@@ -447,12 +474,19 @@ final class AutoWallpaperManager {
     private static List<String> fetchWallhavenUrls() {
         List<String> out = new ArrayList<>();
         try {
-            String json = httpGetString("https://wallhaven.cc/api/v1/search?ratios=16x9&atleast=1920x1080&sorting=toplist&purity=100&categories=100");
+            // Restrict to clean scenic photography (avoid code/terminal/text/meme uploads) and <=5.5MB for 2GB STB
+            String json = httpGetString("https://wallhaven.cc/api/v1/search?q=landscape+nature+-code+-programming+-terminal+-text+-screenshot&ratios=16x9&atleast=1920x1080&sorting=toplist&purity=100&categories=100");
             if (json == null) return out;
             JSONArray arr = new JSONObject(json).optJSONArray("data");
             if (arr == null) return out;
             for (int i = 0; i < arr.length(); i++) {
-                String path = arr.optJSONObject(i).optString("path", "");
+                JSONObject it = arr.optJSONObject(i);
+                if (it == null) continue;
+                long size = it.optLong("file_size", 0L);
+                String mime = it.optString("file_type", "");
+                if (size > 5_500_000L) continue;
+                if (!mime.isEmpty() && !mime.startsWith("image/jpeg") && !mime.startsWith("image/png")) continue;
+                String path = it.optString("path", "");
                 if (path.startsWith("http")) out.add(path);
             }
         } catch (Throwable ignored) {}
@@ -462,7 +496,7 @@ final class AutoWallpaperManager {
     private static List<String> fetchWikimediaUrls() {
         List<String> out = new ArrayList<>();
         try {
-            String json = httpGetString("https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_landscapes&gcmtype=file&gcmlimit=16&prop=imageinfo&iiprop=url|size&iiurlwidth=1920&format=json");
+            String json = httpGetString("https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_landscapes&gcmtype=file&gcmlimit=20&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1920&format=json");
             if (json == null) return out;
             JSONObject pages = new JSONObject(json).optJSONObject("query").optJSONObject("pages");
             if (pages == null) return out;
@@ -473,10 +507,15 @@ final class AutoWallpaperManager {
                 JSONArray info = pg != null ? pg.optJSONArray("imageinfo") : null;
                 if (info == null || info.length() == 0) continue;
                 JSONObject ii = info.optJSONObject(0);
+                String mime = ii.optString("mime", "");
+                if (!"image/jpeg".equals(mime) && !"image/png".equals(mime)) continue;
                 int w = ii.optInt("width", 0);
                 int h = ii.optInt("height", 0);
-                // Keep landscape photos only
-                if (w > 0 && h > 0 && (float) w / h < 1.25f) continue;
+                // Keep 16:9-friendly landscape photos only (skip extreme ultra-wide panoramas & portraits)
+                if (w > 0 && h > 0) {
+                    float aspect = (float) w / h;
+                    if (aspect < 1.25f || aspect > 2.15f) continue;
+                }
                 String u = ii.optString("thumburl", ii.optString("url", ""));
                 if (u.startsWith("http")) out.add(u);
             }
@@ -487,15 +526,30 @@ final class AutoWallpaperManager {
     private static List<String> fetchNasaUrls() {
         List<String> out = new ArrayList<>();
         try {
-            String json = httpGetString("https://images-api.nasa.gov/search?q=galaxy%20nebula&media_type=image&page_size=16");
+            String json = httpGetString("https://images-api.nasa.gov/search?q=galaxy%20nebula&media_type=image&page_size=20");
             if (json == null) return out;
             JSONArray items = new JSONObject(json).optJSONObject("collection").optJSONArray("items");
             if (items == null) return out;
             for (int i = 0; i < items.length(); i++) {
-                JSONArray links = items.optJSONObject(i).optJSONArray("links");
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) continue;
+                JSONArray dataArr = item.optJSONArray("data");
+                String titleLow = "";
+                if (dataArr != null && dataArr.length() > 0) {
+                    titleLow = dataArr.optJSONObject(0).optString("title", "").toLowerCase(Locale.ROOT);
+                }
+                if (titleLow.contains("diagram") || titleLow.contains("chart") || titleLow.contains("graph")
+                        || titleLow.contains("plot") || titleLow.contains("map") || titleLow.contains("spectra")
+                        || titleLow.contains("code") || titleLow.contains("poster") || titleLow.contains("infographic")
+                        || titleLow.contains("logo")) {
+                    continue;
+                }
+                JSONArray links = item.optJSONArray("links");
                 if (links == null || links.length() == 0) continue;
                 String href = links.optJSONObject(0).optString("href", "");
                 if (!href.startsWith("http")) continue;
+                String low = href.toLowerCase(Locale.ROOT);
+                if (!low.endsWith(".jpg") && !low.endsWith(".jpeg") && !low.endsWith(".png")) continue;
                 String hi = href.replace("~small.jpg", "~medium.jpg");
                 out.add(hi);
             }

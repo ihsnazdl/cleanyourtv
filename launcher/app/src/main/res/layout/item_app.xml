@@ -46,6 +46,9 @@
         android:marqueeRepeatLimit="marquee_forever"
         android:scrollHorizontally="true"
             android:textColor="#FFFFFFFF"
+            android:shadowColor="#CC000000"
+            android:shadowDy="1.5"
+            android:shadowRadius="4"
             android:textSize="13sp"
             android:fontFamily="@string/font_body"
             android:visibility="gone" />
@@ -65,7 +68,10 @@
         android:scrollHorizontally="true"
         android:alpha="0"
         android:translationY="-6dp"
-        android:textColor="#F2FFFFFF"
+        android:textColor="#FFFFFFFF"
+        android:shadowColor="#CC000000"
+        android:shadowDy="1.5"
+        android:shadowRadius="4.5"
         android:textSize="14sp"
         android:fontFamily="@string/font_medium"
         android:letterSpacing="0.02" />
