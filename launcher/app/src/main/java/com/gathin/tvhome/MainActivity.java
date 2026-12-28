@@ -1791,13 +1791,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     if (controlCenter != null) controlCenter.refreshDynamicInfo();
                 }), 180L);
             }
-            @Override public void toggleGlassMode() {
-                GlassTheme.toggle(MainActivity.this);
-                applyRightContrast();
-                LiquidGlassWidgetLayout.refreshTree(root);
-                if (grid != null) grid.invalidate();
-                if (controlCenter != null) controlCenter.refreshGlassTheme();
-            }
             @Override public void openTvSettings() { open(systemIntent(Settings.ACTION_SETTINGS)); }
             @Override public void openLauncherMenu() {
                 handler.postDelayed(MainActivity.this::showSettingsMenu, 210L);
@@ -7767,6 +7760,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         addSettingsMenuTextRow(rows, popup, "Start on Boot: " + startOnBootSummary(), this::showStartOnBootDialog);
         addSettingsMenuTextRow(rows, popup, "Wallpaper: " + AutoWallpaperManager.statusLabel(this),
                 () -> AutoWallpaperManager.showSettingsDialog(this, wallpaperPlayer));
+        addSettingsMenuTextRow(rows, popup, "Mode Liquid Glass: " + GlassTheme.label(this), () -> {
+            GlassTheme.toggle(MainActivity.this);
+            applyRightContrast();
+            LiquidGlassWidgetLayout.refreshTree(root);
+            if (grid != null) grid.invalidate();
+            if (controlCenter != null) controlCenter.refreshGlassTheme();
+        });
         // Firmware that ships its own settings app next to the AOSP one (Xiaomi China is one): the
         // vendor app holds pages the AOSP settings has no row for, such as Account & Security with
         // the ADB switch. Offered here only while one of them is installed.

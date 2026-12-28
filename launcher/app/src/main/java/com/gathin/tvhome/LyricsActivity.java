@@ -79,12 +79,15 @@ public class LyricsActivity extends Activity {
     private static final String PREFS_NAME = "lyrics_prefs";
     private static final String PREF_SOURCE = "preferred_source";
     private static final String[] SOURCE_KEYS = {
-            "AUTO", "BETTERLYRICS", "BINILYRICS", "LRC.RED", "NETEASE", "LRCLIB", "QQ", "KUGOU", "LYRICS.OVH"
+            "AUTO", "BETTERLYRICS", "BINILYRICS", "LYRICSPLUS", "UNISON",
+            "LRC.RED", "NETEASE", "LRCLIB", "QQ", "KUGOU", "LYRICS.OVH"
     };
     private static final String[] SOURCE_LABELS = {
             "Otomatis (Terbaik)",
             "BetterLyrics (Word-Sync)",
             "BiniLyrics (TTML)",
+            "LyricsPlus (Word JSON)",
+            "Unison (TTML Kurator)",
             "lrc.red (TTML)",
             "NetEase (Word YRC / LRC)",
             "LRCLIB (Synced / Plain)",
@@ -320,23 +323,15 @@ public class LyricsActivity extends Activity {
         artFrame.addView(canvasView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Floating circular adaptive app logo badge at top-left corner of album art (works for ANY MediaSession app!)
-        FrameLayout artWrap = new FrameLayout(this);
-        artWrap.setClipChildren(false);
-        artWrap.setClipToPadding(false);
-        artWrap.addView(artFrame, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
+        // Floating circular adaptive app logo badge INSIDE top-left corner of album thumbnail
         appLogoBadge = new FrameLayout(this);
         GradientDrawable badgeBg = new GradientDrawable();
         badgeBg.setShape(GradientDrawable.OVAL);
-        badgeBg.setColor(0xEB0F1522);
-        badgeBg.setStroke(dp(1.2f), 0x70FFFFFF);
+        badgeBg.setColor(0xD80F1522);
+        badgeBg.setStroke(dp(1.1f), 0x70FFFFFF);
         appLogoBadge.setBackground(badgeBg);
-        appLogoBadge.setElevation(dp(16));
+        appLogoBadge.setElevation(dp(6));
         appLogoBadge.setVisibility(View.GONE);
-        appLogoBadge.setTranslationX(-dp(10));
-        appLogoBadge.setTranslationY(-dp(10));
 
         appLogoView = new ImageView(this);
         appLogoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -348,14 +343,17 @@ public class LyricsActivity extends Activity {
         });
         appLogoView.setClipToOutline(true);
         appLogoBadge.addView(appLogoView, new FrameLayout.LayoutParams(
-                dp(22), dp(22), Gravity.CENTER));
+                dp(20), dp(20), Gravity.CENTER));
 
-        artWrap.addView(appLogoBadge, new FrameLayout.LayoutParams(
-                dp(32), dp(32), Gravity.TOP | Gravity.START));
+        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
+                dp(28), dp(28), Gravity.TOP | Gravity.START);
+        logoLp.leftMargin = dp(8);
+        logoLp.topMargin = dp(8);
+        artFrame.addView(appLogoBadge, logoLp);
 
         LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(172), dp(172));
         artLp.bottomMargin = dp(10);
-        leftCard.addView(artWrap, artLp);
+        leftCard.addView(artFrame, artLp);
 
         sourceBadge = label("NOW PLAYING · LRC.RED", 10f, 600, 0xFF7DD3FC);
         sourceBadge.setGravity(Gravity.CENTER);
@@ -1018,7 +1016,7 @@ public class LyricsActivity extends Activity {
             return;
         }
         if ("AUTO".equals(pref)) {
-            statusLabel.setText("MENCARI LIRIK (8 SUMBER ONLINE)...");
+            statusLabel.setText("MENCARI LIRIK (10 SUMBER ONLINE)...");
         } else {
             statusLabel.setText("MENCARI LIRIK DI " + pref + "...");
         }
@@ -1046,7 +1044,7 @@ public class LyricsActivity extends Activity {
 
         if (res == null || res.isEmpty()) {
             if ("AUTO".equals(preferredSource)) {
-                statusLabel.setText("8 SUMBER ONLINE · TIDAK DITEMUKAN");
+                statusLabel.setText("10 SUMBER ONLINE · TIDAK DITEMUKAN");
             } else {
                 statusLabel.setText(preferredSource + " · TIDAK DITEMUKAN");
             }
@@ -1178,6 +1176,8 @@ public class LyricsActivity extends Activity {
         String k = LyricsFetcher.normalizeSource(key);
         if ("BETTERLYRICS".equals(k)) return "BetterLyrics";
         if ("BINILYRICS".equals(k)) return "BiniLyrics";
+        if ("LYRICSPLUS".equals(k)) return "LyricsPlus";
+        if ("UNISON".equals(k)) return "Unison";
         if ("LRC.RED".equals(k)) return "lrc.red";
         if ("NETEASE".equals(k)) return "NetEase";
         if ("LRCLIB".equals(k)) return "LRCLIB";

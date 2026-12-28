@@ -179,9 +179,9 @@ final class LyricsFetcher {
     static String normalizeSource(String preferredSource) {
         if (preferredSource == null) return "AUTO";
         String s = preferredSource.trim().toUpperCase(Locale.ROOT);
-        if ("BETTERLYRICS".equals(s) || "BINILYRICS".equals(s) || "LRC.RED".equals(s)
-                || "NETEASE".equals(s) || "LRCLIB".equals(s)
-                || "QQ".equals(s) || "KUGOU".equals(s) || "LYRICS.OVH".equals(s)) {
+        if ("BETTERLYRICS".equals(s) || "BINILYRICS".equals(s) || "LYRICSPLUS".equals(s)
+                || "UNISON".equals(s) || "LRC.RED".equals(s) || "NETEASE".equals(s)
+                || "LRCLIB".equals(s) || "QQ".equals(s) || "KUGOU".equals(s) || "LYRICS.OVH".equals(s)) {
             return s;
         }
         return "AUTO";
@@ -271,6 +271,10 @@ final class LyricsFetcher {
                 picked = fetchFromBetterLyrics(key, cleanTitle, cleanArtist, cleanAlbum, durSec);
             } else if ("BINILYRICS".equals(pref)) {
                 picked = fetchFromBiniLyrics(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
+            } else if ("LYRICSPLUS".equals(pref)) {
+                picked = fetchFromLyricsPlus(key, cleanTitle, cleanArtist, cleanAlbum, durSec);
+            } else if ("UNISON".equals(pref)) {
+                picked = fetchFromUnison(key, cleanTitle, cleanArtist);
             } else if ("LRC.RED".equals(pref)) {
                 picked = fetchFromLrcRed(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
             } else if ("NETEASE".equals(pref)) {
@@ -305,7 +309,21 @@ final class LyricsFetcher {
             return bini;
         }
 
-        // 3. lrc.red (search.json + /s/{isrc}.ttml)
+        // 3. LyricsPlus (lyricsplus.binimum.org — Word-by-word JSON + songWriters + duet/bg)
+        Result lyricsPlus = fetchFromLyricsPlus(key, cleanTitle, cleanArtist, cleanAlbum, durSec);
+        if (lyricsPlus != null && !lyricsPlus.isEmpty() && lyricsPlus.wordSynced) {
+            CACHE.put(cKey, lyricsPlus);
+            return lyricsPlus;
+        }
+
+        // 4. Unison (unison.betterlyrics.org — crowdsourced Word TTML + curator attribution)
+        Result unison = fetchFromUnison(key, cleanTitle, cleanArtist);
+        if (unison != null && !unison.isEmpty() && unison.wordSynced) {
+            CACHE.put(cKey, unison);
+            return unison;
+        }
+
+        // 5. lrc.red (search.json + /s/{isrc}.ttml)
         Result lrcRed = fetchFromLrcRed(key, cleanTitle, cleanArtist, cleanSplitTitle, cleanSplitArtist, durSec);
         if (lrcRed != null && !lrcRed.isEmpty() && lrcRed.wordSynced) {
             CACHE.put(cKey, lrcRed);
@@ -328,7 +346,7 @@ final class LyricsFetcher {
 
         // Pick best line-synced hit before querying additional LRC providers
         Result best = null;
-        for (Result r : new Result[]{better, bini, lrcRed, netease, lrclib}) {
+        for (Result r : new Result[]{better, bini, lyricsPlus, unison, lrcRed, netease, lrclib}) {
             if (r != null && !r.isEmpty() && r.synced) { best = r; break; }
         }
 
@@ -349,7 +367,7 @@ final class LyricsFetcher {
         // 8. Lyrics.ovh (plain text fallback)
         Result ovh = null;
         if (best == null) {
-            for (Result r : new Result[]{better, bini, lrcRed, netease, lrclib, qq, kugou}) {
+            for (Result r : new Result[]{better, bini, lyricsPlus, unison, lrcRed, netease, lrclib, qq, kugou}) {
                 if (r != null && !r.isEmpty()) { best = r; break; }
             }
         }
@@ -358,10 +376,138 @@ final class LyricsFetcher {
             if (ovh != null && !ovh.isEmpty()) best = ovh;
         }
         if (best == null) {
-            best = new Result(key, "8 SUMBER", false, false, false, Collections.emptyList(), "");
+            best = new Result(key, "10 SUMBER", false, false, false, Collections.emptyList(), "");
         }
         CACHE.put(cKey, best);
         return best;
+    }
+
+    // ---- LyricsPlus (https://lyricsplus.binimum.org/v2/lyrics/get) ----
+
+    private static Result fetchFromLyricsPlus(String key, String title, String artist, String album, int durSec) {
+        if (title.isEmpty() || artist.isEmpty()) return null;
+        try {
+            StringBuilder u = new StringBuilder("https://lyricsplus.binimum.org/v2/lyrics/get?title=")
+                    .append(enc(title)).append("&artist=").append(enc(artist));
+            if (!album.isEmpty()) u.append("&album=").append(enc(album));
+            if (durSec > 0) u.append("&duration=").append(durSec);
+            String body = httpGet(u.toString());
+            if (body == null || body.isEmpty()) return null;
+            JSONObject obj = new JSONObject(body);
+            JSONArray arr = obj.optJSONArray("lyrics");
+            if (arr == null || arr.length() == 0) return null;
+
+            String typeStr = obj.optString("type", "").toLowerCase(Locale.ROOT);
+            boolean synced = "word".equals(typeStr) || "line".equals(typeStr);
+            boolean hasAnyWord = false;
+            List<String> writers = new ArrayList<>();
+            JSONObject meta = obj.optJSONObject("metadata");
+            if (meta != null) {
+                JSONArray swArr = meta.optJSONArray("songWriters");
+                if (swArr != null) {
+                    for (int i = 0; i < swArr.length(); i++) {
+                        String sw = swArr.optString(i, "").trim();
+                        if (!sw.isEmpty() && !writers.contains(sw)) writers.add(sw);
+                    }
+                }
+            }
+
+            List<Line> lines = new ArrayList<>();
+            List<String> singersOrdered = new ArrayList<>();
+            List<String> lineSingers = new ArrayList<>();
+            String firstSinger = null;
+
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject lo = arr.optJSONObject(i);
+                if (lo == null) continue;
+                String text = lo.optString("text", "").trim();
+                if (text.isEmpty()) continue;
+                long tMs = lo.optLong("time", 0L);
+                long dMs = lo.optLong("duration", 0L);
+                long endMs = tMs + Math.max(400L, dMs);
+
+                JSONObject el = lo.optJSONObject("element");
+                boolean isBg = el != null && el.optBoolean("isBackground", false);
+                String singer = el != null ? el.optString("singer", "").trim() : "";
+                if (!singer.isEmpty()) {
+                    if (firstSinger == null) firstSinger = singer;
+                    if (!singersOrdered.contains(singer)) singersOrdered.add(singer);
+                }
+
+                List<WordSpan> words = new ArrayList<>();
+                JSONArray syl = lo.optJSONArray("syllabus");
+                if (syl != null && syl.length() > 0) {
+                    int cursor = 0;
+                    for (int j = 0; j < syl.length(); j++) {
+                        JSONObject so = syl.optJSONObject(j);
+                        if (so == null) continue;
+                        String st = so.optString("text", "");
+                        if (st.isEmpty()) continue;
+                        long wt = so.optLong("time", tMs);
+                        long wd = so.optLong("duration", 0L);
+                        int found = text.indexOf(st.trim(), cursor);
+                        int sc = found >= 0 ? found : cursor;
+                        int ec = Math.min(text.length(), sc + st.trim().length());
+                        if (ec > sc) {
+                            words.add(new WordSpan(sc, ec, wt, wt + Math.max(60L, wd)));
+                            cursor = ec;
+                        }
+                    }
+                    if (!words.isEmpty()) hasAnyWord = true;
+                }
+                lines.add(new Line(tMs, endMs, text, words, !words.isEmpty(), false, isBg));
+                lineSingers.add(singer);
+            }
+            if (lines.isEmpty()) return null;
+
+            if (singersOrdered.size() >= 2 && firstSinger != null) {
+                List<Line> aligned = new ArrayList<>(lines.size());
+                for (int i = 0; i < lines.size(); i++) {
+                    Line ln = lines.get(i);
+                    String sg = i < lineSingers.size() ? lineSingers.get(i) : "";
+                    boolean opp = !sg.isEmpty() && !sg.equals(firstSinger);
+                    aligned.add(opp
+                            ? new Line(ln.timeMs, ln.endMs, ln.text, ln.words, ln.trueWordTiming, true, ln.isBackground)
+                            : ln);
+                }
+                lines = aligned;
+            }
+            Collections.sort(lines);
+            fillMissingEndTimes(lines);
+            return new Result(key, "LYRICSPLUS", synced, hasAnyWord, false, lines, joinNonEmpty(writers));
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    // ---- Unison (https://unison.betterlyrics.org/lyrics — crowdsourced TTML) ----
+
+    private static Result fetchFromUnison(String key, String title, String artist) {
+        if (title.isEmpty() || artist.isEmpty()) return null;
+        try {
+            String url = "https://unison.betterlyrics.org/lyrics?song=" + enc(title)
+                    + "&artist=" + enc(artist);
+            String body = httpGet(url);
+            if (body == null || body.isEmpty()) return null;
+            JSONObject obj = new JSONObject(body);
+            if (!obj.optBoolean("success", false)) return null;
+            JSONObject data = obj.optJSONObject("data");
+            if (data == null) return null;
+            String ttml = data.optString("lyrics", "");
+            if (ttml.isEmpty() || "null".equals(ttml)) return null;
+
+            // Mandatory attribution per Unison terms: credit Unison + submitter displayName
+            String label = "UNISON";
+            JSONObject sub = data.optJSONObject("submitter");
+            if (sub != null) {
+                String name = sub.optString("displayName", "").trim();
+                if (!name.isEmpty()) label = "UNISON (kurator: " + name + ")";
+            }
+            Result parsed = parseTtml(key, ttml, label);
+            if (parsed != null && !parsed.isEmpty()) return parsed;
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     // ---- BetterLyrics (https://lyrics-api.boidu.dev/getLyrics) ----

@@ -85,99 +85,107 @@ final class AnimatedArtworkFetcher {
         }
 
         try {
-            String[] target = findAlbumTarget(artist, album, title);
-            if (target == null) {
+            java.util.List<String[]> targets = findAlbumTargets(artist, album, title);
+            if (targets.isEmpty()) {
                 URL_CACHE.put(k, "");
                 return "";
             }
-            String storefront = target[0];
-            String albumId = target[1];
-            String albumUrl = target[2];
-
-            String masterM3u8 = fetchEditorialVideoUrl(storefront, albumId, albumUrl);
-            if (masterM3u8 == null || masterM3u8.isEmpty()) {
-                URL_CACHE.put(k, "");
-                return "";
+            for (String[] target : targets) {
+                String masterM3u8 = fetchEditorialVideoUrl(target[0], target[1], target[2]);
+                if (masterM3u8 != null && !masterM3u8.isEmpty()) {
+                    String playable = resolveLightweightStream(masterM3u8);
+                    String out = (playable != null && !playable.isEmpty()) ? playable : masterM3u8;
+                    URL_CACHE.put(k, out);
+                    return out;
+                }
             }
-
-            String playable = resolveLightweightStream(masterM3u8);
-            String out = (playable != null && !playable.isEmpty()) ? playable : masterM3u8;
-            URL_CACHE.put(k, out);
-            return out;
+            URL_CACHE.put(k, "");
+            return "";
         } catch (Throwable ignored) {
             URL_CACHE.put(k, "");
             return "";
         }
     }
 
-    private static String[] findAlbumTarget(String artist, String album, String title) {
+    /** Returns up to 4 unique best-matching (storefront, albumId, albumUrl) candidates sorted by score. */
+    private static java.util.List<String[]> findAlbumTargets(String artist, String album, String title) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        Set<String> seenIds = new LinkedHashSet<>();
         String[] queries = new String[]{
                 (artist + " " + album + " " + title).trim(),
                 (artist + " " + title).trim(),
                 (artist + " " + album).trim()
         };
         Set<String> tried = new LinkedHashSet<>();
+        String aLow = artist.toLowerCase(Locale.ROOT);
+        String alLow = album.toLowerCase(Locale.ROOT);
+        String tLow = title.toLowerCase(Locale.ROOT);
+        java.util.List<Object[]> scored = new java.util.ArrayList<>();
+
         for (String q : queries) {
             if (q.isEmpty() || !tried.add(q)) continue;
             try {
                 String url = "https://itunes.apple.com/search?term=" + enc(q)
-                        + "&entity=song&limit=5&explicit=Yes";
+                        + "&entity=song&limit=8&explicit=Yes";
                 HttpRes res = httpGet(url, null, null);
                 if (res.code != 200 || res.body == null) continue;
                 JSONArray results = new JSONObject(res.body).optJSONArray("results");
                 if (results == null || results.length() == 0) continue;
 
-                JSONObject pick = pickBestHit(results, artist, album, title);
-                if (pick == null) continue;
-                String cvu = pick.optString("collectionViewUrl", "");
-                if (cvu.isEmpty()) continue;
-                Matcher m = ALBUM_URL_RX.matcher(cvu);
-                if (m.find()) {
-                    String sf = m.group(1) != null && !m.group(1).isEmpty() ? m.group(1).toLowerCase(Locale.ROOT) : "us";
+                for (int i = 0; i < Math.min(results.length(), 8); i++) {
+                    JSONObject h = results.optJSONObject(i);
+                    if (h == null) continue;
+                    String cvu = h.optString("collectionViewUrl", "");
+                    if (cvu.isEmpty()) continue;
+                    Matcher m = ALBUM_URL_RX.matcher(cvu);
+                    if (!m.find()) continue;
                     String aid = m.group(2);
+                    if (!seenIds.add(aid)) continue;
+
+                    double sc = scoreHit(h, aLow, alLow, tLow, i);
+                    // Skip hits where the artist clearly mismatches (e.g. NIKI -> Phil Collins / Tarzan!)
+                    if (!aLow.isEmpty() && sc < 15) continue;
+
+                    String sf = m.group(1) != null && !m.group(1).isEmpty() ? m.group(1).toLowerCase(Locale.ROOT) : "us";
                     int qMark = cvu.indexOf('?');
                     String cleanUrl = qMark > 0 ? cvu.substring(0, qMark) : cvu;
-                    return new String[]{sf, aid, cleanUrl};
+                    scored.add(new Object[]{sc, new String[]{sf, aid, cleanUrl}});
                 }
+                if (scored.size() >= 4) break;
             } catch (Throwable ignored) {
             }
         }
-        return null;
+        java.util.Collections.sort(scored, (x, y) -> Double.compare((Double) y[0], (Double) x[0]));
+        for (int i = 0; i < Math.min(4, scored.size()); i++) {
+            out.add((String[]) scored.get(i)[1]);
+        }
+        return out;
     }
 
-    private static JSONObject pickBestHit(JSONArray hits, String artist, String album, String title) {
-        String aLow = artist.toLowerCase(Locale.ROOT);
-        String alLow = album.toLowerCase(Locale.ROOT);
-        String tLow = title.toLowerCase(Locale.ROOT);
-        JSONObject best = null;
-        double bestScore = -1e9;
-        for (int i = 0; i < Math.min(hits.length(), 6); i++) {
-            JSONObject h = hits.optJSONObject(i);
-            if (h == null) continue;
-            String ha = h.optString("artistName", "").toLowerCase(Locale.ROOT);
-            String hal = h.optString("collectionName", "").toLowerCase(Locale.ROOT);
-            String ht = h.optString("trackName", "").toLowerCase(Locale.ROOT);
-            double score = 0;
-            if (!tLow.isEmpty()) {
-                if (ht.equals(tLow)) score += 60;
-                else if (ht.contains(tLow) || tLow.contains(ht)) score += 30;
-            }
-            if (!aLow.isEmpty()) {
-                if (ha.equals(aLow)) score += 45;
-                else if (ha.contains(aLow) || aLow.contains(ha)) score += 28;
-            }
-            if (!alLow.isEmpty()) {
-                if (hal.equals(alLow)) score += 35;
-                else if (hal.contains(alLow) || alLow.contains(hal)) score += 18;
-            }
-            if (ht.contains("karaoke") || ht.contains("tribute")) score -= 40;
-            score -= i * 0.5;
-            if (score > bestScore) {
-                bestScore = score;
-                best = h;
-            }
+    private static double scoreHit(JSONObject h, String aLow, String alLow, String tLow, int rank) {
+        String ha = h.optString("artistName", "").toLowerCase(Locale.ROOT);
+        String hal = h.optString("collectionName", "").toLowerCase(Locale.ROOT);
+        String ht = h.optString("trackName", "").toLowerCase(Locale.ROOT);
+        double score = 0;
+        if (!tLow.isEmpty()) {
+            if (ht.equals(tLow)) score += 50;
+            else if (ht.contains(tLow) || tLow.contains(ht)) score += 26;
+            else score -= 20;
         }
-        return best;
+        if (!aLow.isEmpty()) {
+            if (ha.equals(aLow)) score += 60;
+            else if (ha.contains(aLow) || aLow.contains(ha)) score += 42;
+            else score -= 65; // strongly penalize wrong artist covers!
+        }
+        if (!alLow.isEmpty()) {
+            if (hal.equals(alLow)) score += 35;
+            else if (hal.contains(alLow) || alLow.contains(hal)) score += 18;
+        }
+        // Slightly prefer full albums over singles because Apple attaches editorialVideo to albums more often
+        if (!hal.contains("- single") && !hal.contains(" - ep")) score += 8;
+        if (ht.contains("karaoke") || ht.contains("tribute")) score -= 45;
+        score -= rank * 0.5;
+        return score;
     }
 
     private static String getBearerToken(String albumUrl, boolean forceRefresh) {
@@ -234,6 +242,7 @@ final class AnimatedArtworkFetcher {
                 String sq = extractVideoField(ev, "motionDetailSquare");
                 if (sq == null) sq = extractVideoField(ev, "motionSquareVideo1x1");
                 if (sq == null) sq = extractVideoField(ev, "motionDetailTall");
+                if (sq == null) sq = extractVideoField(ev, "motionTallVideo3x4");
                 return sq;
             } catch (Throwable ignored) {
                 return null;

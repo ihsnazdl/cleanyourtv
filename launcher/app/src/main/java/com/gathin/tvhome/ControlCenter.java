@@ -69,7 +69,6 @@ final class ControlCenter {
         void openChannelSources();
         String liveScoreFilterSummary();
         void openLiveScoreFilter();
-        void toggleGlassMode();
         void openTvSettings();
         void openLauncherMenu();
         void onClosed();
@@ -94,8 +93,6 @@ final class ControlCenter {
     private TextView popupDurSub;
     private TextView channelSourcesSub;
     private TextView liveScoreFilterSub;
-    private TextView glassModeSub;
-    private ImageView glassModeIcon;
     private View firstTile;
     private TextView tabControlBtn;
     private TextView tabNotifBtn;
@@ -266,14 +263,6 @@ final class ControlCenter {
     }
 
     void refreshGlassTheme() {
-        boolean dark = GlassTheme.isDark(ctx);
-        if (glassModeSub != null) {
-            glassModeSub.setText(dark ? "Dark Glass  ●" : "Light Glass  ○");
-            glassModeSub.setTextColor(dark ? 0xFFA5B4FC : 0xCC7DD3FC);
-        }
-        if (glassModeIcon != null) {
-            glassModeIcon.setColorFilter(dark ? 0xFF818CF8 : 0xFF7DD3FC);
-        }
         if (drawer != null) {
             drawer.refreshTheme();
         }
@@ -933,58 +922,6 @@ final class ControlCenter {
         chLp.bottomMargin = dp(3);
         controlPage.addView(quickPair, chLp);
 
-        // 5d. Compact full-width toggle: Home Liquid Glass Light / Dark Mode
-        LinearLayout glassRow = new LinearLayout(ctx);
-        glassRow.setOrientation(LinearLayout.HORIZONTAL);
-        glassRow.setGravity(Gravity.CENTER_VERTICAL);
-        glassRow.setPadding(dp(10), 0, dp(10), 0);
-        glassRow.setFocusable(true);
-        glassRow.setClickable(true);
-        glassRow.setId(View.generateViewId());
-        GradientDrawable glIdle = new GradientDrawable();
-        glIdle.setCornerRadius(dp(12));
-        glIdle.setColor(0x1EFFFFFF);
-        glIdle.setStroke(dp(1), 0x36FFFFFF);
-        GradientDrawable glFocus = new GradientDrawable();
-        glFocus.setCornerRadius(dp(12));
-        glFocus.setColor(0xEBFFFFFF);
-        glassRow.setBackground(glIdle);
-
-        glassModeIcon = new ImageView(ctx);
-        glassModeIcon.setImageResource(R.drawable.ic_moon);
-        glassModeIcon.setColorFilter(GlassTheme.isDark(ctx) ? 0xFF818CF8 : 0xFF7DD3FC);
-        LinearLayout.LayoutParams glilp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        glilp.rightMargin = dp(7);
-        glassRow.addView(glassModeIcon, glilp);
-
-        TextView glassTitle = label("Mode Liquid Glass", 11f, 600, Color.WHITE);
-        glassTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        glassRow.addView(glassTitle);
-
-        boolean initDark = GlassTheme.isDark(ctx);
-        glassModeSub = label(initDark ? "Dark Glass  ●" : "Light Glass  ○", 9.5f, 600,
-                initDark ? 0xFFA5B4FC : 0xCC7DD3FC);
-        glassRow.addView(glassModeSub);
-
-        glassRow.setOnFocusChangeListener((v, f) -> {
-            boolean d = GlassTheme.isDark(ctx);
-            glassRow.setBackground(f ? glFocus : glIdle);
-            glassTitle.setTextColor(f ? 0xFF0A0F1A : Color.WHITE);
-            glassModeSub.setTextColor(f ? (d ? 0xFF4338CA : 0xFF0369A1) : (d ? 0xFFA5B4FC : 0xCC7DD3FC));
-            glassModeIcon.setColorFilter(f ? (d ? 0xFF4F46E5 : 0xFF0284C7) : (d ? 0xFF818CF8 : 0xFF7DD3FC));
-            v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
-        });
-        glassRow.setOnClickListener(v -> {
-            actions.toggleGlassMode();
-            refreshGlassTheme();
-        });
-
-        LinearLayout.LayoutParams glLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(28));
-        glLp.topMargin = dp(2);
-        glLp.bottomMargin = dp(3);
-        controlPage.addView(glassRow, glLp);
-
         View spacer = new View(ctx);
         controlPage.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
@@ -1035,36 +972,31 @@ final class ControlCenter {
         }
 
         chRow.setNextFocusUpId(reminderTile.getId());
-        chRow.setNextFocusDownId(glassRow.getId());
+        chRow.setNextFocusDownId(sleepPill.getId());
         chRow.setNextFocusLeftId(chRow.getId());
         chRow.setNextFocusRightId(lfRow.getId());
 
         lfRow.setNextFocusUpId(popupDurTile.getId());
-        lfRow.setNextFocusDownId(glassRow.getId());
+        lfRow.setNextFocusDownId(tvSettings.getId());
         lfRow.setNextFocusLeftId(chRow.getId());
         lfRow.setNextFocusRightId(lfRow.getId());
 
-        glassRow.setNextFocusUpId(chRow.getId());
-        glassRow.setNextFocusDownId(sleepPill.getId());
-        glassRow.setNextFocusLeftId(glassRow.getId());
-        glassRow.setNextFocusRightId(glassRow.getId());
-
-        sleepPill.setNextFocusUpId(glassRow.getId());
+        sleepPill.setNextFocusUpId(chRow.getId());
         sleepPill.setNextFocusDownId(sleepPill.getId());
         sleepPill.setNextFocusLeftId(sleepPill.getId());
         sleepPill.setNextFocusRightId(dreamPill.getId());
 
-        dreamPill.setNextFocusUpId(glassRow.getId());
+        dreamPill.setNextFocusUpId(chRow.getId());
         dreamPill.setNextFocusDownId(dreamPill.getId());
         dreamPill.setNextFocusLeftId(sleepPill.getId());
         dreamPill.setNextFocusRightId(tvSettings.getId());
 
-        tvSettings.setNextFocusUpId(glassRow.getId());
+        tvSettings.setNextFocusUpId(chRow.getId());
         tvSettings.setNextFocusDownId(tvSettings.getId());
         tvSettings.setNextFocusLeftId(dreamPill.getId());
         tvSettings.setNextFocusRightId(launcherMenu.getId());
 
-        launcherMenu.setNextFocusUpId(glassRow.getId());
+        launcherMenu.setNextFocusUpId(chRow.getId());
         launcherMenu.setNextFocusDownId(launcherMenu.getId());
         launcherMenu.setNextFocusLeftId(tvSettings.getId());
         launcherMenu.setNextFocusRightId(launcherMenu.getId());
