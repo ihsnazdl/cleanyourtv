@@ -502,17 +502,24 @@ public class ShowReminderOverlayService extends Service {
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF bounds = new RectF();
         private final RectF rimBounds = new RectF();
+        private final RectF innerRimBounds = new RectF();
         private final float strokeW;
+        private final float innerInset;
 
         LiquidTvGlassCard(Context ctx, float radiusPx) {
             super(ctx);
             this.radius = radiusPx;
-            this.strokeW = Math.max(1.5f, ctx.getResources().getDisplayMetrics().density * 1.15f);
+            float d = ctx.getResources().getDisplayMetrics().density;
+            this.strokeW = Math.max(1.5f, d * 1.15f);
+            this.innerInset = 1.6f * d;
             setWillNotDraw(false);
             rimPaint.setStyle(Paint.Style.STROKE);
             rimPaint.setStrokeWidth(strokeW);
+            innerRimPaint.setStyle(Paint.Style.STROKE);
+            innerRimPaint.setStrokeWidth(Math.max(0.85f, d * 0.85f));
         }
 
         @Override
@@ -522,31 +529,74 @@ public class ShowReminderOverlayService extends Service {
             bounds.set(0, 0, w, h);
             float half = strokeW * 0.5f;
             rimBounds.set(half, half, w - half, h - half);
+            float ih = innerInset + innerRimPaint.getStrokeWidth() * 0.5f;
+            innerRimBounds.set(ih, ih, w - ih, h - ih);
 
-            fillPaint.setShader(new LinearGradient(
-                    0, 0, 0, h,
-                    new int[]{0xD80B101A, 0xE6070A12, 0xEE05070D},
-                    new float[]{0f, 0.55f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            sheenPaint.setShader(new LinearGradient(
-                    0, 0, 0, h * 0.56f,
-                    new int[]{0x28FFFFFF, 0x0BFFFFFF, 0x00FFFFFF},
-                    new float[]{0f, 0.45f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            glowPaint.setShader(new RadialGradient(
-                    w * 0.14f, h * 0.46f, Math.max(w * 0.36f, h * 0.9f),
-                    new int[]{0x2B38BDF8, 0x0E6366F1, 0x00000000},
-                    new float[]{0f, 0.48f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            rimPaint.setShader(new LinearGradient(
-                    0, 0, 0, h,
-                    new int[]{0x60FFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0x33FFFFFF},
-                    new float[]{0f, 0.28f, 0.78f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
+            boolean dark = GlassTheme.isDark(getContext());
+            int adaptGlow = GlassBackdrop.getTintArgb(dark ? 0x20 : 0x2C);
+            if (dark) {
+                fillPaint.setShader(new LinearGradient(
+                        0, 0, 0, h,
+                        new int[]{0xED090D16, 0xF3060910, 0xF804060B},
+                        new float[]{0f, 0.55f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                sheenPaint.setShader(new LinearGradient(
+                        0, 0, 0, h * 0.56f,
+                        new int[]{0x1CFFFFFF, 0x06FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                glowPaint.setShader(new RadialGradient(
+                        w * 0.14f, h * 0.46f, Math.max(w * 0.36f, h * 0.9f),
+                        new int[]{adaptGlow, 0x0E6366F1, 0x00000000},
+                        new float[]{0f, 0.48f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                rimPaint.setShader(new LinearGradient(
+                        0, 0, w * 0.35f, h,
+                        new int[]{0x64FFFFFF, 0x22FFFFFF, 0x16FFFFFF, 0x3AFFFFFF},
+                        new float[]{0f, 0.28f, 0.78f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                innerRimPaint.setShader(new LinearGradient(
+                        0, h, w * 0.25f, 0,
+                        new int[]{0x22FFFFFF, 0x08FFFFFF, 0x1EFFFFFF},
+                        new float[]{0f, 0.5f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+            } else {
+                fillPaint.setShader(new LinearGradient(
+                        0, 0, 0, h,
+                        new int[]{0xCE28364A, 0xD81E293B, 0xE0182233},
+                        new float[]{0f, 0.55f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                sheenPaint.setShader(new LinearGradient(
+                        0, 0, 0, h * 0.56f,
+                        new int[]{0x3CFFFFFF, 0x14FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                glowPaint.setShader(new RadialGradient(
+                        w * 0.14f, h * 0.46f, Math.max(w * 0.36f, h * 0.9f),
+                        new int[]{adaptGlow, 0x1638BDF8, 0x00000000},
+                        new float[]{0f, 0.48f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                rimPaint.setShader(new LinearGradient(
+                        0, 0, w * 0.35f, h,
+                        new int[]{0xB0FFFFFF, 0x3EFFFFFF, 0x2AFFFFFF, 0x6AFFFFFF},
+                        new float[]{0f, 0.28f, 0.78f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                innerRimPaint.setShader(new LinearGradient(
+                        0, h, w * 0.25f, 0,
+                        new int[]{0x38FFFFFF, 0x0EFFFFFF, 0x36FFFFFF},
+                        new float[]{0f, 0.5f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+            }
         }
 
         @Override
@@ -554,6 +604,7 @@ public class ShowReminderOverlayService extends Service {
             canvas.drawRoundRect(bounds, radius, radius, fillPaint);
             canvas.drawRoundRect(bounds, radius, radius, glowPaint);
             canvas.drawRoundRect(bounds, radius, radius, sheenPaint);
+            canvas.drawRoundRect(innerRimBounds, Math.max(0f, radius - innerInset), Math.max(0f, radius - innerInset), innerRimPaint);
             canvas.drawRoundRect(rimBounds, radius, radius, rimPaint);
             super.onDraw(canvas);
         }

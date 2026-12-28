@@ -960,17 +960,24 @@ public class LiveScoreService extends Service {
         private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerRim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF b = new RectF();
         private final RectF rb = new RectF();
+        private final RectF irb = new RectF();
         private final float sw;
+        private final float innerInset;
 
         LiquidScoreCard(Context ctx, float r) {
             super(ctx);
             this.radius = r;
-            this.sw = Math.max(1.5f, ctx.getResources().getDisplayMetrics().density * 1.15f);
+            float d = ctx.getResources().getDisplayMetrics().density;
+            this.sw = Math.max(1.5f, d * 1.15f);
+            this.innerInset = 1.6f * d;
             setWillNotDraw(false);
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(sw);
+            innerRim.setStyle(Paint.Style.STROKE);
+            innerRim.setStrokeWidth(Math.max(0.85f, d * 0.85f));
         }
 
         @Override
@@ -979,18 +986,43 @@ public class LiveScoreService extends Service {
             if (w <= 0 || h <= 0) return;
             b.set(0, 0, w, h);
             rb.set(sw * 0.5f, sw * 0.5f, w - sw * 0.5f, h - sw * 0.5f);
-            fill.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0xDB0C1018, 0xE8070A10, 0xF005070C},
-                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-            sheen.setShader(new LinearGradient(0, 0, 0, h * 0.52f,
-                    new int[]{0x26FFFFFF, 0x0AFFFFFF, 0x00FFFFFF},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-            glow.setShader(new RadialGradient(w * 0.5f, h * 0.15f, w * 0.65f,
-                    new int[]{0x29FBBF24, 0x1034D399, 0x00000000},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            rim.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0x60FFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0x33FFFFFF},
-                    new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            float ih = innerInset + innerRim.getStrokeWidth() * 0.5f;
+            irb.set(ih, ih, w - ih, h - ih);
+            boolean dark = GlassTheme.isDark(getContext());
+            int adaptGlow = GlassBackdrop.getTintArgb(dark ? 0x1E : 0x2A);
+            if (dark) {
+                fill.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0xED090D16, 0xF3060910, 0xF804060B},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.52f,
+                        new int[]{0x1AFFFFFF, 0x06FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                glow.setShader(new RadialGradient(w * 0.5f, h * 0.15f, w * 0.65f,
+                        new int[]{adaptGlow, 0x10FBBF24, 0x00000000},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                rim.setShader(new LinearGradient(0, 0, w * 0.35f, h,
+                        new int[]{0x64FFFFFF, 0x22FFFFFF, 0x16FFFFFF, 0x3AFFFFFF},
+                        new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+                innerRim.setShader(new LinearGradient(0, h, w * 0.25f, 0,
+                        new int[]{0x22FFFFFF, 0x08FFFFFF, 0x1EFFFFFF},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            } else {
+                fill.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0xCE28364A, 0xD81E293B, 0xE0182233},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.52f,
+                        new int[]{0x3CFFFFFF, 0x14FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                glow.setShader(new RadialGradient(w * 0.5f, h * 0.15f, w * 0.65f,
+                        new int[]{adaptGlow, 0x18FBBF24, 0x00000000},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                rim.setShader(new LinearGradient(0, 0, w * 0.35f, h,
+                        new int[]{0xB0FFFFFF, 0x3EFFFFFF, 0x2AFFFFFF, 0x6AFFFFFF},
+                        new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+                innerRim.setShader(new LinearGradient(0, h, w * 0.25f, 0,
+                        new int[]{0x38FFFFFF, 0x0EFFFFFF, 0x36FFFFFF},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            }
         }
 
         @Override
@@ -998,6 +1030,7 @@ public class LiveScoreService extends Service {
             canvas.drawRoundRect(b, radius, radius, fill);
             canvas.drawRoundRect(b, radius, radius, glow);
             canvas.drawRoundRect(b, radius, radius, sheen);
+            canvas.drawRoundRect(irb, Math.max(0f, radius - innerInset), Math.max(0f, radius - innerInset), innerRim);
             canvas.drawRoundRect(rb, radius, radius, rim);
             super.onDraw(canvas);
         }
