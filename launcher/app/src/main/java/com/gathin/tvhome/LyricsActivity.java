@@ -2243,28 +2243,73 @@ public class LyricsActivity extends Activity {
             float cx = 0f;
             float cy = textPx + blurPadPx;
             int rowStart = 0;
-            for (int i = 0; i < tokens.size(); i++) {
-                Token t = tokens.get(i);
-                t.w = paint.measureText(t.text);
-                if (cx > 0f && cx + t.w > usableW) {
-                    if (isRightAligned) {
-                        float shift = innerW - cx;
+            int i = 0;
+            int n = tokens.size();
+            while (i < n) {
+                // Group consecutive syllable tokens that belong to the same word (no whitespace between them)
+                // so words like "ra" + "ther" NEVER split across two lines!
+                int groupEnd = i;
+                float groupW = 0f;
+                while (groupEnd < n) {
+                    Token gt = tokens.get(groupEnd);
+                    gt.w = paint.measureText(gt.text);
+                    groupW += gt.w;
+                    if (!gt.text.isEmpty() && Character.isWhitespace(gt.text.charAt(gt.text.length() - 1))) {
+                        break;
+                    }
+                    if (groupEnd + 1 < n) {
+                        Token nxt = tokens.get(groupEnd + 1);
+                        if (!nxt.text.isEmpty() && Character.isWhitespace(nxt.text.charAt(0))) {
+                            break;
+                        }
+                    }
+                    groupEnd++;
+                }
+                if (groupEnd >= n) groupEnd = n - 1;
+
+                // Exclude trailing space width when checking if the whole word fits on the current line
+                Token lastInGroup = tokens.get(groupEnd);
+                float trailSpace = (!lastInGroup.text.isEmpty()
+                        && Character.isWhitespace(lastInGroup.text.charAt(lastInGroup.text.length() - 1)))
+                        ? paint.measureText(" ") : 0f;
+                float fitW = groupW - trailSpace;
+
+                if (cx > 0f && cx + fitW > usableW) {
+                    if (isRightAligned && rowStart < i) {
+                        Token prevLast = tokens.get(i - 1);
+                        float prevTrim = (!prevLast.text.isEmpty()
+                                && Character.isWhitespace(prevLast.text.charAt(prevLast.text.length() - 1)))
+                                ? paint.measureText(" ") : 0f;
+                        float shift = Math.max(0f, innerW - (cx - prevTrim));
                         for (int j = rowStart; j < i; j++) tokens.get(j).x += shift;
                     }
                     cx = 0f;
                     cy += lineStepPx;
                     rowStart = i;
                 }
-                t.x = blurPadPx + cx;
-                t.y = cy;
-                cx += t.w;
+
+                // Place every syllable of the word group together (still keeping per-syllable sweep timing!)
+                for (int k = i; k <= groupEnd; k++) {
+                    Token t = tokens.get(k);
+                    if (cx > 0f && groupW > usableW && cx + t.w > usableW) {
+                        // Safety fallback only if a single word is wider than the entire viewport
+                        cx = 0f;
+                        cy += lineStepPx;
+                        rowStart = k;
+                    }
+                    t.x = blurPadPx + cx;
+                    t.y = cy;
+                    cx += t.w;
+                }
+                i = groupEnd + 1;
             }
             if (isRightAligned && !tokens.isEmpty()) {
-                float rowW = cx;
                 // Trim trailing whitespace on right-aligned row for crisp right edge
                 Token last = tokens.get(tokens.size() - 1);
-                float trim = last.text.endsWith(" ") ? paint.measureText(" ") : 0f;
-                float shift = Math.max(0f, innerW - (rowW - trim));
+                float trim = (!last.text.isEmpty()
+                        && Character.isWhitespace(last.text.charAt(last.text.length() - 1)))
+                        ? paint.measureText(" ") : 0f;
+                float shift = Math.max(0f, innerW - (cx - trim));
                 for (int j = rowStart; j < tokens.size(); j++) tokens.get(j).x += shift;
             }
             int subW = Math.max(120, Math.round(innerW));
