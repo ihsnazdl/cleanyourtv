@@ -7791,12 +7791,55 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (appLibraryEnabled) addSettingsMenuRow(rows, popup, R.string.app_library, this::onLibraryRequested);
         // A launcher may not restart the TV itself; the Home key helper can open the system power menu instead.
         if (HomeKeyService.canOpenPowerMenu()) addSettingsMenuRow(rows, popup, R.string.power_menu, HomeKeyService::openPowerMenu);
+        // Tighten rows cleanly so all Menu Home items fit comfortably without clipping at the bottom edge.
+        int rowPadH = (int) (14 * density);
+        int rowPadV = (int) (6 * density);
+        int rowMinH = (int) (34 * density);
+        for (int i = 0; i < rows.getChildCount(); i++) {
+            View child = rows.getChildAt(i);
+            child.setMinimumHeight(rowMinH);
+            child.setPadding(rowPadH, rowPadV, rowPadH, rowPadV);
+            TextView tv = child.findViewById(R.id.title);
+            if (tv != null) tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        }
+
+        // Compute exact safe height below the top-bar anchor so the popup NEVER overflows the screen edge.
+        int[] anchorLoc = new int[2];
+        anchor.getLocationInWindow(anchorLoc);
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int availH = screenH - (anchorLoc[1] + anchor.getHeight() + (int) (10 * density)) - (int) (18 * density);
+        int maxPanelH = Math.max((int) (200 * density), availH);
+
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        popup.setWidth(Math.max((int) (200 * density), panel.getMeasuredWidth()));
+        int targetW = Math.max((int) (220 * density), panel.getMeasuredWidth());
+        int measuredH = panel.getMeasuredHeight();
+        if (measuredH > maxPanelH && panel instanceof LinearLayout) {
+            LinearLayout panelLl = (LinearLayout) panel;
+            panelLl.removeView(rows);
+            FrameLayout scrollWrap = new FrameLayout(this);
+            android.widget.ScrollView sv = new android.widget.ScrollView(this);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            sv.addView(rows, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            scrollWrap.addView(sv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            GlassScrollBar.attach(scrollWrap, sv, 0, false);
+            int innerMaxH = Math.max((int) (160 * density),
+                    maxPanelH - panelLl.getPaddingTop() - panelLl.getPaddingBottom());
+            panelLl.addView(scrollWrap, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, innerMaxH));
+            panel.measure(View.MeasureSpec.makeMeasureSpec(targetW, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(maxPanelH, View.MeasureSpec.AT_MOST));
+            popup.setHeight(maxPanelH);
+        } else {
+            popup.setHeight(measuredH);
+        }
+        popup.setWidth(targetW);
         // Hebrew puts Settings at the left of the header: grow the menu inward from it.
         dropIn(popup, panel, anchor, getResources().getBoolean(R.bool.rtl_menu_bar)
                 ? Gravity.START : Gravity.END);
-        rows.getChildAt(0).requestFocus();
+        if (rows.getChildCount() > 0) rows.getChildAt(0).requestFocus();
     }
 
     /** A tile configured with launch_actions "input:<id>" (config.xml): switch to that TV input directly,
