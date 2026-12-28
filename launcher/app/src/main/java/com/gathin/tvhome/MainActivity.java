@@ -4031,6 +4031,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             appBackdropPrev.setVisibility(View.VISIBLE);
         }
         appBackdropCurrentBmp = bmp;
+        GlassBackdrop.updateFromBitmap(bmp);
+        LiquidGlassWidgetLayout.refreshTree(root);
+        if (grid != null) grid.invalidate();
         appBackdrop.animate().cancel();
         appBackdrop.setImageBitmap(bmp);
         appBackdrop.setAlpha(0f);
@@ -4058,6 +4061,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         appBackdropTargetPkg = "";
         appBackdropShownPkg = "";
         appBackdropCurrentBmp = null;
+        GlassBackdrop.clearBitmap();
+        LiquidGlassWidgetLayout.refreshTree(root);
+        if (grid != null) grid.invalidate();
         if (appBackdropPrev != null && appBackdropPrev.getVisibility() == View.VISIBLE) {
             appBackdropPrev.animate().cancel();
             appBackdropPrev.animate().alpha(0f).setDuration(220).withEndAction(() -> {
@@ -5625,6 +5631,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             accent = (tealOrGreen || crimson || steelBlue) ? 0xFFFFD166 : 0xFF4ADE80;
         }
 
+        if (color != 0 && appBackdropCurrentBmp == null) {
+            GlassBackdrop.setAmbientColor(color);
+        }
         if (light == rightSideLight && darkGlass == rightPillDarkGlass && accent == rightAccentColor) return;
         rightSideLight = light;
         rightPillDarkGlass = darkGlass;

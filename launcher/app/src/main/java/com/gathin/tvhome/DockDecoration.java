@@ -22,9 +22,13 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint innerRefraction = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bottomBounce = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tintVeil = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint innerEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final RectF rimRect = new RectF();
+    private final RectF innerRimRect = new RectF();
+    private final android.graphics.Path dockClip = new android.graphics.Path();
 
     /** Extra band below the tiles for their names (always_show_names or focused dock tile), in px. */
     private final float maxNamesRoom;
@@ -76,6 +80,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(Math.max(1.2f * density, 1.5f));
         edge.setColor(lightGlass ? 0x88FFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
+        innerEdge.setStyle(Paint.Style.STROKE);
+        innerEdge.setStrokeWidth(Math.max(0.85f * density, 1.0f));
     }
 
     /** Concentric corners: the band's radius is the tiles' radius plus the band's padding around them. */
@@ -225,7 +231,18 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             shaderTop = rect.top;
             shaderBottom = rect.bottom;
         }
+        // 1. Downsampled pre-blurred frosted backdrop slice behind dock
+        dockClip.reset();
+        dockClip.addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW);
+        c.save();
+        c.clipPath(dockClip);
+        GlassBackdrop.drawSlice(c, parent, rect, darkGlass ? 110 : 150);
+        c.restore();
+
+        // 2. Glass body + adaptive tint + inner refraction
         c.drawRoundRect(rect, radius, radius, band);
+        tintVeil.setColor(GlassBackdrop.getTintArgb(darkGlass ? 0x22 : 0x18));
+        c.drawRoundRect(rect, radius, radius, tintVeil);
         c.drawRoundRect(rect, radius, radius, innerRefraction);
 
         // Curved top specular sheen + bottom bounce reflection (GPU clipRect only)
@@ -239,14 +256,22 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         c.drawRoundRect(rect, radius, radius, bottomBounce);
         c.restore();
 
-        // Neutral frosted white Light Liquid Glass rim
+        // 3. Double rim specular (outer sharp hairline + recessed inner bevel)
         float half = edge.getStrokeWidth() * 0.5f;
         rimRect.set(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
-        edge.setShader(new LinearGradient(0, rimRect.top, 0, rimRect.bottom,
+        edge.setShader(new LinearGradient(0, rimRect.top, rimRect.right * 0.35f, rimRect.bottom,
                 darkGlass
-                        ? new int[]{0x4EFFFFFF, 0x24FFFFFF, 0x34FFFFFF}
-                        : new int[]{0x8EFFFFFF, 0x46FFFFFF, 0x62FFFFFF},
+                        ? new int[]{0x6AFFFFFF, 0x24FFFFFF, 0x3EFFFFFF}
+                        : new int[]{0xB2FFFFFF, 0x42FFFFFF, 0x70FFFFFF},
                 new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
+        float iInset = 1.6f * density + innerEdge.getStrokeWidth() * 0.5f;
+        innerRimRect.set(rect.left + iInset, rect.top + iInset, rect.right - iInset, rect.bottom - iInset);
+        innerEdge.setShader(new LinearGradient(0, innerRimRect.bottom, innerRimRect.right * 0.25f, innerRimRect.top,
+                darkGlass
+                        ? new int[]{0x26FFFFFF, 0x08FFFFFF, 0x20FFFFFF}
+                        : new int[]{0x34FFFFFF, 0x0CFFFFFF, 0x38FFFFFF},
+                new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRoundRect(innerRimRect, Math.max(0f, radius - iInset), Math.max(0f, radius - iInset), innerEdge);
         c.drawRoundRect(rimRect, Math.max(0f, radius - half), Math.max(0f, radius - half), edge);
     }
 }

@@ -304,10 +304,10 @@ final class AnimatedArtworkFetcher {
                 if (bm.find()) {
                     bw = parseIntSafe(bm.group(1) != null ? bm.group(1) : bm.group(2));
                 }
-                // Strongly prefer ~408x408 (ideal 360..486px, never > 768px on 2GB STB)
-                int penalty = maxDim <= 0 ? 5000 : Math.abs(maxDim - 408);
-                if (maxDim > 768) penalty += 2000;
-                if (maxDim > 0 && maxDim < 300) penalty += 600;
+                // Prefer crisp SDR H.264 (avc1) up to 768x768 (HG680FJ HW decoder limit-safe), faithful Apple loop
+                int penalty = maxDim <= 0 ? 5000 : Math.abs(maxDim - 486);
+                if (maxDim > 960) penalty += 2500;
+                if (maxDim > 0 && maxDim < 300) penalty += 500;
                 int score = penalty * 10 + (bw > 0 ? Math.min(999, bw / 10000) : 0);
                 if (score < bestAvcScore) {
                     bestAvcScore = score;

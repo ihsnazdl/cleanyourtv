@@ -843,7 +843,7 @@ public class LyricsActivity extends Activity {
             if (am == null) return true;
             ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
             am.getMemoryInfo(mi);
-            return !mi.lowMemory && mi.availMem >= 160L * 1024L * 1024L;
+            return !mi.lowMemory;
         } catch (Throwable ignored) {
             return true;
         }

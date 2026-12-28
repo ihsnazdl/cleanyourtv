@@ -1275,17 +1275,24 @@ final class ControlCenter {
         private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerRim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final RectF rimRect = new RectF();
+        private final RectF innerRimRect = new RectF();
         private final float strokeW;
+        private final float innerInset;
 
         LiquidGlassDrawer(Context ctx, float radius) {
             super(ctx);
             this.radius = radius;
-            this.strokeW = Math.max(1.5f, ctx.getResources().getDisplayMetrics().density * 1.15f);
+            float d = ctx.getResources().getDisplayMetrics().density;
+            this.strokeW = Math.max(1.5f, d * 1.15f);
+            this.innerInset = 1.6f * d;
             setWillNotDraw(false);
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(strokeW);
+            innerRim.setStyle(Paint.Style.STROKE);
+            innerRim.setStrokeWidth(Math.max(0.85f, d * 0.85f));
         }
 
         void refreshTheme() {
@@ -1304,33 +1311,42 @@ final class ControlCenter {
             rect.set(0, 0, w, h);
             float half = strokeW * 0.5f;
             rimRect.set(half, half, w - half, h - half);
+            float ih = innerInset + innerRim.getStrokeWidth() * 0.5f;
+            innerRimRect.set(ih, ih, w - ih, h - ih);
             boolean dark = GlassTheme.isDark(getContext());
+            int adaptGlow = GlassBackdrop.getTintArgb(dark ? 0x1E : 0x28);
             if (dark) {
                 fill.setShader(new LinearGradient(0, 0, 0, h,
                         new int[]{0xF2090D16, 0xF7060910, 0xFB04060B},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                 sheen.setShader(new LinearGradient(0, 0, 0, h * 0.34f,
-                        new int[]{0x16FFFFFF, 0x05FFFFFF, 0x00FFFFFF},
+                        new int[]{0x18FFFFFF, 0x05FFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
                 glow.setShader(new RadialGradient(w * 0.2f, h * 0.12f, w * 0.9f,
-                        new int[]{0x166366F1, 0x0838BDF8, 0x00000000},
+                        new int[]{adaptGlow, 0x0838BDF8, 0x00000000},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-                rim.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{0x42FFFFFF, 0x1EFFFFFF, 0x14FFFFFF, 0x2AFFFFFF},
+                rim.setShader(new LinearGradient(0, 0, w * 0.35f, h,
+                        new int[]{0x64FFFFFF, 0x22FFFFFF, 0x16FFFFFF, 0x3CFFFFFF},
                         new float[]{0f, 0.25f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+                innerRim.setShader(new LinearGradient(0, h, w * 0.25f, 0,
+                        new int[]{0x24FFFFFF, 0x08FFFFFF, 0x1EFFFFFF},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             } else {
                 fill.setShader(new LinearGradient(0, 0, 0, h,
                         new int[]{0xD91E2A3D, 0xDF152030, 0xE6101928},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                 sheen.setShader(new LinearGradient(0, 0, 0, h * 0.34f,
-                        new int[]{0x2EFFFFFF, 0x0EFFFFFF, 0x00FFFFFF},
+                        new int[]{0x32FFFFFF, 0x0EFFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
                 glow.setShader(new RadialGradient(w * 0.2f, h * 0.12f, w * 0.9f,
-                        new int[]{0x2638BDF8, 0x104ADE80, 0x00000000},
+                        new int[]{adaptGlow, 0x104ADE80, 0x00000000},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-                rim.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{0x76FFFFFF, 0x38FFFFFF, 0x24FFFFFF, 0x4AFFFFFF},
+                rim.setShader(new LinearGradient(0, 0, w * 0.35f, h,
+                        new int[]{0xA4FFFFFF, 0x38FFFFFF, 0x24FFFFFF, 0x62FFFFFF},
                         new float[]{0f, 0.25f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+                innerRim.setShader(new LinearGradient(0, h, w * 0.25f, 0,
+                        new int[]{0x32FFFFFF, 0x0CFFFFFF, 0x32FFFFFF},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             }
         }
 
@@ -1339,6 +1355,7 @@ final class ControlCenter {
             canvas.drawRoundRect(rect, radius, radius, fill);
             canvas.drawRoundRect(rect, radius, radius, glow);
             canvas.drawRoundRect(rect, radius, radius, sheen);
+            canvas.drawRoundRect(innerRimRect, Math.max(0f, radius - innerInset), Math.max(0f, radius - innerInset), innerRim);
             canvas.drawRoundRect(rimRect, radius, radius, rim);
             super.onDraw(canvas);
         }

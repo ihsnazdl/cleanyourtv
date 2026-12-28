@@ -25,7 +25,7 @@ import java.util.List;
  */
 final class Fmp4CanvasPlayer {
     private static final String TAG = "TvHomeCanvas";
-    private static final int MAX_BYTES = 2200 * 1024; // ~2.2 MB cap; handles longer 408x408 loops, skips heavy files
+    private static final int MAX_BYTES = 12 * 1024 * 1024; // generous OOM safety fuse; displays Apple Canvas as-is
     private static final byte[] ANNEX_B = {0, 0, 0, 1};
 
     interface Listener {
