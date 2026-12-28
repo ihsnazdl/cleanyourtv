@@ -41,7 +41,6 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
     private final RectF rimBounds = new RectF();
     private final RectF innerRimBounds = new RectF();
     private final RectF focusRimBounds = new RectF();
-    private final android.graphics.Path clipPath = new android.graphics.Path();
 
     public LiquidGlassWidgetLayout(Context context) {
         super(context);
@@ -125,8 +124,6 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
     private void rebuildShaders(int w, int h) {
         if (w <= 0 || h <= 0) return;
         bounds.set(0, 0, w, h);
-        clipPath.reset();
-        clipPath.addRoundRect(bounds, radius, radius, android.graphics.Path.Direction.CW);
         float half = strokeWidth * 0.5f;
         rimBounds.set(half, half, w - half, h - half);
         float ih = innerInset + innerStrokeWidth * 0.5f;
@@ -194,13 +191,10 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
             tintPaint.setColor(GlassBackdrop.getTintArgb(dark ? 0x26 : 0x1C));
             lastBackdropVersion = GlassBackdrop.getVersion();
         }
-        // 1. Downsampled pre-blurred frosted backdrop slice (Android 10 compatible, ~5 KB RAM!)
+        // 1. Single-pass GPU frosted backdrop via BitmapShader (zero clipPath!)
         if (useHomeBackdrop) {
             boolean dark = GlassTheme.isDark(getContext());
-            canvas.save();
-            canvas.clipPath(clipPath);
-            GlassBackdrop.drawSlice(canvas, this, bounds, dark ? 115 : 155);
-            canvas.restore();
+            GlassBackdrop.drawRoundSlice(canvas, this, bounds, radius, dark ? 115 : 155);
         }
         // 2. Translucent glass fill + adaptive backdrop tint + radial refraction + specular sheen
         canvas.drawRoundRect(bounds, radius, radius, fillPaint);

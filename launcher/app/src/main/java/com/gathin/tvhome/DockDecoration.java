@@ -28,7 +28,6 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final RectF rect = new RectF();
     private final RectF rimRect = new RectF();
     private final RectF innerRimRect = new RectF();
-    private final android.graphics.Path dockClip = new android.graphics.Path();
 
     /** Extra band below the tiles for their names (always_show_names or focused dock tile), in px. */
     private final float maxNamesRoom;
@@ -231,13 +230,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             shaderTop = rect.top;
             shaderBottom = rect.bottom;
         }
-        // 1. Downsampled pre-blurred frosted backdrop slice behind dock
-        dockClip.reset();
-        dockClip.addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW);
-        c.save();
-        c.clipPath(dockClip);
-        GlassBackdrop.drawSlice(c, parent, rect, darkGlass ? 110 : 150);
-        c.restore();
+        // 1. Single-pass GPU frosted backdrop via BitmapShader (zero clipPath!)
+        GlassBackdrop.drawRoundSlice(c, parent, rect, radius, darkGlass ? 110 : 150);
 
         // 2. Glass body + adaptive tint + inner refraction
         c.drawRoundRect(rect, radius, radius, band);

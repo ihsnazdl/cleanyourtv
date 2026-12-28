@@ -1,11 +1,13 @@
 package com.gathin.tvhome;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.util.DisplayMetrics;
 import android.view.View;
 
@@ -23,10 +25,11 @@ final class GlassBackdrop {
     private static final int BH = 27;
 
     private static volatile Bitmap blurredBmp;
+    private static volatile BitmapShader cachedShader;
     private static volatile int adaptiveTintRgb = 0xFF38BDF8;
     private static volatile int version;
     private static final int[] WIN_LOC = new int[2];
-    private static final Rect SRC_RECT = new Rect();
+    private static final Matrix SHADER_MTX = new Matrix();
     private static final Paint BLIT_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
     private GlassBackdrop() {}
@@ -78,6 +81,7 @@ final class GlassBackdrop {
             Bitmap out = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
             out.setPixels(px, 0, BW, 0, 0, BW, BH);
             Bitmap old = blurredBmp;
+            cachedShader = new BitmapShader(out, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
             blurredBmp = out;
             version++;
             if (old != null && old != out && !old.isRecycled()) {
@@ -99,6 +103,7 @@ final class GlassBackdrop {
 
     static void clearBitmap() {
         Bitmap old = blurredBmp;
+        cachedShader = null;
         blurredBmp = null;
         version++;
         if (old != null && !old.isRecycled()) {
@@ -107,29 +112,26 @@ final class GlassBackdrop {
     }
 
     /**
-     * Draws the matching slice of the pre-blurred 48x27 Home backdrop directly into dstBounds
-     * (in view coordinates). Caller should clip to the desired rounded rect first.
+     * Single-pass GPU rounded frosted-glass blit using BitmapShader (ZERO clipPath!).
+     * Much faster on Android 10 Mali-G31 GPUs than save()/clipPath()/drawBitmap().
      */
-    static boolean drawSlice(Canvas canvas, View view, RectF dstBounds, int alpha) {
+    static boolean drawRoundSlice(Canvas canvas, View view, RectF dstBounds, float radius, int alpha) {
         Bitmap bmp = blurredBmp;
-        if (bmp == null || bmp.isRecycled() || view == null || dstBounds.isEmpty()) return false;
+        BitmapShader shader = cachedShader;
+        if (bmp == null || shader == null || bmp.isRecycled() || view == null || dstBounds.isEmpty()) return false;
         DisplayMetrics dm = view.getResources().getDisplayMetrics();
         int sw = Math.max(1, dm.widthPixels);
         int sh = Math.max(1, dm.heightPixels);
         view.getLocationInWindow(WIN_LOC);
-        float l = WIN_LOC[0] + dstBounds.left;
-        float t = WIN_LOC[1] + dstBounds.top;
-        float r = l + dstBounds.width();
-        float b = t + dstBounds.height();
 
-        int sl = Math.max(0, Math.min(BW - 1, Math.floorDiv(Math.round(l * BW), sw)));
-        int st = Math.max(0, Math.min(BH - 1, Math.floorDiv(Math.round(t * BH), sh)));
-        int sr = Math.max(sl + 1, Math.min(BW, Math.round(r * BW / sw)));
-        int sb = Math.max(st + 1, Math.min(BH, Math.round(b * BH / sh)));
-        SRC_RECT.set(sl, st, sr, sb);
+        SHADER_MTX.reset();
+        SHADER_MTX.setScale(sw / (float) BW, sh / (float) BH);
+        SHADER_MTX.postTranslate(-WIN_LOC[0], -WIN_LOC[1]);
+        shader.setLocalMatrix(SHADER_MTX);
 
+        BLIT_PAINT.setShader(shader);
         BLIT_PAINT.setAlpha(Math.max(0, Math.min(255, alpha)));
-        canvas.drawBitmap(bmp, SRC_RECT, dstBounds, BLIT_PAINT);
+        canvas.drawRoundRect(dstBounds, radius, radius, BLIT_PAINT);
         return true;
     }
 
