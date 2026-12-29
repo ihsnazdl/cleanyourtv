@@ -29,7 +29,10 @@ import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -193,8 +196,9 @@ final class TvWebRemoteServer {
             // Binary streaming endpoints (large files & wallpaper — zero base64 / zero OOM)
             if ("POST".equals(method) && "/api/upload".equals(path)) {
                 s.setSoTimeout(60_000);
+                boolean keepApk = !"0".equals(params.get("keep"));
                 sendResponse(out, 200, "application/json; charset=utf-8",
-                        handleFileUpload(bis, contentLen, params.get("name")));
+                        handleFileUpload(bis, contentLen, params.get("name"), keepApk));
                 return;
             }
             if ("POST".equals(method) && "/api/wallpaper".equals(path)) {
@@ -626,6 +630,42 @@ final class TvWebRemoteServer {
                         new JSONObject().put("ok", true).put("pkg", eff).put("label", lbl)
                                 .put("override", OpenOnStart.hasOverride(appCtx))
                                 .put("msg", "Start on Boot: " + lbl).toString());
+            } else if ("/api/widget_slides".equals(path)) {
+                if (params.containsKey("movie")) {
+                    try { PopupDurations.setSlideMovieSec(appCtx, Integer.parseInt(params.get("movie").trim())); }
+                    catch (Throwable ignored) {}
+                }
+                if (params.containsKey("monitor")) {
+                    try { PopupDurations.setSlideMonitorSec(appCtx, Integer.parseInt(params.get("monitor").trim())); }
+                    catch (Throwable ignored) {}
+                }
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity && !act.isFinishing()) {
+                    ((MainActivity) act).refreshWidgetSlidesFromRemote();
+                }
+                int sm = PopupDurations.slideMovieSec(appCtx);
+                int sMon = PopupDurations.slideMonitorSec(appCtx);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true)
+                                .put("slideMovieSec", sm)
+                                .put("slideMonitorSec", sMon)
+                                .put("msg", "Slide Widget diperbarui (Film " + (sm <= 0 ? "Manual" : sm + "d")
+                                        + " · Monitor " + (sMon <= 0 ? "Manual" : sMon + "d") + ")")
+                                .toString());
+            } else if ("/api/reminder_pre_min".equals(path)) {
+                int m = PopupDurations.preReminderMin(appCtx);
+                if (params.containsKey("min")) {
+                    try {
+                        m = Math.max(0, Math.min(120, Integer.parseInt(params.get("min").trim())));
+                        PopupDurations.setPreReminderMin(appCtx, m);
+                    } catch (Throwable ignored) {}
+                }
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true)
+                                .put("preReminderMin", m)
+                                .put("msg", m <= 0 ? "Pre-Alert Pengingat: Off (Tepat Waktu)"
+                                        : "Pre-Alert Pengingat: " + m + " menit sebelum acara")
+                                .toString());
             } else {
                 sendResponse(out, 404, "text/plain; charset=utf-8", "Not Found");
             }
@@ -633,11 +673,40 @@ final class TvWebRemoteServer {
         }
     }
 
-    private String handleFileUpload(InputStream in, long contentLen, String rawName) {
+    private String handleFileUpload(InputStream in, long contentLen, String rawName, boolean keepApk) {
         try {
             if (contentLen <= 0) return "{\"ok\":false,\"msg\":\"File kosong\"}";
             String safeName = sanitiseFileName(rawName);
+            boolean isApk = safeName.toLowerCase(Locale.ROOT).endsWith(".apk");
             File dir = uploadDir(appCtx);
+
+            if (isApk && !keepApk) {
+                // Direct install without keeping APK file on STB storage
+                String tmpApkName = ".tmp_apk_" + System.currentTimeMillis() + ".apk";
+                File dest = new File(dir, tmpApkName);
+                File part = new File(dir, tmpApkName + ".part");
+                long written = streamToFile(in, contentLen, part);
+                if (written <= 0) {
+                    //noinspection ResultOfMethodCallIgnored
+                    part.delete();
+                    return "{\"ok\":false,\"msg\":\"Transfer terputus\"}";
+                }
+                //noinspection ResultOfMethodCallIgnored
+                part.renameTo(dest);
+                String sz = formatSize(written);
+                LiveScoreService.showCustomBanner(appCtx, "Instal APK Tanpa Simpan",
+                        safeName + " (" + sz + ") · menginstal & otomatis hapus file...", 8);
+                installApkWithoutKeeping(dest, safeName, sz);
+                return new JSONObject()
+                        .put("ok", true)
+                        .put("name", safeName)
+                        .put("size", sz)
+                        .put("isApk", true)
+                        .put("keep", false)
+                        .put("msg", "APK diterima (" + sz + ") — instal langsung tanpa simpan file di STB")
+                        .toString();
+            }
+
             File dest = new File(dir, safeName);
             File tmp = new File(dir, safeName + ".part");
             long written = streamToFile(in, contentLen, tmp);
@@ -655,10 +724,9 @@ final class TvWebRemoteServer {
             String sz = formatSize(written);
             String loc = dest.getParentFile() != null && dest.getParentFile().getPath().contains("/Download/")
                     ? "Download/CleanYourTV" : "Folder CleanYourTV";
-            boolean isApk = safeName.toLowerCase(Locale.ROOT).endsWith(".apk");
             if (isApk) {
-                LiveScoreService.showCustomBanner(appCtx, "APK Diterima dari HP",
-                        safeName + " (" + sz + ") · membuka pemasang aplikasi...", 8);
+                LiveScoreService.showCustomBanner(appCtx, "APK Disimpan & Dipasang",
+                        safeName + " (" + sz + ") · tersimpan di " + loc, 8);
                 MAIN.postDelayed(() -> openUploadedFile(safeName), 350L);
             } else {
                 LiveScoreService.showCustomBanner(appCtx, "File Diterima dari HP",
@@ -669,14 +737,103 @@ final class TvWebRemoteServer {
                     .put("name", safeName)
                     .put("size", sz)
                     .put("isApk", isApk)
+                    .put("keep", true)
                     .put("path", dest.getAbsolutePath())
                     .put("msg", isApk
-                            ? "APK diterima (" + sz + ") — membuka pemasang di TV..."
+                            ? "APK tersimpan (" + sz + ") — membuka pemasang di TV..."
                             : "Terkirim ke TV: " + safeName + " (" + sz + ")")
                     .toString();
         } catch (Throwable e) {
             return "{\"ok\":false,\"msg\":\"Gagal simpan file di TV\"}";
         }
+    }
+
+    private void installApkWithoutKeeping(File tempApk, String displayName, String sz) {
+        new Thread(() -> {
+            // 1. Try silent root stream-install (`su -c "pm install -r -d -S <len>"`) so zero leftover file stays!
+            boolean rootOk = false;
+            Process proc = null;
+            try {
+                long len = tempApk.length();
+                if (len > 0) {
+                    proc = new ProcessBuilder("su", "-c", "pm install -r -d -S " + len)
+                            .redirectErrorStream(true)
+                            .start();
+                    try (FileInputStream fis = new FileInputStream(tempApk);
+                         OutputStream pos = proc.getOutputStream()) {
+                        byte[] buf = new byte[32768];
+                        int r;
+                        while ((r = fis.read(buf)) > 0) pos.write(buf, 0, r);
+                        pos.flush();
+                    }
+                    StringBuilder outTxt = new StringBuilder();
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                        String ln;
+                        while ((ln = br.readLine()) != null) outTxt.append(ln).append('\n');
+                    }
+                    boolean fin = proc.waitFor(45_000L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (fin && proc.exitValue() == 0 && outTxt.toString().contains("Success")) {
+                        rootOk = true;
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (proc != null) {
+                    try { proc.destroy(); } catch (Throwable ignored) {}
+                }
+            }
+
+            if (rootOk) {
+                //noinspection ResultOfMethodCallIgnored
+                tempApk.delete();
+                MAIN.post(() -> LiveScoreService.showCustomBanner(appCtx, "APK Terinstal (Root)",
+                        displayName + " (" + sz + ") · file APK otomatis dihapus", 8));
+                return;
+            }
+
+            // 2. Fallback for non-root TV (or Magisk denied): open Package Installer & auto-delete temp APK after install
+            MAIN.post(() -> {
+                try {
+                    final android.content.BroadcastReceiver[] recHolder = new android.content.BroadcastReceiver[1];
+                    final Runnable cleanup = () -> {
+                        try {
+                            if (recHolder[0] != null) {
+                                appCtx.unregisterReceiver(recHolder[0]);
+                                recHolder[0] = null;
+                            }
+                        } catch (Throwable ignored) {}
+                        try {
+                            if (tempApk.exists()) {
+                                //noinspection ResultOfMethodCallIgnored
+                                tempApk.delete();
+                            }
+                        } catch (Throwable ignored) {}
+                    };
+                    recHolder[0] = new android.content.BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context c, Intent intent) {
+                            MAIN.postDelayed(cleanup, 2000L);
+                        }
+                    };
+                    android.content.IntentFilter f = new android.content.IntentFilter();
+                    f.addAction(Intent.ACTION_PACKAGE_ADDED);
+                    f.addAction(Intent.ACTION_PACKAGE_REPLACED);
+                    f.addDataScheme("package");
+                    appCtx.registerReceiver(recHolder[0], f);
+                    // Safety max timeout (3 min) so temp APK never lingers if user cancels installer
+                    MAIN.postDelayed(cleanup, 180_000L);
+
+                    Uri uri = LocalFileProvider.uriFor(tempApk);
+                    Intent i = new Intent(Intent.ACTION_VIEW);
+                    i.setDataAndType(uri, "application/vnd.android.package-archive");
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    appCtx.startActivity(i);
+                } catch (Throwable ignored) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tempApk.delete();
+                }
+            });
+        }, "tvhome-direct-apk-install").start();
     }
 
     private String handleWallpaperUpload(InputStream in, long contentLen, String rawName) {
@@ -929,6 +1086,14 @@ final class TvWebRemoteServer {
                 if (act instanceof MainActivity && !act.isFinishing()) {
                     ((MainActivity) act).showSpeedTestFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "Menjalankan Speed Test TV...");
+                }
+                return out.put("ok", false).put("mode", "none").put("msg", "Buka Beranda dulu");
+            }
+            if ("POPUP_DURATIONS".equals(c)) {
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity && !act.isFinishing()) {
+                    ((MainActivity) act).openPopupDurationsFromRemote();
+                    return out.put("ok", true).put("mode", "direct").put("msg", "Membuka Popup & Slide di TV...");
                 }
                 return out.put("ok", false).put("mode", "none").put("msg", "Buka Beranda dulu");
             }
@@ -1258,6 +1423,9 @@ final class TvWebRemoteServer {
             o.put("bootPkg", bootPkg);
             o.put("bootLabel", appLabelFor(bootPkg));
             o.put("bootOverride", OpenOnStart.hasOverride(appCtx));
+            o.put("slideMovieSec", PopupDurations.slideMovieSec(appCtx));
+            o.put("slideMonitorSec", PopupDurations.slideMonitorSec(appCtx));
+            o.put("preReminderMin", PopupDurations.preReminderMin(appCtx));
             JSONArray rem = new JSONArray();
             List<ShowReminders.Item> list = ShowReminders.loadAll(appCtx);
             for (ShowReminders.Item it : list) {
@@ -1369,6 +1537,10 @@ final class TvWebRemoteServer {
                 i = new Intent(appCtx, MovieHubActivity.class);
             } else if ("_weather".equals(target)) {
                 i = new Intent(appCtx, WeatherForecastActivity.class);
+            } else if ("_calendar".equals(target)) {
+                i = new Intent(appCtx, CalendarHubActivity.class);
+            } else if ("_recent".equals(target)) {
+                i = new Intent(appCtx, RecentAppsActivity.class);
             } else if ("_prayer".equals(target)) {
                 i = new Intent(appCtx, PrayerHubActivity.class);
             } else if ("_monitor".equals(target)) {
@@ -2029,6 +2201,11 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn primary" onclick="document.getElementById('fAny').click()">Kirim File / APK</button>
             <button type="button" class="btn" onclick="document.getElementById('fWall').click()">Pasang Wallpaper</button>
           </div>
+          <p class="subhead" style="margin-top:10px">Opsi Instal File .APK (Sebelum Kirim)</p>
+          <div class="grid2" style="margin-top:4px">
+            <button type="button" class="btn active-state" id="apkKeepBtn" aria-pressed="true" onclick="setApkKeep(true)">Simpan di STB + Instal</button>
+            <button type="button" class="btn" id="apkNoKeepBtn" aria-pressed="false" onclick="setApkKeep(false)">Instal Tanpa Simpan</button>
+          </div>
           <div class="row" style="margin-top:8px">
             <button type="button" class="btn" id="wpAutoBtn" aria-pressed="false" style="flex:1" onclick="toggleWpAuto()">Auto Wallpaper: Mati</button>
             <button type="button" class="btn" onclick="nextWp()">Ganti</button>
@@ -2092,15 +2269,52 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" onclick="go('_movies')">Katalog Film</button>
             <button type="button" class="btn" onclick="go('_tvguide')">Jadwal TV</button>
             <button type="button" class="btn" onclick="go('_weather')">Cuaca 5 Hari</button>
+            <button type="button" class="btn" onclick="go('_calendar')">Kalender Hub</button>
             <button type="button" class="btn" onclick="go('_prayer')">Jadwal Sholat</button>
             <button type="button" class="btn" onclick="go('_lyrics')">Lirik TV</button>
             <button type="button" class="btn" onclick="go('_monitor')">Monitor TV</button>
+            <button type="button" class="btn" onclick="go('_recent')">Recent Apps</button>
             <button type="button" class="btn" onclick="openCmd('reminder')">Pengingat TV</button>
             <button type="button" class="btn" onclick="openCmd('gemini')">Gemini AI</button>
             <button type="button" class="btn" onclick="openCmd('assistant')">Asisten Google</button>
             <button type="button" class="btn" onclick="post('/api/boost')">Boost RAM</button>
             <button type="button" class="btn" onclick="k('SPEED_TEST')">Speed Test</button>
+            <button type="button" class="btn" onclick="k('POPUP_DURATIONS')">Popup &amp; Slide</button>
             <button type="button" class="btn" onclick="post('/api/bmkg_latest')">Info BMKG</button>
+          </div>
+          <p class="subhead">Durasi Slide Widget &amp; Pre-Alert Pengingat</p>
+          <div class="grid3" style="margin-top:4px">
+            <select id="slMovieSel" aria-label="Slide Widget Film" onchange="saveWidgetSlides()">
+              <option value="0">Film: Manual</option>
+              <option value="5">Film: 5d</option>
+              <option value="8">Film: 8d</option>
+              <option value="10">Film: 10d</option>
+              <option value="15">Film: 15d</option>
+              <option value="20">Film: 20d</option>
+              <option value="30">Film: 30d</option>
+              <option value="60">Film: 60d</option>
+            </select>
+            <select id="slMonSel" aria-label="Slide Widget Monitor TV" onchange="saveWidgetSlides()">
+              <option value="0">Monitor: Manual</option>
+              <option value="5">Monitor: 5d</option>
+              <option value="9">Monitor: 9d</option>
+              <option value="12">Monitor: 12d</option>
+              <option value="15">Monitor: 15d</option>
+              <option value="20">Monitor: 20d</option>
+              <option value="30">Monitor: 30d</option>
+              <option value="60">Monitor: 60d</option>
+            </select>
+            <select id="preMinSel" aria-label="Pre-Alert Pengingat TV" onchange="savePreMin()">
+              <option value="0">Pre-Alert: Off</option>
+              <option value="1">H-1 Menit</option>
+              <option value="2">H-2 Menit</option>
+              <option value="3">H-3 Menit</option>
+              <option value="5">H-5 Menit</option>
+              <option value="10">H-10 Menit</option>
+              <option value="15">H-15 Menit</option>
+              <option value="30">H-30 Menit</option>
+              <option value="60">H-60 Menit</option>
+            </select>
           </div>
           <p class="subhead">Sakelar Otomatis</p>
           <div class="grid2">
@@ -2550,9 +2764,40 @@ function xhrUpload(url,blob,label){
     x.onerror=rej;x.send(blob);
   });
 }
+var _apkKeep=(function(){try{return localStorage.getItem('tv_apk_keep')!=='0';}catch(e){return true;}})();
+function setApkKeep(keep){
+  _apkKeep=!!keep;
+  try{localStorage.setItem('tv_apk_keep',_apkKeep?'1':'0');}catch(e){}
+  var b1=document.getElementById('apkKeepBtn'),b2=document.getElementById('apkNoKeepBtn');
+  if(b1){b1.classList.toggle('active-state',_apkKeep);b1.setAttribute('aria-pressed',_apkKeep?'true':'false');}
+  if(b2){b2.classList.toggle('active-state',!_apkKeep);b2.setAttribute('aria-pressed',!_apkKeep?'true':'false');}
+}
+setApkKeep(_apkKeep);
+function saveWidgetSlides(){
+  var m=document.getElementById('slMovieSel'),n=document.getElementById('slMonSel');
+  post('/api/widget_slides','movie='+(m?m.value:8)+'&monitor='+(n?n.value:9));
+}
+function savePreMin(){
+  var p=document.getElementById('preMinSel');
+  if(p)post('/api/reminder_pre_min','min='+encodeURIComponent(p.value));
+}
 async function sendFiles(list){
   if(!list||!list.length)return;
-  for(var i=0;i<list.length;i++){var f=list[i];try{var j=await xhrUpload('/api/upload?name='+encodeURIComponent(f.name),f,f.name);tip(j.msg||'File terkirim ke TV.',j.ok===false);}catch(e){tip('Gagal mengirim '+f.name+'. Periksa Wi-Fi TV.',true);}}
+  for(var i=0;i<list.length;i++){
+    var f=list[i];
+    var isApk=(f.name||'').toLowerCase().endsWith('.apk');
+    var keepVal=_apkKeep?'1':'0';
+    if(isApk){
+      var msg='Pilih cara instal untuk '+f.name+':\n\nOK = Simpan file APK di STB lalu instal\nBatal = Instal langsung TANPA simpan file (auto-hapus, hemat storage)';
+      keepVal=window.confirm(msg)?'1':'0';
+      setApkKeep(keepVal==='1');
+    }
+    try{
+      var q='/api/upload?name='+encodeURIComponent(f.name)+(isApk?('&keep='+keepVal):'');
+      var j=await xhrUpload(q,f,f.name);
+      tip(j.msg||'File terkirim ke TV.',j.ok===false);
+    }catch(e){tip('Gagal mengirim '+f.name+'. Periksa Wi-Fi TV.',true);}
+  }
   document.getElementById('fAny').value='';
   setTimeout(function(){document.getElementById('fProg').classList.remove('show');},1400);
   loadFiles();
@@ -2690,6 +2935,12 @@ async function load(){
     if(bb)bb.textContent=(j.bootLabel||'Mati')+(j.bootOverride?'':' · Tema');
     var br=document.getElementById('bootResetBtn');
     if(br){br.disabled=!j.bootOverride;br.textContent=j.bootOverride?'Ikuti Default Tema (Reset)':'Mengikuti Default Tema';}
+    var smSel=document.getElementById('slMovieSel');
+    if(smSel&&typeof j.slideMovieSec==='number')smSel.value=String(j.slideMovieSec);
+    var snSel=document.getElementById('slMonSel');
+    if(snSel&&typeof j.slideMonitorSec==='number')snSel.value=String(j.slideMonitorSec);
+    var pmSel=document.getElementById('preMinSel');
+    if(pmSel&&typeof j.preReminderMin==='number')pmSel.value=String(j.preReminderMin);
     syncBootSelect();
     var arr=j.reminders||[];
     if(!arr.length){rems.innerHTML='<div class="state-msg">Belum ada pengingat tayangan. Tambahkan lewat kolom di atas.</div>';}

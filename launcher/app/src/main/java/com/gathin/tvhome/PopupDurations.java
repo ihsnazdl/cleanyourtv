@@ -75,8 +75,14 @@ final class PopupDurations {
     static int slideSportsSec(Context ctx) { return clampSlide(prefs(ctx).getInt(K_SLIDE_SPORTS, DEF_SLIDE_SPORTS)); }
     /** Slide rotation seconds for MovieHub widget (0 = Manual only). */
     static int slideMovieSec(Context ctx) { return clampSlide(prefs(ctx).getInt(K_SLIDE_MOVIE, DEF_SLIDE_MOVIE)); }
+    static void setSlideMovieSec(Context ctx, int sec) {
+        prefs(ctx).edit().putInt(K_SLIDE_MOVIE, clampSlide(sec)).apply();
+    }
     /** Slide rotation seconds for Monitor TV widget (0 = Manual only). */
     static int slideMonitorSec(Context ctx) { return clampSlide(prefs(ctx).getInt(K_SLIDE_MONITOR, DEF_SLIDE_MONITOR)); }
+    static void setSlideMonitorSec(Context ctx, int sec) {
+        prefs(ctx).edit().putInt(K_SLIDE_MONITOR, clampSlide(sec)).apply();
+    }
 
     /** Minutes before showtime for the 1st "Menjelang Tayang" reminder popup (0 = off / only at start). */
     static int preReminderMin(Context ctx) {

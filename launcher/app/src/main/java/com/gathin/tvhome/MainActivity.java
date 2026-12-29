@@ -4919,6 +4919,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         });
     }
 
+    void openPopupDurationsFromRemote() {
+        handler.post(() -> {
+            if (controlCenter != null && controlCenter.isOpen()) controlCenter.close();
+            PopupDurations.showDialog(MainActivity.this, () -> {
+                if (controlCenter != null) controlCenter.refreshDynamicInfo();
+                refreshWidgetSlidesFromRemote();
+            });
+        });
+    }
+
+    void refreshWidgetSlidesFromRemote() {
+        handler.post(() -> {
+            movieSlideChangedAtMs = SystemClock.elapsedRealtime();
+            monitorSlideChangedAtMs = SystemClock.elapsedRealtime();
+            updateMoviePanel();
+            updateMonitorPanel();
+            if (controlCenter != null) controlCenter.refreshDynamicInfo();
+        });
+    }
+
     void refreshCustomWallpaperFromRemote() {
         handler.post(() -> {
             if (wallpaperPlayer != null) wallpaperPlayer.reloadCustomWallpaper();
@@ -8348,6 +8368,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Some firmware has no App info page at all; a row that only toasts "can't open" helps nobody.
         Intent info = SystemSettings.appInfo(this, pkg);
         if (info != null) addSettingsMenuRow(rows, popup, R.string.library_app_info, () -> open(info));
+        Intent uninstall = SystemSettings.uninstallApp(this, pkg);
+        if (uninstall != null) addSettingsMenuRow(rows, popup, R.string.library_uninstall_app, () -> open(uninstall));
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max((int) (200 * density), panel.getMeasuredWidth()));
         // Dock tiles sit near the bottom of the screen: open the menu above the tile when it would not fit below.

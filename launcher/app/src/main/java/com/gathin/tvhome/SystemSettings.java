@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
@@ -65,6 +66,26 @@ final class SystemSettings {
     static Intent appInfo(Context context, String pkg) {
         Intent info = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
         return context.getPackageManager().resolveActivity(info, PackageManager.MATCH_DEFAULT_ONLY) != null ? info : null;
+    }
+
+    /** System uninstall confirmation intent for a removable package, or null for pure system apps / self. */
+    static Intent uninstallApp(Context context, String pkg) {
+        if (pkg == null || pkg.isEmpty() || pkg.equals(context.getPackageName())) return null;
+        PackageManager pm = context.getPackageManager();
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            boolean isSystem = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+            boolean isUpdatedSystem = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+            if (isSystem && !isUpdatedSystem) return null;
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        }
+        Uri uri = Uri.parse("package:" + pkg);
+        Intent del = new Intent(Intent.ACTION_DELETE, uri);
+        if (pm.resolveActivity(del, PackageManager.MATCH_DEFAULT_ONLY) != null) return del;
+        Intent uninstall = new Intent(Intent.ACTION_UNINSTALL_PACKAGE, uri);
+        if (pm.resolveActivity(uninstall, PackageManager.MATCH_DEFAULT_ONLY) != null) return uninstall;
+        return null;
     }
 
     /**
