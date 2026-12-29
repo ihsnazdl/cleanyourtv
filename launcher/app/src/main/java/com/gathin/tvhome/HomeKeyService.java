@@ -980,6 +980,8 @@ public class HomeKeyService extends AccessibilityService {
                 roots.add(active);
                 if (active.getPackageName() != null) frontPkg = active.getPackageName().toString();
             }
+            int screenH = 1080;
+            try { screenH = getResources().getDisplayMetrics().heightPixels; } catch (Throwable ignored) {}
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 java.util.List<android.view.accessibility.AccessibilityWindowInfo> wins = getWindows();
                 if (wins != null) {
@@ -989,7 +991,16 @@ public class HomeKeyService extends AccessibilityService {
                         if (wt == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
                             android.graphics.Rect wb = new android.graphics.Rect();
                             wi.getBoundsInScreen(wb);
-                            if (!wb.isEmpty() && wb.height() > 60) imeVisible = true;
+                            android.view.accessibility.AccessibilityNodeInfo ir = wi.getRoot();
+                            try {
+                                if (ir != null && ir.isVisibleToUser() && ir.getChildCount() > 0
+                                        && !wb.isEmpty() && wb.height() > 100
+                                        && wb.bottom > 0 && wb.top < screenH) {
+                                    imeVisible = true;
+                                }
+                            } finally {
+                                if (ir != null) { try { ir.recycle(); } catch (Throwable ignored) {} }
+                            }
                         } else if (wt == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
                             android.view.accessibility.AccessibilityNodeInfo r = wi.getRoot();
                             if (r != null) {
@@ -1025,6 +1036,10 @@ public class HomeKeyService extends AccessibilityService {
                     ed = findFirstEditable(r, 0, new int[]{0}, true);
                     if (ed != null) break;
                 }
+            }
+            // Never trigger phantom popup from a lingering/closing IME window on the launcher Home screen
+            if (ed == null && MainActivity.inFront) {
+                imeVisible = false;
             }
 
             boolean found = (ed != null || imeVisible);
