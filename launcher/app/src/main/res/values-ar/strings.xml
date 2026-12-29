@@ -103,4 +103,12 @@
     <string name="clock_format_system">النظام</string>
     <string name="clock_format_12">12 ساعة</string>
     <string name="clock_format_24">24 ساعة</string>
+    <string name="library_uninstall_app">إلغاء تثبيت التطبيق</string>
+    <string name="library_uninstall_updates">إلغاء تثبيت التحديثات</string>
+    <string name="widget_hint_open_switch">موافق للفتح · مطولاً للتبديل</string>
+    <string name="widget_hint_detail_switch">موافق للتفاصيل · مطولاً للتبديل</string>
+    <string name="widget_lyrics_label">الكلمات</string>
+    <string name="widget_movie_kicker_default">دليل الأفلام  ·  متعدد المصادر</string>
+    <string name="widget_monitor_kicker_default">وقت الشاشة  ·  اليوم</string>
+    <string name="widget_monitor_loading">جارٍ تحميل إحصائيات التلفاز…</string>
 </resources>

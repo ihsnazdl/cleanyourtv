@@ -128,4 +128,12 @@
     <string name="clock_format_system">Hệ thống</string>
     <string name="clock_format_12">12 giờ</string>
     <string name="clock_format_24">24 giờ</string>
+    <string name="library_uninstall_app">Gỡ cài đặt ứng dụng</string>
+    <string name="library_uninstall_updates">Gỡ cài đặt bản cập nhật</string>
+    <string name="widget_hint_open_switch">OK Mở · Giữ: Chuyển</string>
+    <string name="widget_hint_detail_switch">OK Chi tiết · Giữ: Chuyển</string>
+    <string name="widget_lyrics_label">Lời bài hát</string>
+    <string name="widget_movie_kicker_default">DANH MỤC PHIM  ·  ĐA NGUỒN</string>
+    <string name="widget_monitor_kicker_default">THỜI GIAN DÙNG  ·  HÔM NAY</string>
+    <string name="widget_monitor_loading">Đang tải thống kê TV…</string>
 </resources>

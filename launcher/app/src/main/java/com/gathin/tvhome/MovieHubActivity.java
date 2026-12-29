@@ -101,7 +101,9 @@ public class MovieHubActivity extends Activity {
     private PosterAdapter adapter;
     private FrameLayout detailOverlay;
     private View lastGridFocus;
+    private View lastTopBtn;
     private int lastGridPos = 0;
+    private final int[] lastGridPosByTab = new int[TmdbCatalog.CATEGORIES.length];
     private View lastDetailActionBtn;
     private int activeTab = 0;
     private int lastStepDir = 0;
@@ -230,6 +232,32 @@ public class MovieHubActivity extends Activity {
         btnKey.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         top.addView(btnKey);
 
+        // Deterministic top-bar navigation: DOWN always lands on activeTab (never jumps to random tab!),
+        // and UP from tabs restores lastTopBtn cleanly.
+        View.OnKeyListener topBtnKeys = (v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (v == btnKey) btnSearch.requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (v == btnSearch) btnKey.requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                lastTopBtn = v;
+                if (activeTab >= 0 && activeTab < tabViews.size()) {
+                    tabViews.get(activeTab).requestFocus();
+                }
+                return true;
+            }
+            return false;
+        };
+        btnSearch.setOnKeyListener(topBtnKeys);
+        btnKey.setOnKeyListener(topBtnKeys);
+        lastTopBtn = btnSearch;
+
         outer.addView(top);
 
         // Category Horizontal Tab Bar (strictly clipped to bounds so fade never bleeds past margin)
@@ -320,6 +348,12 @@ public class MovieHubActivity extends Activity {
             tabView.setOnClickListener(v -> selectTab(idx, true));
             tabView.setOnKeyListener((v, kc, ev) -> {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (lastTopBtn != null && lastTopBtn.isAttachedToWindow()) {
+                        lastTopBtn.requestFocus();
+                    }
+                    return true;
+                }
                 if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
                     focusLastGridItem();
                     return true;
@@ -398,9 +432,12 @@ public class MovieHubActivity extends Activity {
 
     private void selectTab(int index, boolean immediate) {
         if (index < 0 || index >= TmdbCatalog.CATEGORIES.length) return;
-        if (index != activeTab) lastGridPos = 0;
         int prev = activeTab;
+        if (prev >= 0 && prev < lastGridPosByTab.length) {
+            lastGridPosByTab[prev] = lastGridPos;
+        }
         activeTab = index;
+        lastGridPos = (index >= 0 && index < lastGridPosByTab.length) ? lastGridPosByTab[index] : 0;
         if (prev >= 0 && prev < tabViews.size()) {
             styleTab(tabViews.get(prev), false, tabViews.get(prev).hasFocus());
         }
@@ -442,7 +479,8 @@ public class MovieHubActivity extends Activity {
                         if (seq != loadSeq || isFinishing()) return;
                         grid.stopScroll();
                         adapter.setItems(combined);
-                        grid.scrollToPosition(0);
+                        int restorePos = Math.max(0, Math.min(lastGridPos, Math.max(0, combined.size() - 1)));
+                        grid.scrollToPosition(restorePos);
                     });
                     statusText.setText(combined.isEmpty()
                             ? L("Belum ada data untuk ", "No data for ") + catName
@@ -538,9 +576,12 @@ public class MovieHubActivity extends Activity {
     private static void appendUnique(List<TmdbCatalog.Item> dest, List<TmdbCatalog.Item> extra) {
         if (extra == null) return;
         java.util.HashSet<String> seen = new java.util.HashSet<>();
-        for (TmdbCatalog.Item it : dest) seen.add(it.mediaType + ":" + it.id);
+        for (TmdbCatalog.Item it : dest) {
+            seen.add(it.id > 0 ? (it.mediaType + ":" + it.id) : (it.sourceName + ":" + it.title.toLowerCase(Locale.ROOT)));
+        }
         for (TmdbCatalog.Item it : extra) {
-            if (seen.add(it.mediaType + ":" + it.id)) dest.add(it);
+            String k = it.id > 0 ? (it.mediaType + ":" + it.id) : (it.sourceName + ":" + it.title.toLowerCase(Locale.ROOT));
+            if (seen.add(k)) dest.add(it);
         }
     }
 
@@ -1187,10 +1228,21 @@ public class MovieHubActivity extends Activity {
         if (outer != null) {
             outer.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         }
-        if (lastGridFocus != null && lastGridFocus.isAttachedToWindow() && lastGridFocus.isFocusable()) {
-            lastGridFocus.requestFocus();
-        } else if (grid != null && adapter != null && adapter.getItemCount() > 0) {
-            grid.requestFocus();
+        if (adapter != null && adapter.getItemCount() > 0) {
+            if (detailList != null && detailIndex >= 0 && detailIndex < detailList.size()) {
+                TmdbCatalog.Item cur = detailList.get(detailIndex);
+                for (int i = 0; i < adapter.items.size(); i++) {
+                    TmdbCatalog.Item g = adapter.items.get(i);
+                    if ((cur.id > 0 && g.id == cur.id) || cur.title.equals(g.title)) {
+                        lastGridPos = i;
+                        if (activeTab >= 0 && activeTab < lastGridPosByTab.length) {
+                            lastGridPosByTab[activeTab] = i;
+                        }
+                        break;
+                    }
+                }
+            }
+            focusLastGridItem();
         } else if (!tabViews.isEmpty() && activeTab >= 0 && activeTab < tabViews.size()) {
             tabViews.get(activeTab).requestFocus();
         }
@@ -1338,6 +1390,18 @@ public class MovieHubActivity extends Activity {
     private final class PosterAdapter extends RecyclerView.Adapter<PosterAdapter.VH> {
         private List<TmdbCatalog.Item> items = new ArrayList<>();
 
+        PosterAdapter() {
+            setHasStableIds(true);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            if (position < 0 || position >= items.size()) return RecyclerView.NO_ID;
+            TmdbCatalog.Item it = items.get(position);
+            if (it.id > 0) return (((long) ("tv".equals(it.mediaType) ? 2 : 1)) << 32) | (it.id & 0xFFFFFFFFL);
+            return ((long) (it.sourceName + ":" + it.title).hashCode()) & 0xFFFFFFFFL;
+        }
+
         void setItems(List<TmdbCatalog.Item> next) {
             items = next != null ? new ArrayList<>(next) : new ArrayList<>();
             notifyDataSetChanged();
@@ -1446,7 +1510,12 @@ public class MovieHubActivity extends Activity {
                 if (f) {
                     lastGridFocus = v;
                     int p = h.getBindingAdapterPosition();
-                    if (p >= 0) lastGridPos = p;
+                    if (p >= 0) {
+                        lastGridPos = p;
+                        if (activeTab >= 0 && activeTab < lastGridPosByTab.length) {
+                            lastGridPosByTab[activeTab] = p;
+                        }
+                    }
                 }
                 v.animate().scaleX(f ? 1.04f : 1.0f).scaleY(f ? 1.04f : 1.0f).setDuration(130L).start();
                 v.setTranslationZ(f ? dp(8) : 0f);
@@ -1454,13 +1523,31 @@ public class MovieHubActivity extends Activity {
             });
             h.itemView.setOnClickListener(v -> openDetail(it));
             h.itemView.setOnKeyListener((v, keyCode, event) -> {
-                if (event.getAction() == KeyEvent.ACTION_DOWN
-                        && keyCode == KeyEvent.KEYCODE_DPAD_UP
-                        && h.getAdapterPosition() >= 0 && h.getAdapterPosition() < 5) {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                int p = h.getBindingAdapterPosition();
+                if (p < 0) return false;
+                int total = items.size();
+                int col = p % 5;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && p < 5) {
                     if (activeTab >= 0 && activeTab < tabViews.size()) {
                         tabViews.get(activeTab).requestFocus();
                         return true;
                     }
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && col == 0) {
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && (col == 4 || p == total - 1)) {
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && p + 5 >= total) {
+                    int lastRowStart = ((total - 1) / 5) * 5;
+                    if (p < lastRowStart && total > 0) {
+                        // Partial last row below: step cleanly to last item instead of jumping randomly
+                        RecyclerView.ViewHolder lastVh = grid.findViewHolderForAdapterPosition(total - 1);
+                        if (lastVh != null) lastVh.itemView.requestFocus();
+                    }
+                    return true;
                 }
                 return false;
             });

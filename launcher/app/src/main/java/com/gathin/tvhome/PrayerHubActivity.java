@@ -170,7 +170,9 @@ public final class PrayerHubActivity extends Activity {
         }));
         addBtnWithMargin(top, btnLoc, 8);
 
-        btnSlideDuration = makePill(PrayerHome.slideSummaryLabel(this), this::showSlideDurationOverlay);
+        btnSlideDuration = makePill(PrayerHome.slideSummaryLabel(this), () ->
+                PopupDurations.showDialog(this, () ->
+                        btnSlideDuration.setText(PrayerHome.slideSummaryLabel(this))));
         addBtnWithMargin(top, btnSlideDuration, 8);
 
         TextView btnPopup = makePill(L("Tes Popup", "Test Popup"), this::previewPopupNow);
@@ -182,6 +184,25 @@ public final class PrayerHubActivity extends Activity {
         TextView btnBack = makePill(L("← Kembali", "← Back"), this::finish);
         top.addView(btnBack);
         root.addView(top);
+
+        // Lock 4-way D-pad edges across top pills so focus never escapes or jumps randomly
+        final View[] pTop = {btnLoc, btnSlideDuration, btnPopup, btnExt, btnBack};
+        for (int pi = 0; pi < pTop.length; pi++) {
+            final int pIdx = pi;
+            pTop[pi].setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (pIdx > 0) pTop[pIdx - 1].requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (pIdx + 1 < pTop.length) pTop[pIdx + 1].requestFocus();
+                    return true;
+                }
+                return false;
+            });
+        }
 
         // 2. Hero Live Countdown Liquid Glass Card
         LiquidGlassWidgetLayout hero = new LiquidGlassWidgetLayout(this);

@@ -151,4 +151,12 @@
     <string name="clock_format_system">システム</string>
     <string name="clock_format_12">12時間表示</string>
     <string name="clock_format_24">24時間表示</string>
+    <string name="library_uninstall_app">アプリをアンインストール</string>
+    <string name="library_uninstall_updates">アップデートをアンインストール</string>
+    <string name="widget_hint_open_switch">OK 開く · 長押し 切替</string>
+    <string name="widget_hint_detail_switch">OK 詳細 · 長押し 切替</string>
+    <string name="widget_lyrics_label">歌詞</string>
+    <string name="widget_movie_kicker_default">映画カタログ  ·  マルチソース</string>
+    <string name="widget_monitor_kicker_default">スクリーンタイム  ·  今日</string>
+    <string name="widget_monitor_loading">TV 統計を読み込み中…</string>
 </resources>

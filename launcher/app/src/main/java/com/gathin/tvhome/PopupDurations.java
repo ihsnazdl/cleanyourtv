@@ -170,8 +170,7 @@ final class PopupDurations {
             dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         }
 
-        // 0..4 = popup durations, 5..6 = widget slide durations (MovieHub, Monitor TV), 7 = pre-reminder min
-        // Note: Game Day syncs directly with Game Day app's turnSeconds; Prayer Times syncs with PrayerHubActivity.
+        // 0..4 = popup durations, 5..7 = widget slide durations (MovieHub, Monitor TV, Prayer 4-slide), 8 = pre-reminder min
         final int[] vals = {
                 generalSec(host),
                 liveScoreSec(host),
@@ -180,6 +179,7 @@ final class PopupDurations {
                 prayerSec(host),
                 slideMovieSec(host),
                 slideMonitorSec(host),
+                PrayerHome.getSlideScheduleSec(host),
                 preReminderMin(host)
         };
         final boolean[] autoSwitchVal = {autoSwitchChannel(host)};
@@ -190,12 +190,13 @@ final class PopupDurations {
                 LauncherLocale.pick(host, "Popup Peringatan Gempa BMKG", "BMKG Earthquake Alert Popups"),
                 LauncherLocale.pick(host, "Popup Waktu Sholat (Adzan & Tes)", "Prayer Time Popups (Adhan & Test)"),
                 LauncherLocale.pick(host, "Slide Widget MovieHub (Katalog Film)", "MovieHub Widget Slide Duration"),
-                LauncherLocale.pick(host, "Slide Widget Monitor TV (Screen/Storage/Kuota)", "TV Monitor Widget Slide Duration"),
+                LauncherLocale.pick(host, "Slide Widget Monitor TV (Waktu Layar/Storage/Kuota)", "TV Monitor Widget Slide Duration"),
+                LauncherLocale.pick(host, "Slide Widget Jadwal Sholat (Sholat/Ayat/Asmaul Husna/Kutipan)", "Prayer Widget Slide Duration (All 4 Slides)"),
                 LauncherLocale.pick(host, "Pengingat Menjelang Tayang (Default H-menit)", "Pre-Show Reminder Alert (Minutes Before)")
         };
         final int[] accentCols = {
                 0xFF7DD3FC, 0xFFFBBF24, 0xFFC084FC, 0xFFFB923C, 0xFF4ADE80,
-                0xFFF472B6, 0xFF38BDF8, 0xFFFDE047
+                0xFFF472B6, 0xFF38BDF8, 0xFF4ADE80, 0xFFFDE047
         };
 
         FrameLayout outer = new FrameLayout(host);
@@ -238,7 +239,7 @@ final class PopupDurations {
         qLbl.setPadding(0, 0, dp(d, 10), 0);
         quickBar.addView(qLbl);
 
-        final TextView[] valViews = new TextView[8];
+        final TextView[] valViews = new TextView[9];
         final TextView[] autoBtnHolder = new TextView[1];
         Runnable refreshAll = () -> {
             String sUnit = LauncherLocale.pick(host, " detik", " sec");
@@ -247,11 +248,11 @@ final class PopupDurations {
             for (int i = 0; i < 5; i++) {
                 if (valViews[i] != null) valViews[i].setText(vals[i] + sUnit);
             }
-            for (int i = 5; i < 7; i++) {
+            for (int i = 5; i < 8; i++) {
                 if (valViews[i] != null) valViews[i].setText(fmtSlide(host, vals[i]));
             }
-            if (valViews[7] != null) {
-                valViews[7].setText(vals[7] <= 0 ? offExact : vals[7] + mUnit);
+            if (valViews[8] != null) {
+                valViews[8].setText(vals[8] <= 0 ? offExact : vals[8] + mUnit);
             }
             if (autoBtnHolder[0] != null) {
                 autoBtnHolder[0].setText(autoSwitchVal[0]
@@ -299,17 +300,19 @@ final class PopupDurations {
         modal.addView(scrollWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(d, 326)));
 
-        final TextView[] minusBtns = new TextView[8];
-        final TextView[] plusBtns = new TextView[8];
+        final TextView[] minusBtns = new TextView[9];
+        final TextView[] plusBtns = new TextView[9];
 
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 9; i++) {
             if (i == 5) {
-                TextView secHdr = tv(host, "DURASI SLIDE WIDGET (GAME DAY DI APP GAME DAY · SHOLAT DI PRAYER HUB)", 9.2f, 700, 0xFF7DD3FC);
+                TextView secHdr = tv(host, LauncherLocale.pick(host,
+                        "DURASI SLIDE WIDGET (GAME DAY DI APP GAME DAY)",
+                        "WIDGET SLIDE DURATIONS (GAME DAY IN GAME DAY APP)"), 9.2f, 700, 0xFF7DD3FC);
                 secHdr.setLetterSpacing(0.09f);
                 secHdr.setPadding(dp(d, 4), dp(d, 8), 0, dp(d, 5));
                 rowsBox.addView(secHdr);
-            } else if (i == 7) {
-                TextView secHdr = tv(host, "PENGINGAT TAYANGAN TV", 9.5f, 700, 0xFFFDE047);
+            } else if (i == 8) {
+                TextView secHdr = tv(host, LauncherLocale.pick(host, "PENGINGAT TAYANGAN TV", "TV SHOW REMINDERS"), 9.5f, 700, 0xFFFDE047);
                 secHdr.setLetterSpacing(0.11f);
                 secHdr.setPadding(dp(d, 4), dp(d, 8), 0, dp(d, 5));
                 rowsBox.addView(secHdr);
@@ -323,10 +326,10 @@ final class PopupDurations {
             row.setPadding(dp(d, 14), dp(d, 5), dp(d, 14), dp(d, 5));
             GradientDrawable rbg = new GradientDrawable();
             rbg.setCornerRadius(dp(d, 12));
-            if (i >= 5 && i < 7) {
+            if (i >= 5 && i < 8) {
                 rbg.setColor(0x1E818CF8);
                 rbg.setStroke(dp(d, 1), 0x40A5B4FC);
-            } else if (i == 7) {
+            } else if (i == 8) {
                 rbg.setColor(0x2238BDF8);
                 rbg.setStroke(dp(d, 1), 0x487DD3FC);
             } else {
@@ -339,7 +342,7 @@ final class PopupDurations {
             t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(t);
 
-            final int[] choiceArr = (i < 5) ? CHOICES : (i < 7 ? SLIDE_CHOICES : PRE_MIN_CHOICES);
+            final int[] choiceArr = (i < 5) ? CHOICES : (i < 8 ? SLIDE_CHOICES : PRE_MIN_CHOICES);
             TextView minus = makePill(host, d, "−", () -> {
                 vals[idx] = stepChoice(choiceArr, vals[idx], -1);
                 refreshAll.run();
@@ -348,8 +351,8 @@ final class PopupDurations {
             row.addView(minus);
 
             String initTxt = (i < 5) ? (vals[i] + LauncherLocale.pick(host, " detik", " sec"))
-                    : (i < 7 ? fmtSlide(host, vals[i])
-                    : (vals[7] <= 0 ? LauncherLocale.pick(host, "Off (Tepat)", "Off (Exact)")
+                    : (i < 8 ? fmtSlide(host, vals[i])
+                    : (vals[8] <= 0 ? LauncherLocale.pick(host, "Off (Tepat)", "Off (Exact)")
                             : vals[i] + LauncherLocale.pick(host, " menit", " min")));
             TextView vTv = tv(host, initTxt, 12.8f, 700, accentCols[i]);
             vTv.setGravity(Gravity.CENTER);
@@ -441,7 +444,8 @@ final class PopupDurations {
             vals[4] = DEF_PRAYER;
             vals[5] = DEF_SLIDE_MOVIE;
             vals[6] = DEF_SLIDE_MONITOR;
-            vals[7] = DEF_PRE_REMINDER_MIN;
+            vals[7] = PrayerHome.DEFAULT_SLIDE_SCHEDULE_SEC;
+            vals[8] = DEF_PRE_REMINDER_MIN;
             autoSwitchVal[0] = DEF_AUTO_SWITCH;
             refreshAll.run();
         });
@@ -459,8 +463,9 @@ final class PopupDurations {
         foot.addView(btnCancel, bclp);
 
         TextView btnSave = makePill(host, d, LauncherLocale.pick(host, "Simpan & Terapkan", "Save & Apply"), () -> {
-            saveAll(host, vals[0], vals[1], vals[2], vals[3], vals[4], vals[7], autoSwitchVal[0],
+            saveAll(host, vals[0], vals[1], vals[2], vals[3], vals[4], vals[8], autoSwitchVal[0],
                     DEF_SLIDE_SPORTS, vals[5], vals[6]);
+            PrayerHome.setSlideDurations(host, vals[7], vals[7]);
             Toast.makeText(host, LauncherLocale.pick(host, "Pengaturan disimpan (", "Settings saved (") + summary(host) + ")", Toast.LENGTH_SHORT).show();
             dlg.dismiss();
             if (onSaved != null) onSaved.run();
@@ -476,11 +481,11 @@ final class PopupDurations {
             quickBtns[i].setNextFocusLeftId(i > 0 ? quickBtns[i - 1].getId() : quickBtns[i].getId());
             quickBtns[i].setNextFocusRightId(i + 1 < quickBtns.length ? quickBtns[i + 1].getId() : quickBtns[i].getId());
         }
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 9; i++) {
             int upLeft = i > 0 ? minusBtns[i - 1].getId() : quickBtns[0].getId();
             int upRight = i > 0 ? plusBtns[i - 1].getId() : quickBtns[quickBtns.length - 1].getId();
-            int dnLeft = i + 1 < 8 ? minusBtns[i + 1].getId() : autoToggleBtn.getId();
-            int dnRight = i + 1 < 8 ? plusBtns[i + 1].getId() : autoToggleBtn.getId();
+            int dnLeft = i + 1 < 9 ? minusBtns[i + 1].getId() : autoToggleBtn.getId();
+            int dnRight = i + 1 < 9 ? plusBtns[i + 1].getId() : autoToggleBtn.getId();
             minusBtns[i].setNextFocusUpId(upLeft);
             minusBtns[i].setNextFocusDownId(dnLeft);
             minusBtns[i].setNextFocusLeftId(minusBtns[i].getId());
@@ -490,7 +495,7 @@ final class PopupDurations {
             plusBtns[i].setNextFocusLeftId(minusBtns[i].getId());
             plusBtns[i].setNextFocusRightId(plusBtns[i].getId());
         }
-        autoToggleBtn.setNextFocusUpId(plusBtns[7].getId());
+        autoToggleBtn.setNextFocusUpId(plusBtns[8].getId());
         autoToggleBtn.setNextFocusDownId(btnSave.getId());
         autoToggleBtn.setNextFocusLeftId(autoToggleBtn.getId());
         autoToggleBtn.setNextFocusRightId(autoToggleBtn.getId());

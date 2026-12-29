@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_app_info">Maklumat aplikasi</string>
+    <string name="library_uninstall_app">Nyahpasang aplikasi</string>
+    <string name="library_uninstall_updates">Nyahpasang kemas kini</string>
+    <string name="widget_hint_open_switch">OK Buka · Tahan: Tukar</string>
+    <string name="widget_hint_detail_switch">OK Butiran · Tahan: Tukar</string>
+    <string name="widget_lyrics_label">Lirik</string>
+    <string name="widget_movie_kicker_default">KATALOG FILEM  ·  PELBAGAI SUMBER</string>
+    <string name="widget_monitor_kicker_default">MASA SKRIN  ·  HARI INI</string>
+    <string name="widget_monitor_loading">Memuatkan statistik TV…</string>
+</resources>

@@ -153,4 +153,12 @@
     <string name="clock_format_system">시스템</string>
     <string name="clock_format_12">12시간</string>
     <string name="clock_format_24">24시간</string>
+    <string name="library_uninstall_app">앱 제거</string>
+    <string name="library_uninstall_updates">업데이트 제거</string>
+    <string name="widget_hint_open_switch">OK 열기 · 길게 전환</string>
+    <string name="widget_hint_detail_switch">OK 상세 · 길게 전환</string>
+    <string name="widget_lyrics_label">가사</string>
+    <string name="widget_movie_kicker_default">영화 카탈로그  ·  멀티소스</string>
+    <string name="widget_monitor_kicker_default">스크린 타임  ·  오늘</string>
+    <string name="widget_monitor_loading">TV 통계 불러오는 중…</string>
 </resources>

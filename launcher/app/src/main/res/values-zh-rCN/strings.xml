@@ -153,4 +153,12 @@
     <string name="clock_format_system">系统</string>
     <string name="clock_format_12">12 小时制</string>
     <string name="clock_format_24">24 小时制</string>
+    <string name="library_uninstall_app">卸载应用</string>
+    <string name="library_uninstall_updates">卸载更新</string>
+    <string name="widget_hint_open_switch">确认打开 · 长按切换</string>
+    <string name="widget_hint_detail_switch">确认详情 · 长按切换</string>
+    <string name="widget_lyrics_label">歌词</string>
+    <string name="widget_movie_kicker_default">影视目录  ·  多源聚合</string>
+    <string name="widget_monitor_kicker_default">屏幕使用时间  ·  今日</string>
+    <string name="widget_monitor_loading">正在加载电视统计…</string>
 </resources>

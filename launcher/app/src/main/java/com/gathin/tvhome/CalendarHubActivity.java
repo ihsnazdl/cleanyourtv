@@ -123,6 +123,7 @@ public final class CalendarHubActivity extends Activity {
     private TextView btnToday;
     private TextView btnNext;
     private TextView btnBack;
+    private View lastTopBtn;
 
     private LinearLayout gridHost;
     private TextView detailDayTitle;
@@ -272,6 +273,31 @@ public final class CalendarHubActivity extends Activity {
         btnBack.setId(View.generateViewId());
         top.addView(btnBack);
         root.addView(top);
+
+        // Deterministic top-bar focus memory & edge clamping so UP/DOWN never jumps to a random button/day
+        final View[] topBtns = {btnPrev, btnToday, btnNext, btnBack};
+        for (int ti = 0; ti < topBtns.length; ti++) {
+            final int tIdx = ti;
+            topBtns[ti].setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_UP) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (tIdx > 0) topBtns[tIdx - 1].requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (tIdx + 1 < topBtns.length) topBtns[tIdx + 1].requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    lastTopBtn = v;
+                    View dayCell = cellByDate.get(selectedDate);
+                    if (dayCell != null) dayCell.requestFocus();
+                    return true;
+                }
+                return false;
+            });
+        }
 
         // 2. Main 2-Pane Liquid Glass Content
         LinearLayout panes = new LinearLayout(this);
@@ -490,9 +516,15 @@ public final class CalendarHubActivity extends Activity {
                                 return true;
                             }
                         }
-                        if (colIdx <= 2) btnPrev.requestFocus();
-                        else if (colIdx <= 4) btnToday.requestFocus();
-                        else btnNext.requestFocus();
+                        if (lastTopBtn != null && lastTopBtn.isAttachedToWindow()) {
+                            lastTopBtn.requestFocus();
+                        } else if (colIdx <= 2) {
+                            btnPrev.requestFocus();
+                        } else if (colIdx <= 4) {
+                            btnToday.requestFocus();
+                        } else {
+                            btnNext.requestFocus();
+                        }
                         return true;
                     }
                     if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {

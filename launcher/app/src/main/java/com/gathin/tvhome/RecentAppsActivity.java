@@ -94,6 +94,8 @@ public class RecentAppsActivity extends Activity {
     private TextView hintLabel;
     private TextView btnCloseAll;
     private TextView btnBack;
+    private View lastTopBtn;
+    private int lastCardIdx = 0;
     private final List<RecentItem> items = new ArrayList<>();
     private final List<View> cardViews = new ArrayList<>();
     private final List<View> closeBtnViews = new ArrayList<>();
@@ -233,6 +235,31 @@ public class RecentAppsActivity extends Activity {
         btnBack.setId(View.generateViewId());
         top.addView(btnBack);
         container.addView(top);
+
+        // Deterministic top-bar focus memory & edge clamping so UP/DOWN returns to the exact last card
+        View.OnKeyListener topNav = (v, kc, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (kc == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (v == btnBack && btnCloseAll != null) btnCloseAll.requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (v == btnCloseAll && btnBack != null) btnBack.requestFocus();
+                return true;
+            }
+            if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                lastTopBtn = v;
+                if (!cardViews.isEmpty()) {
+                    int idx = Math.max(0, Math.min(lastCardIdx, cardViews.size() - 1));
+                    cardViews.get(idx).requestFocus();
+                }
+                return true;
+            }
+            return false;
+        };
+        btnCloseAll.setOnKeyListener(topNav);
+        btnBack.setOnKeyListener(topNav);
 
         // 2. Horizontal App Switcher Card Deck (strictly clipped inside margins with smooth fade)
         deckScroll = new HorizontalScrollView(this);
@@ -452,10 +479,19 @@ public class RecentAppsActivity extends Activity {
         });
         wrap.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            int myIdx = cardViews.indexOf(v);
+            if (myIdx >= 0) lastCardIdx = myIdx;
             if (keyCode == KeyEvent.KEYCODE_MENU) {
                 showManageDialog(it);
                 return true;
             }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                View targetTop = (lastTopBtn != null && lastTopBtn.isAttachedToWindow()) ? lastTopBtn : btnBack;
+                if (targetTop != null) targetTop.requestFocus();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && myIdx == 0) return true;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && myIdx == cardViews.size() - 1) return true;
             return false;
         });
 

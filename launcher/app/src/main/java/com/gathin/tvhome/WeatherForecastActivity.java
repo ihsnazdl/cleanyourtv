@@ -212,6 +212,25 @@ public final class WeatherForecastActivity extends Activity {
         topBar.addView(btnBack);
         root.addView(topBar);
 
+        // Deterministic left/right/up edge clamping across WeatherHub top bar pills
+        final View[] wTop = {btnLocation, btnSource, btnRefresh, btnBack};
+        for (int wi = 0; wi < wTop.length; wi++) {
+            final int wIdx = wi;
+            wTop[wi].setOnKeyListener((v, kc, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+                if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (wIdx > 0) wTop[wIdx - 1].requestFocus();
+                    return true;
+                }
+                if (kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (wIdx + 1 < wTop.length) wTop[wIdx + 1].requestFocus();
+                    return true;
+                }
+                return false;
+            });
+        }
+
         // 2. Hero Current Weather (Light Liquid Glass)
         LiquidGlassWidgetLayout heroCard = new LiquidGlassWidgetLayout(this);
         heroCard.setLiquidAccent(0x2038BDF8, 0x10FDE68A, 0.22f);

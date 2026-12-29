@@ -531,13 +531,13 @@ final class PrayerHome {
                 || head.contains("aku mendengar")) {
             return "";
         }
-        if (s.length() > 138) {
-            int dot = s.indexOf(". ", 38);
-            if (dot > 0 && dot <= 136) {
+        if (s.length() > 195) {
+            int dot = s.indexOf(". ", 40);
+            if (dot > 0 && dot <= 195) {
                 s = s.substring(0, dot + 1).trim();
             } else {
-                int sp = s.lastIndexOf(' ', 134);
-                s = (sp > 40 ? s.substring(0, sp) : s.substring(0, 134)).trim() + "…";
+                // Skip overly long multi-clause narrations that cannot fit cleanly as a complete sentence
+                return "";
             }
         }
         return s;
@@ -577,10 +577,9 @@ final class PrayerHome {
     }
 
     static String slideSummaryLabel(Context ctx) {
-        int s1 = getSlideScheduleSec(ctx);
-        int s2 = getSlideAyahSec(ctx);
-        if (s1 <= 0) return "Slide: Manual";
-        return "Slide: " + s1 + "d / " + s2 + "d";
+        int s = getSlideScheduleSec(ctx);
+        if (s <= 0) return "Slide: Manual";
+        return "Slide: " + s + LauncherLocale.pick(ctx, "d", "s");
     }
 
     static int ayahCount() {

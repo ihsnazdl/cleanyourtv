@@ -1935,9 +1935,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     if (controlCenter != null) controlCenter.refreshDynamicInfo();
                     movieSlideChangedAtMs = SystemClock.elapsedRealtime();
                     monitorSlideChangedAtMs = SystemClock.elapsedRealtime();
+                    prayerSlideChangedAtMs = SystemClock.elapsedRealtime();
                     rotationStart = SystemClock.elapsedRealtime();
                     updateMoviePanel();
                     updateMonitorPanel();
+                    updatePrayerPanel();
                     updateSportsPanel();
                 }), 180L);
             }
@@ -6407,10 +6409,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (prayerAyahArabic != null) {
                 prayerAyahArabic.setTextColor(darkInk ? 0xFA0B0F17 : 0xFFFFFFFF);
                 prayerAyahArabic.setText(ayah[0]);
+                applyAdaptiveTextSize(prayerAyahArabic, ayah[0], 15f, 11.5f, 42, 115);
             }
             if (prayerAyahTranslation != null) {
-                prayerAyahTranslation.setTextColor(darkInk ? 0xCC0B0F17 : 0xD9FFFFFF);
+                prayerAyahTranslation.setTextColor(darkInk ? 0xCC0B0F17 : 0xE6FFFFFF);
                 prayerAyahTranslation.setText(ayah[1]);
+                applyAdaptiveTextSize(prayerAyahTranslation, ayah[1], 10.8f, 8.6f, 80, 175);
             }
         }
 
@@ -6451,8 +6455,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 String descTxt = LauncherLocale.isIndonesian(this)
                         ? (!h.descId.isEmpty() ? h.descId : h.meaningId)
                         : (!h.meaningEn.isEmpty() ? h.meaningEn : h.descId);
-                String prefix = LauncherLocale.pick(this, "Penjelasan: ", "Meaning: ");
-                prayerHusnaMeaning.setText(prefix + descTxt);
+                String fullDesc = LauncherLocale.pick(this, "Penjelasan: ", "Meaning: ") + descTxt;
+                prayerHusnaMeaning.setText(fullDesc);
+                applyAdaptiveTextSize(prayerHusnaMeaning, fullDesc, 10.5f, 8.4f, 70, 165);
             }
             if (prayerHusnaArabic != null) {
                 prayerHusnaArabic.setText(h.arabic);
@@ -6498,7 +6503,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 prayerQuoteBadge.setBackground(bbg);
             }
             if (prayerQuoteText != null) {
-                prayerQuoteText.setText(LauncherLocale.isIndonesian(this) ? q.textId : q.textEn);
+                String qt = LauncherLocale.isIndonesian(this) ? q.textId : q.textEn;
+                prayerQuoteText.setText(qt);
+                applyAdaptiveTextSize(prayerQuoteText, qt, 11.8f, 8.6f, 75, 195);
             }
             if (prayerQuoteSource != null) {
                 prayerQuoteSource.setTextColor(qCol);
@@ -6526,17 +6533,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (lunar) lunarDate.setText(PrayerHome.hijriToday(d));
         if (!stopped) {
-            int schedSec = PrayerHome.getSlideScheduleSec(this);
-            int ayahSec = PrayerHome.getSlideAyahSec(this);
-            if (schedSec > 0) {
+            int slideSec = PrayerHome.getSlideScheduleSec(this);
+            if (slideSec > 0) {
                 long nowEl = SystemClock.elapsedRealtime();
                 if (prayerSlideChangedAtMs <= 0L) prayerSlideChangedAtMs = nowEl;
-                long targetMs = (prayerSlide == 0 ? schedSec : ayahSec) * 1000L;
+                long targetMs = slideSec * 1000L;
                 long elapsed = Math.max(0L, nowEl - prayerSlideChangedAtMs);
                 long remaining = Math.max(250L, targetMs - elapsed);
                 handler.postDelayed(prayerRotateTick, remaining);
             }
         }
+    }
+
+    /** Dynamically scales Prayer widget text size so long verses, explanations & quotes never truncate. */
+    private static void applyAdaptiveTextSize(TextView tv, String text, float maxSp, float minSp,
+                                              int softLen, int hardLen) {
+        if (tv == null) return;
+        int len = text == null ? 0 : text.length();
+        float sp;
+        if (len <= softLen) {
+            sp = maxSp;
+        } else if (len >= hardLen) {
+            sp = minSp;
+        } else {
+            float t = (float) (len - softLen) / (float) Math.max(1, hardLen - softLen);
+            sp = maxSp - t * (maxSp - minSp);
+        }
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
     }
 
     void refreshMovieHighlights() {
