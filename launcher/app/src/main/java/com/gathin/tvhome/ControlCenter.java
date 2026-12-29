@@ -151,11 +151,13 @@ final class ControlCenter {
                 .setInterpolator(new DecelerateInterpolator(2.2f))
                 .start();
 
-        if (activeTab == 1) {
-            focusLastNotifOrTab();
-        } else {
-            focusLastControlOrFirst();
-        }
+        activeTab = 0;
+        lastControlFocus = null;
+        lastNotifPos = 0;
+        lastNotifOnDismiss = false;
+        switchTab(0, false);
+        if (tilesScroll != null) tilesScroll.scrollTo(0, 0);
+        focusLastControlOrFirst();
     }
 
     private void focusLastControlOrFirst() {
@@ -196,12 +198,11 @@ final class ControlCenter {
 
     void close() {
         if (!open || scrim == null) return;
-        if (drawer != null) {
-            View cur = drawer.findFocus();
-            if (activeTab == 0 && cur != null && cur != tabControlBtn && cur != tabNotifBtn) {
-                lastControlFocus = cur;
-            }
-        }
+        // Per user preference: reset Control Center focus memory whenever it closes so reopening starts fresh at Wi-Fi
+        lastControlFocus = null;
+        lastNotifPos = 0;
+        lastNotifOnDismiss = false;
+        activeTab = 0;
         open = false;
         AppNotificationStore.removeListener(notifListener);
         blockBackgroundFocus(false);

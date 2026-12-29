@@ -78,8 +78,15 @@ public final class CalendarHubActivity extends Activity {
     private static final String[] PASARAN = {"Legi", "Pahing", "Pon", "Wage", "Kliwon"};
 
     private static final int TYPE_NATIONAL = 0; // Red #F87171
-    private static final int TYPE_ISLAM = 1;    // Green #4ADE80
-    private static final int TYPE_GLOBAL = 2;   // Sky #38BDF8
+    private static final int TYPE_CUTI = 1;     // Amber #FBBF24 (Cuti Bersama SKB 3 Menteri ID)
+    private static final int TYPE_ISLAM = 2;    // Green #4ADE80
+    private static final int TYPE_GLOBAL = 3;   // Sky #38BDF8
+
+    private static final class OnlineDay {
+        final String name;
+        final boolean isCuti;
+        OnlineDay(String name, boolean isCuti) { this.name = name; this.isCuti = isCuti; }
+    }
 
     private static final class CalEvent {
         final LocalDate date;
@@ -101,8 +108,8 @@ public final class CalendarHubActivity extends Activity {
         t.setDaemon(true);
         return t;
     });
-    // In-memory only (zero disk cache) year -> (LocalDate -> list of public holiday names)
-    private static final Map<Integer, Map<LocalDate, List<String>>> onlineHolidaysByYear = new ConcurrentHashMap<>();
+    // In-memory only (zero disk cache) year -> (LocalDate -> list of online Indonesian holidays / Cuti Bersama)
+    private static final Map<Integer, Map<LocalDate, List<OnlineDay>>> onlineHolidaysByYear = new ConcurrentHashMap<>();
 
     private float density;
     private YearMonth shownMonth;
@@ -295,9 +302,10 @@ public final class CalendarHubActivity extends Activity {
         legend.setOrientation(LinearLayout.HORIZONTAL);
         legend.setGravity(Gravity.CENTER_VERTICAL);
         legend.setPadding(dp(6), dp(6), dp(6), 0);
-        addLegendDot(legend, 0xFFF87171, "Libur Nasional ID / Minggu");
-        addLegendDot(legend, 0xFF4ADE80, "Hari Besar & Peringatan Islam");
-        addLegendDot(legend, 0xFF38BDF8, "Hari Internasional");
+        addLegendDot(legend, 0xFFF87171, "Libur Nasional");
+        addLegendDot(legend, 0xFFFBBF24, "Cuti Bersama");
+        addLegendDot(legend, 0xFF4ADE80, "Hari Islam");
+        addLegendDot(legend, 0xFF38BDF8, "Internasional");
         leftCard.addView(legend);
 
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.48f);
@@ -532,10 +540,11 @@ public final class CalendarHubActivity extends Activity {
 
     private View makeDateCell(LocalDate date, boolean isSunday, List<CalEvent> evs) {
         boolean isToday = date.equals(today);
-        boolean hasNat = false, hasIslam = false, hasGlobal = false;
+        boolean hasNat = false, hasCuti = false, hasIslam = false, hasGlobal = false;
         if (evs != null) {
             for (CalEvent e : evs) {
                 if (e.type == TYPE_NATIONAL) hasNat = true;
+                else if (e.type == TYPE_CUTI) hasCuti = true;
                 else if (e.type == TYPE_ISLAM) hasIslam = true;
                 else if (e.type == TYPE_GLOBAL) hasGlobal = true;
             }
@@ -550,7 +559,8 @@ public final class CalendarHubActivity extends Activity {
         cell.setTag(date);
 
         int dayNumColor = (isSunday || hasNat) ? 0xFFFCA5A5
-                : (date.getDayOfWeek() == DayOfWeek.FRIDAY ? 0xFF86EFAC : Color.WHITE);
+                : (hasCuti ? 0xFFFDE047
+                : (date.getDayOfWeek() == DayOfWeek.FRIDAY ? 0xFF86EFAC : Color.WHITE));
         TextView mDay = tv(String.valueOf(date.getDayOfMonth()), 15.5f, 700, dayNumColor);
         mDay.setIncludeFontPadding(false);
         cell.addView(mDay);
@@ -572,11 +582,13 @@ public final class CalendarHubActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(6));
         dlp.topMargin = dp(3);
         if (hasNat) addMiniDot(dots, 0xFFF87171);
+        if (hasCuti) addMiniDot(dots, 0xFFFBBF24);
         if (hasIslam) addMiniDot(dots, 0xFF4ADE80);
         if (hasGlobal) addMiniDot(dots, 0xFF38BDF8);
         cell.addView(dots, dlp);
 
         final boolean fNat = hasNat;
+        final boolean fCuti = hasCuti;
         final boolean fIslam = hasIslam;
         final int idleDayCol = dayNumColor;
         Runnable styleIdle = () -> {
@@ -588,6 +600,9 @@ public final class CalendarHubActivity extends Activity {
             } else if (fNat) {
                 bg.setColor(0x1EF87171);
                 bg.setStroke(dp(1), 0x44F87171);
+            } else if (fCuti) {
+                bg.setColor(0x1EFBBF24);
+                bg.setStroke(dp(1), 0x48FBBF24);
             } else if (fIslam) {
                 bg.setColor(0x1A4ADE80);
                 bg.setStroke(dp(1), 0x3A4ADE80);
@@ -768,18 +783,30 @@ public final class CalendarHubActivity extends Activity {
     private Map<LocalDate, List<CalEvent>> buildMonthEvents(YearMonth ym) {
         Map<LocalDate, List<CalEvent>> map = new LinkedHashMap<>();
         int year = ym.getYear();
-        Map<LocalDate, List<String>> online = onlineHolidaysByYear.get(year);
+        Map<LocalDate, List<OnlineDay>> online = onlineHolidaysByYear.get(year);
 
         for (int d = 1; d <= ym.lengthOfMonth(); d++) {
             LocalDate date = ym.atDay(d);
             List<CalEvent> list = new ArrayList<>();
 
-            // 1. Live online Indonesian public holidays (Nager.Date)
+            // 0. Official Indonesian SKB 3 Menteri Cuti Bersama (exact official dates for 2025 & 2026)
+            String officialCuti = officialSkbCutiBersama(date);
+            if (officialCuti != null) {
+                addUnique(list, new CalEvent(date, officialCuti, "Cuti Bersama SKB 3 Menteri", TYPE_CUTI));
+            }
+
+            // 1. Live online Indonesian public holidays & Cuti Bersama (dayoffapi / Nager.Date)
             if (online != null) {
-                List<String> names = online.get(date);
-                if (names != null) {
-                    for (String n : names) {
-                        addUnique(list, new CalEvent(date, n, "Libur Nasional ID", TYPE_NATIONAL));
+                List<OnlineDay> days = online.get(date);
+                if (days != null) {
+                    for (OnlineDay od : days) {
+                        if (od.isCuti) {
+                            String title = od.name.toLowerCase(Locale.ROOT).contains("cuti bersama")
+                                    ? od.name : ("Cuti Bersama " + od.name);
+                            addUnique(list, new CalEvent(date, title, "Cuti Bersama SKB 3 Menteri", TYPE_CUTI));
+                        } else if (officialCuti == null) {
+                            addUnique(list, new CalEvent(date, od.name, "Libur Nasional ID", TYPE_NATIONAL));
+                        }
                     }
                 }
             }
@@ -856,46 +883,43 @@ public final class CalendarHubActivity extends Activity {
         list.add(cand);
     }
 
+    private static String officialSkbCutiBersama(LocalDate date) {
+        int y = date.getYear(), m = date.getMonthValue(), d = date.getDayOfMonth();
+        // SKB 3 Menteri RI Tahun 2025
+        if (y == 2025) {
+            if (m == 1 && d == 28) return "Cuti Bersama Tahun Baru Imlek 2576";
+            if (m == 3 && d == 28) return "Cuti Bersama Hari Suci Nyepi 1947";
+            if (m == 4 && (d == 2 || d == 3 || d == 4 || d == 7)) return "Cuti Bersama Idul Fitri 1446 H";
+            if (m == 5 && d == 13) return "Cuti Bersama Hari Raya Waisak 2569";
+            if (m == 5 && d == 30) return "Cuti Bersama Kenaikan Yesus Kristus";
+            if (m == 6 && d == 9) return "Cuti Bersama Idul Adha 1446 H";
+            if (m == 12 && d == 26) return "Cuti Bersama Hari Raya Natal";
+        }
+        // SKB 3 Menteri RI Tahun 2026
+        if (y == 2026) {
+            if (m == 2 && d == 16) return "Cuti Bersama Tahun Baru Imlek 2577";
+            if (m == 3 && d == 18) return "Cuti Bersama Hari Suci Nyepi 1948";
+            if (m == 3 && (d == 20 || d == 23 || d == 24)) return "Cuti Bersama Idul Fitri 1447 H";
+            if (m == 5 && d == 15) return "Cuti Bersama Kenaikan Yesus Kristus";
+            if (m == 5 && d == 28) return "Cuti Bersama Idul Adha 1447 H";
+            if (m == 12 && d == 24) return "Cuti Bersama Kelahiran Yesus Kristus (Natal)";
+        }
+        return null;
+    }
+
     private void fetchOnlineHolidaysIfNeeded(int year) {
         if (onlineHolidaysByYear.containsKey(year)) {
-            syncStatusTv.setText("Libur ID " + year + " sinkron");
+            syncStatusTv.setText("SKB Libur & Cuti " + year + " sinkron");
             return;
         }
-        syncStatusTv.setText("Memuat libur ID " + year + "...");
+        syncStatusTv.setText("Memuat libur & cuti ID " + year + "...");
         net.execute(() -> {
-            Map<LocalDate, List<String>> parsed = new HashMap<>();
-            HttpURLConnection c = null;
-            try {
-                URL url = new URL("https://date.nager.at/api/v3/PublicHolidays/" + year + "/ID");
-                c = (HttpURLConnection) url.openConnection();
-                c.setConnectTimeout(6000);
-                c.setReadTimeout(6000);
-                c.setUseCaches(false);
-                c.setRequestProperty("User-Agent", "CleanYourTV-Calendar/1.0");
-                if (c.getResponseCode() == 200) {
-                    StringBuilder sb = new StringBuilder();
-                    try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                        String line;
-                        while ((line = br.readLine()) != null) sb.append(line);
-                    }
-                    JSONArray arr = new JSONArray(sb.toString());
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject o = arr.optJSONObject(i);
-                        if (o == null) continue;
-                        String ds = o.optString("date", "");
-                        String name = o.optString("localName", "").trim();
-                        if (name.isEmpty()) name = o.optString("name", "").trim();
-                        if (ds.length() >= 10 && !name.isEmpty()) {
-                            try {
-                                LocalDate dt = LocalDate.parse(ds.substring(0, 10));
-                                parsed.computeIfAbsent(dt, k -> new ArrayList<>()).add(name);
-                            } catch (Throwable ignored) {}
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                if (c != null) c.disconnect();
+            Map<LocalDate, List<OnlineDay>> parsed = new HashMap<>();
+            // 1. Primary Indonesian SKB API (includes Libur Nasional + Cuti Bersama)
+            fetchDayOffApi(year, parsed);
+            // 2. Fallback / supplement: Nager.Date public holidays ID
+            if (parsed.isEmpty()) {
+                fetchNagerApi(year, parsed);
             }
             if (!parsed.isEmpty()) {
                 onlineHolidaysByYear.put(year, parsed);
@@ -903,7 +927,7 @@ public final class CalendarHubActivity extends Activity {
             main.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (!parsed.isEmpty()) {
-                    syncStatusTv.setText("Libur ID " + year + " sinkron");
+                    syncStatusTv.setText("SKB Libur & Cuti " + year + " sinkron");
                     if (shownMonth.getYear() == year) {
                         LocalDate keep = selectedDate != null && YearMonth.from(selectedDate).equals(shownMonth)
                                 ? selectedDate : shownMonth.atDay(1);
@@ -916,6 +940,87 @@ public final class CalendarHubActivity extends Activity {
         });
     }
 
+    private static void fetchDayOffApi(int year, Map<LocalDate, List<OnlineDay>> out) {
+        HttpURLConnection c = null;
+        try {
+            URL url = new URL("https://dayoffapi.vercel.app/api?year=" + year);
+            c = (HttpURLConnection) url.openConnection();
+            c.setConnectTimeout(5500);
+            c.setReadTimeout(5500);
+            c.setUseCaches(false);
+            c.setRequestProperty("User-Agent", "CleanYourTV-Calendar/1.1");
+            if (c.getResponseCode() != 200) return;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            JSONArray arr = new JSONArray(sb.toString());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String ds = o.optString("tanggal", "").trim();
+                String name = o.optString("keterangan", "").trim();
+                boolean isCuti = o.optBoolean("is_cuti", false)
+                        || name.toLowerCase(Locale.ROOT).contains("cuti bersama");
+                LocalDate dt = parseFlexibleDate(ds);
+                if (dt != null && !name.isEmpty()) {
+                    out.computeIfAbsent(dt, k -> new ArrayList<>()).add(new OnlineDay(name, isCuti));
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static void fetchNagerApi(int year, Map<LocalDate, List<OnlineDay>> out) {
+        HttpURLConnection c = null;
+        try {
+            URL url = new URL("https://date.nager.at/api/v3/PublicHolidays/" + year + "/ID");
+            c = (HttpURLConnection) url.openConnection();
+            c.setConnectTimeout(5500);
+            c.setReadTimeout(5500);
+            c.setUseCaches(false);
+            c.setRequestProperty("User-Agent", "CleanYourTV-Calendar/1.1");
+            if (c.getResponseCode() != 200) return;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            JSONArray arr = new JSONArray(sb.toString());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String ds = o.optString("date", "");
+                String name = o.optString("localName", "").trim();
+                if (name.isEmpty()) name = o.optString("name", "").trim();
+                LocalDate dt = parseFlexibleDate(ds);
+                if (dt != null && !name.isEmpty()) {
+                    out.computeIfAbsent(dt, k -> new ArrayList<>()).add(new OnlineDay(name, false));
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static LocalDate parseFlexibleDate(String s) {
+        if (s == null || s.isEmpty()) return null;
+        try {
+            String[] p = s.split("-");
+            if (p.length >= 3) {
+                int y = Integer.parseInt(p[0].trim());
+                int m = Integer.parseInt(p[1].trim());
+                int d = Integer.parseInt(p[2].trim().substring(0, Math.min(2, p[2].trim().length())));
+                return LocalDate.of(y, m, d);
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     private static String pasaranOf(LocalDate date) {
         // Reference: 1970-01-01 was Kamis Wage (index 3 in Legi=0, Pahing=1, Pon=2, Wage=3, Kliwon=4)
         long days = ChronoUnit.DAYS.between(LocalDate.of(1970, 1, 1), date);
@@ -925,6 +1030,7 @@ public final class CalendarHubActivity extends Activity {
 
     private static int eventColor(int type) {
         if (type == TYPE_NATIONAL) return 0xFFF87171;
+        if (type == TYPE_CUTI) return 0xFFFBBF24;
         if (type == TYPE_ISLAM) return 0xFF4ADE80;
         return 0xFF38BDF8;
     }

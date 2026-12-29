@@ -316,6 +316,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private View calendarFocusUnderline;
     private View weatherHeader;
     private View weatherFocusUnderline;
+    private View lastTopHeaderFocus;
     private ImageView weatherIcon;
     private TextView weatherTemp, weatherCond, weatherAqiBadge, weatherSub;
     private View weatherDivider;
@@ -955,14 +956,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             racePanel.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    if (calendarHeader != null && calendarHeader.getVisibility() == View.VISIBLE) {
-                        calendarHeader.requestFocus();
-                    } else if (weatherHeader != null && weatherHeader.getVisibility() == View.VISIBLE) {
-                        weatherHeader.requestFocus();
-                    } else {
-                        View top = firstTopButton();
-                        if (top != null) top.requestFocus();
-                    }
+                    focusLastTopHeader(calendarHeader != null && calendarHeader.getVisibility() == View.VISIBLE
+                            ? calendarHeader : weatherHeader);
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -1028,9 +1023,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             prayerPanel.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    View top = btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
-                            ? btnControlCenter : firstTopButton();
-                    if (top != null) top.requestFocus();
+                    focusLastTopHeader(btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
+                            ? btnControlCenter : firstTopButton());
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -1101,9 +1095,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             moviePanel.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    View top = btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
-                            ? btnControlCenter : firstTopButton();
-                    if (top != null) top.requestFocus();
+                    focusLastTopHeader(btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
+                            ? btnControlCenter : firstTopButton());
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -1187,11 +1180,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             monitorPanel.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    View top = btnSettingsView != null && btnSettingsView.getVisibility() == View.VISIBLE
+                    View fallback = btnSettingsView != null && btnSettingsView.getVisibility() == View.VISIBLE
                             ? btnSettingsView
                             : (btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
                                     ? btnControlCenter : firstTopButton());
-                    if (top != null) top.requestFocus();
+                    focusLastTopHeader(fallback);
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -1284,9 +1277,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             b.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    View top = btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
-                            ? btnControlCenter : firstTopButton();
-                    if (top != null) top.requestFocus();
+                    focusLastTopHeader(btnControlCenter != null && btnControlCenter.getVisibility() == View.VISIBLE
+                            ? btnControlCenter : firstTopButton());
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -2047,6 +2039,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             return false;
         };
+        // Remember last focused item in the entire Top Header row (Calendar, Weather, and all topButtons)
+        if (topButtonsRoot != null) {
+            topButtonsRoot.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
+                if (newFocus == null) return;
+                if (newFocus == calendarHeader || newFocus == weatherHeader || isDescendantOf(newFocus, topButtonsRoot)) {
+                    lastTopHeaderFocus = newFocus;
+                }
+            });
+        }
         btnInputs.setOnKeyListener(pillKeys);
         btnAssist.setOnKeyListener(pillKeys);
         btnWifi.setOnKeyListener(pillKeys);
@@ -3931,7 +3932,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (focusLastWidget()) {
                     return true;
                 }
-                return false;          // dock row: let focus move to the top bar
+                if (focusLastTopHeader(null)) {
+                    return true;
+                }
+                return false;          // dock row: fallback to default focus search
             }
             if (position < COLUMNS * 2 && adapter.hasPinnedChannel()) {
                 focusPinnedChannel();
@@ -5177,6 +5181,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return false;
     }
 
+    private boolean isDescendantOf(View child, ViewGroup ancestor) {
+        if (child == null || ancestor == null) return false;
+        android.view.ViewParent p = child.getParent();
+        while (p instanceof View) {
+            if (p == ancestor) return true;
+            p = p.getParent();
+        }
+        return false;
+    }
+
+    private boolean focusLastTopHeader(View fallback) {
+        if (lastTopHeaderFocus != null && lastTopHeaderFocus.isAttachedToWindow()
+                && lastTopHeaderFocus.getVisibility() == View.VISIBLE
+                && lastTopHeaderFocus.isFocusable()
+                && lastTopHeaderFocus.requestFocus()) {
+            return true;
+        }
+        if (fallback != null && fallback.getVisibility() == View.VISIBLE
+                && fallback.isFocusable() && fallback.requestFocus()) {
+            return true;
+        }
+        View firstTop = firstTopButton();
+        if (firstTop != null && firstTop.requestFocus()) return true;
+        if (weatherHeader != null && weatherHeader.getVisibility() == View.VISIBLE && weatherHeader.requestFocus()) return true;
+        return calendarHeader != null && calendarHeader.getVisibility() == View.VISIBLE && calendarHeader.requestFocus();
+    }
+
     private boolean focusLastWidget() {
         if (lastFocusedWidgetId != View.NO_ID && focusWidgetById(lastFocusedWidgetId)) {
             return true;
@@ -5296,8 +5327,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 // UP -> Now Playing (when visible) else top bar, DOWN -> Dock!
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                     if (!focusLastWidget()) {
-                        View top = firstTopButton();
-                        if (top != null) top.requestFocus();
+                        focusLastTopHeader(null);
                     }
                     return true;
                 }
@@ -6768,11 +6798,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
             }
         }
-        int cfgSeconds = PopupDurations.slideSportsSec(this);
-        int seconds = cfgSeconds > 0 ? cfgSeconds : 0;
+        int seconds = gameDay.turnSeconds();
         long since = SystemClock.elapsedRealtime() - rotationStart;
         sportsTurnCount = turns.size();
-        int baseOn = seconds > 0 ? GameDay.current(turns.size(), since, seconds) : 0;
+        int baseOn = GameDay.current(turns.size(), since, seconds);
         int on = ((baseOn + sportsManualOffset) % turns.size() + turns.size()) % turns.size();
         GameDay.Turn t = turns.get(on);
         String sKey = t.calendar + "|" + t.topLine;
