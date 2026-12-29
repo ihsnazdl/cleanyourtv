@@ -135,7 +135,7 @@ public final class SystemMonitorActivity extends Activity {
         TextView ey = tv(L("MONITOR TV · ANALITIK PER APLIKASI", "TV MONITOR · PER-APP ANALYTICS"), 10.5f, 600, 0xFF7DD3FC);
         ey.setLetterSpacing(0.15f);
         titleWrap.addView(ey);
-        titleWrap.addView(tv(L("Screen Time, Penyimpanan & Kuota Data", "Screen Time, Storage & Data Usage"), 21f, 600, Color.WHITE));
+        titleWrap.addView(tv(L("Waktu Layar, Penyimpanan & Kuota Data", "Screen Time, Storage & Data Usage"), 21f, 600, Color.WHITE));
         top.addView(titleWrap);
 
         statusTv = tv(L("Memuat data...", "Loading data..."), 11.5f, 500, 0xB8FFFFFF);
@@ -420,7 +420,7 @@ public final class SystemMonitorActivity extends Activity {
         int accentCol;
         if (activeTab == 0) {
             accentCol = 0xFF38BDF8;
-            heroKicker.setText(L("SCREEN TIME HARI INI", "TODAY'S SCREEN TIME"));
+            heroKicker.setText(L("WAKTU LAYAR HARI INI", "TODAY'S SCREEN TIME"));
             heroKicker.setTextColor(accentCol);
             heroMain.setText(SystemMonitor.formatDuration(s.totalScreenTimeMs));
             heroSub.setText(s.screenTimeApps.size() + " aplikasi aktif hari ini  ·  OK Info App  ·  ◀ ▶ Ganti Tab");

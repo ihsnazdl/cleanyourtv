@@ -261,7 +261,7 @@ final class ControlCenter {
         if (wifiSub != null) {
             String ws = actions.wifiStatus();
             wifiSub.setText((ws == null || ws.isEmpty() ? "Wi-Fi" : ws)
-                    + L(" · Tahan: Speed", " · Hold: Speed"));
+                    + L(" · Tahan: Uji Cepat", " · Hold: Speed Test"));
         }
         if (storageSub != null) {
             String ss = actions.storageStatus();
@@ -860,7 +860,7 @@ final class ControlCenter {
         View storageTile = makeTile(R.drawable.ic_storage, L("Penyimpanan", "Storage"), L("Ruang TV", "TV Storage"), 0xFFA78BFA,
                 true, () -> { close(); actions.openStorage(); }, () -> { actions.toggleWeeklyClean(); refreshDynamicInfo(); });
         storageSub = storageTile.findViewWithTag("sub");
-        View boostTile = makeTile(R.drawable.ic_bolt, L("Boost RAM", "RAM Boost"), L("1-Klik bersihkan", "1-Click clean"), 0xFF34D399,
+        View boostTile = makeTile(R.drawable.ic_bolt, L("Percepat RAM", "RAM Boost"), L("1-Klik bersihkan", "1-Click clean"), 0xFF34D399,
                 false, () -> { actions.boostRam(); refreshDynamicInfo(); },
                 () -> { actions.toggleWeeklyClean(); refreshDynamicInfo(); });
         ramSub = boostTile.findViewWithTag("sub");
@@ -895,7 +895,7 @@ final class ControlCenter {
         tilesList.addView(makeRow(reminderTile, popupDurTile));
 
         // 5c. Grid Row 6: Channel Beranda + Popup Bola
-        View chTile = makeTile(R.drawable.ic_recent_apps, L("Channel", "Channels"), L("Atur sumber", "Manage sources"), 0xFF7DD3FC,
+        View chTile = makeTile(R.drawable.ic_recent_apps, L("Saluran TV", "TV Channels"), L("Atur sumber", "Manage sources"), 0xFF7DD3FC,
                 true, () -> { close(); actions.openChannelSources(); }, null);
         channelSourcesSub = chTile.findViewWithTag("sub");
         View lfTile = makeTile(R.drawable.ic_trophy, L("Popup Bola", "Match Popups"), L("Filter liga", "League filter"), 0xFFFBBF24,
@@ -974,8 +974,8 @@ final class ControlCenter {
         launcherMenu.setNextFocusLeftId(tvSettings.getId());
         launcherMenu.setNextFocusRightId(launcherMenu.getId());
 
-        TextView hint = label(L("Tahan OK: Wi-Fi (Speed) · Boost (Auto) · Layar (Ambient) · Sholat (Tes)",
-                "Hold OK: Wi-Fi (Speed) · Boost (Auto) · Screen (Ambient) · Prayer (Test)"), 8.3f, 400, 0x85FFFFFF);
+        TextView hint = label(L("Tahan OK: Wi-Fi (Uji Cepat) · RAM (Auto) · Layar (Ambient) · Sholat (Tes)",
+                "Hold OK: Wi-Fi (Speed Test) · RAM (Auto) · Screen (Ambient) · Prayer (Test)"), 8.3f, 400, 0x85FFFFFF);
         Marquee.apply(hint);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(8), 0, dp(8), 0);

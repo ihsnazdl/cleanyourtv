@@ -410,11 +410,12 @@ final class TvChannels {
             ChannelRow pinned = null;
             ChannelRow continueFromPreview = null;
             List<ChannelRow> rest = new ArrayList<>();
+            String watchNextTitle = LauncherLocale.pick(appContext, "Lanjutkan Menonton", "Continue Watching");
             for (ChannelRow r : all) {
                 if (pinned == null && SPARKLE_PKG.equals(r.pkg)) {
                     pinned = r;
                 } else if (continueFromPreview == null && isContinueHeader(r.header)) {
-                    continueFromPreview = new ChannelRow(-200L, r.pkg, "Lanjutkan Menonton", r.programs);
+                    continueFromPreview = new ChannelRow(-200L, r.pkg, watchNextTitle, r.programs);
                 } else {
                     rest.add(r);
                 }
@@ -432,7 +433,7 @@ final class TvChannels {
                     }
                 }
                 if (!mixed.isEmpty()) {
-                    wn = new ChannelRow(-201L, "watch_next", "Lanjutkan Menonton", mixed);
+                    wn = new ChannelRow(-201L, "watch_next", watchNextTitle, mixed);
                 }
             }
             pinnedRow = pinned;
@@ -440,6 +441,21 @@ final class TvChannels {
             rows = rest;
             mainHandler.post(onLoaded);
         });
+    }
+
+    private String localizeChannelName(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String low = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (low.equals("recent channels") || low.equals("saluran terbaru")) {
+            return LauncherLocale.pick(appContext, "Saluran Terbaru", "Recent Channels");
+        }
+        if (low.equals("continue watching") || low.equals("lanjutkan menonton") || low.equals("play next")) {
+            return LauncherLocale.pick(appContext, "Lanjutkan Menonton", "Continue Watching");
+        }
+        if (low.equals("recommended") || low.equals("rekomendasi")) {
+            return LauncherLocale.pick(appContext, "Rekomendasi", "Recommended");
+        }
+        return raw;
     }
 
     private static boolean isContinueHeader(String h) {
@@ -503,7 +519,8 @@ final class TvChannels {
         for (int i = 0; i < order.size() && sorted.size() < MAX_PROGRAMS_PER_CHANNEL; i++) {
             sorted.add(items.get((int) order.get(i)[0]));
         }
-        return new ChannelRow(-100L, "watch_next", "Lanjutkan Menonton", sorted);
+        return new ChannelRow(-100L, "watch_next",
+                LauncherLocale.pick(appContext, "Lanjutkan Menonton", "Continue Watching"), sorted);
     }
 
     void clearMemory() {
@@ -648,7 +665,7 @@ final class TvChannels {
             } else if (progs.size() > limit) {
                 progs = new ArrayList<>(progs.subList(0, limit));
             }
-            String chName = entry.getValue()[1];
+            String chName = localizeChannelName(entry.getValue()[1]);
             String appName = appLabel(pm, pkg);
             String header;
             if (chName.isEmpty()) {
@@ -922,7 +939,7 @@ final class TvChannels {
     private void applyFallbackBadge(TextView badge, String pkg) {
         if (pkg == null) pkg = "";
         if (SPARKLE_PKG.equals(pkg) || "studio.scillarium.ottnavigator".equals(pkg)) {
-            badge.setText("LIVE TV");
+            badge.setText(LauncherLocale.pick(badge.getContext(), "TV LANGSUNG", "LIVE TV"));
             badge.setTextColor(0xFF5CE1E6);
             badge.setVisibility(View.VISIBLE);
             return;

@@ -47,6 +47,8 @@ final class GlassTheme {
     }
 
     static String label(Context ctx) {
-        return isDark(ctx) ? "Dark Glass" : "Light Glass";
+        return isDark(ctx)
+                ? LauncherLocale.pick(ctx, "Kaca Gelap (Dark)", "Dark Glass")
+                : LauncherLocale.pick(ctx, "Kaca Terang (Light)", "Light Glass");
     }
 }

@@ -101,7 +101,7 @@
     <string name="widget_hint_detail_switch">OK Detail · Tahan: Ganti</string>
     <string name="widget_lyrics_label">Lirik</string>
     <string name="widget_movie_kicker_default">KATALOG FILM  ·  MULTI-SUMBER</string>
-    <string name="widget_monitor_kicker_default">SCREEN TIME  ·  HARI INI</string>
+    <string name="widget_monitor_kicker_default">WAKTU LAYAR  ·  HARI INI</string>
     <string name="widget_monitor_loading">Memuat statistik TV…</string>
     <string name="library_save_failed">Tidak dapat menyimpan pintasan</string>
     <string name="library_recent">Baru · Tambah ke Beranda</string>

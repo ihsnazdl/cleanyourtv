@@ -358,7 +358,9 @@ final class NowPlaying {
         String appName = appLabel(pkg);
         int accent = brandAccent(pkg);
 
-        sourceView.setText((playing ? "NOW PLAYING" : "PAUSED") + " · " + appName.toUpperCase(Locale.ROOT));
+        sourceView.setText(LauncherLocale.pick(ctx,
+                playing ? "SEDANG DIPUTAR" : "DIJEDA",
+                playing ? "NOW PLAYING" : "PAUSED") + " · " + appName.toUpperCase(Locale.ROOT));
         eqView.setAccentColor(accent);
         eqView.setPlaying(playing);
         eqView.setAlpha(playing ? 1f : 0.55f);

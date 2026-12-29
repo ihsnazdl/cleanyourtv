@@ -923,7 +923,8 @@ public class LyricsActivity extends Activity {
 
         String pkg = activeController.getPackageName();
         String app = resolveProviderLabel(pkg);
-        sourceBadge.setText((playing ? "NOW PLAYING" : "PAUSED") + " · " + app);
+        sourceBadge.setText(L(playing ? "SEDANG DIPUTAR" : "DIJEDA",
+                playing ? "NOW PLAYING" : "PAUSED") + " · " + app);
         if (!title.isEmpty()) titleView.setText(title);
         artistView.setText(artist);
 

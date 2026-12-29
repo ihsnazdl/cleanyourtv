@@ -297,7 +297,9 @@ final class SpeedTestDialog {
         LinearLayout hdr = new LinearLayout(act);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView eyebrow = label(act, "SPEEDTEST · KONEKSI INTERNET TV", 10.5f, 700, 0xFF7DD3FC);
+        TextView eyebrow = label(act, LauncherLocale.pick(act,
+                "UJI KECEPATAN · KONEKSI INTERNET TV",
+                "SPEED TEST · TV INTERNET CONNECTION"), 10.5f, 700, 0xFF7DD3FC);
         eyebrow.setLetterSpacing(0.16f);
         eyebrow.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         hdr.addView(eyebrow);

@@ -157,19 +157,21 @@ final class PrayerHome {
     private volatile String lastSyncedAddonSig = "";
     private boolean observing;
 
-    /** One Asmaul Husna entry (live from MyQuran v2 + AlAdhan 99 Names API). */
+    /** One Asmaul Husna entry (live from MyQuran v2 + jsDelivr 99 explanations + AlAdhan EN). */
     static final class HusnaItem {
         final int number;
         final String arabic;
         final String latin;
         final String meaningId;
+        final String descId;
         final String meaningEn;
 
-        HusnaItem(int number, String arabic, String latin, String meaningId, String meaningEn) {
+        HusnaItem(int number, String arabic, String latin, String meaningId, String descId, String meaningEn) {
             this.number = number;
             this.arabic = arabic == null ? "" : arabic;
             this.latin = latin == null ? "" : latin;
             this.meaningId = meaningId == null ? "" : meaningId;
+            this.descId = (descId == null || descId.isEmpty()) ? this.meaningId : descId;
             this.meaningEn = meaningEn == null ? "" : meaningEn;
         }
     }
@@ -192,32 +194,32 @@ final class PrayerHome {
     }
 
     private static final HusnaItem[] HUSNA_SEED = {
-            new HusnaItem(1, "الرَّحْمَنُ", "Ar-Rahmaan",
-                    "Yang Maha Pengasih — pemberi kenikmatan yang agung dan pengasih di dunia.",
+            new HusnaItem(1, "الرَّحْمَنُ", "Ar-Rahmaan", "Yang Maha Pemurah",
+                    "Maha Pengasih, yaitu pemberi kenikmatan yang agung-agung dan pengasih di dunia.",
                     "The Most Merciful — Giver of boundless grace and blessings in this world."),
-            new HusnaItem(2, "الرَّحِيمُ", "Ar-Rahiim",
-                    "Yang Maha Penyayang — melimpahkan kasih sayang khusus bagi orang beriman.",
+            new HusnaItem(2, "الرَّحِيمُ", "Ar-Rahiim", "Yang Maha Penyayang",
+                    "Maha Penyayang, yaitu pemberi kenikmatan yang tiada tara dan penyayang bagi orang beriman di akhirat.",
                     "The Especially Merciful — Bestower of eternal mercy upon the believers."),
-            new HusnaItem(3, "الْمَلِكُ", "Al-Malik",
-                    "Yang Maha Merajai — Penguasa mutlak langit, bumi, dan seluruh alam semesta.",
+            new HusnaItem(3, "الْمَلِكُ", "Al-Malik", "Yang Maha Merajai",
+                    "Maha Merajai, yaitu Penguasa mutlak langit, bumi, dan seluruh alam semesta.",
                     "The Sovereign Lord — Absolute King over the heavens and the earth."),
-            new HusnaItem(4, "الْقُدُّوسُ", "Al-Qudduus",
-                    "Yang Maha Suci — bersih dari segala sifat kekurangan dan cela.",
+            new HusnaItem(4, "الْقُدُّوسُ", "Al-Qudduus", "Yang Maha Suci",
+                    "Maha Suci, yaitu tersucikan dari segala sifat kekurangan dan segala cela.",
                     "The Most Sacred — Pure and free from every imperfection."),
-            new HusnaItem(5, "السَّلَامُ", "As-Salaam",
-                    "Yang Maha Memberi Kesejahteraan — sumber kedamaian dan keselamatan.",
+            new HusnaItem(5, "السَّلَامُ", "As-Salaam", "Yang Maha Memberi Kesejahteraan",
+                    "Maha Sejahtera, yaitu sumber kedamaian, ketenteraman, dan keselamatan seluruh makhluk.",
                     "The Giver of Peace — Source of tranquility and safety for creation."),
-            new HusnaItem(14, "الْغَفَّارُ", "Al-Ghaffaar",
-                    "Yang Maha Pengampun — senantiasa mengampuni dosa hamba yang bertaubat.",
+            new HusnaItem(14, "الْغَفَّارُ", "Al-Ghaffaar", "Yang Maha Pengampun",
+                    "Maha Pengampun, yaitu senantiasa menutupi dan mengampuni dosa hamba yang bertaubat.",
                     "The Ever-Forgiving — Continually forgiving those who turn in repentance."),
-            new HusnaItem(17, "الرَّزَّاقُ", "Ar-Razzaaq",
-                    "Yang Maha Pemberi Rezeki — menjamin rezeki bagi seluruh makhluk-Nya.",
+            new HusnaItem(17, "الرَّزَّاقُ", "Ar-Razzaaq", "Yang Maha Pemberi Rezeki",
+                    "Maha Pemberi Rezeki, yaitu yang menjamin dan melapangkan rezeki bagi seluruh makhluk-Nya.",
                     "The Provider — Sustainer of every living creature."),
-            new HusnaItem(47, "الْوَدُودُ", "Al-Waduud",
-                    "Yang Maha Mengasihi — mencintai hamba-hamba-Nya yang berbuat kebaikan.",
+            new HusnaItem(47, "الْوَدُودُ", "Al-Waduud", "Yang Maha Mengasihi",
+                    "Maha Mengasihi, yaitu mencintai hamba-hamba-Nya yang beriman dan berbuat kebaikan.",
                     "The Most Loving — Overflowing with love for His righteous servants."),
-            new HusnaItem(52, "الْوَكِيلُ", "Al-Wakiil",
-                    "Yang Maha Memelihara — sebaik-baik tempat berserah diri dan bertawakal.",
+            new HusnaItem(52, "الْوَكِيلُ", "Al-Wakiil", "Yang Maha Memelihara",
+                    "Maha Memelihara, yaitu sebaik-baik tempat berserah diri, mengurus, dan melindungi segala urusan.",
                     "The Trustee — Best Disposer of all affairs for those who rely on Him.")
     };
 
@@ -335,7 +337,7 @@ final class PrayerHome {
         husnaFetching = true;
         io.execute(() -> {
             try {
-                // 1. Official MyQuran v2 API: all 99 Asmaul Husna (Arabic + Latin + Indonesian)
+                // 1. Official MyQuran v2 API: all 99 Asmaul Husna (Arabic + Latin + short Indonesian meaning)
                 java.util.LinkedHashMap<Integer, HusnaItem> map = new java.util.LinkedHashMap<>();
                 String idRaw = httpGet("https://api.myquran.com/v2/husna/semua");
                 if (idRaw != null) {
@@ -349,12 +351,36 @@ final class PrayerHome {
                             String lat = o.optString("latin", "").trim();
                             String indo = o.optString("indo", "").trim();
                             if (no > 0 && !ar.isEmpty() && !lat.isEmpty()) {
-                                map.put(no, new HusnaItem(no, ar, lat, indo, ""));
+                                map.put(no, new HusnaItem(no, ar, lat, indo, "", ""));
                             }
                         }
                     }
                 }
-                // 2. Official AlAdhan API: all 99 Names English meanings (merges cleanly with MyQuran!)
+                // 2. Live jsDelivr CDN: full Indonesian explanations ("keterangan") for all 99 Asmaul Husna!
+                String expRaw = httpGet("https://cdn.jsdelivr.net/gh/Terror-Machine/random@master/asmaulhusna.json");
+                if (expRaw == null) {
+                    expRaw = httpGet("https://cdn.jsdelivr.net/gh/RizkyFirman00/AsmaulHusna_app@master/assets/data/asmaul_husna.json");
+                }
+                if (expRaw != null && expRaw.trim().startsWith("[")) {
+                    JSONArray arr = new JSONArray(expRaw);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        int no = o.optInt("number", o.optInt("urutan", o.optInt("id", i + 1)));
+                        String ket = o.optString("keterangan", o.optString("penjelasan", "")).trim();
+                        String mean = o.optString("meaning", o.optString("arti", "")).trim();
+                        String lat = o.optString("name", o.optString("latin", "")).trim();
+                        if (no <= 0 || ket.isEmpty()) continue;
+                        HusnaItem prev = map.get(no);
+                        if (prev != null) {
+                            String mId = !mean.isEmpty() ? mean : prev.meaningId;
+                            map.put(no, new HusnaItem(no, prev.arabic, prev.latin, mId, ket, prev.meaningEn));
+                        } else if (!lat.isEmpty()) {
+                            map.put(no, new HusnaItem(no, o.optString("arab", ""), lat, mean, ket, ""));
+                        }
+                    }
+                }
+                // 3. Official AlAdhan API: all 99 Names English meanings (merges cleanly with MyQuran + jsDelivr!)
                 String enRaw = httpGet("https://api.aladhan.com/v1/asmaAlHusna");
                 if (enRaw != null) {
                     JSONArray arr = new JSONObject(enRaw).optJSONArray("data");
@@ -369,9 +395,9 @@ final class PrayerHome {
                             String enM = enObj != null ? enObj.optString("meaning", "").trim() : "";
                             HusnaItem prev = map.get(no);
                             if (prev != null) {
-                                map.put(no, new HusnaItem(no, prev.arabic, prev.latin, prev.meaningId, enM));
+                                map.put(no, new HusnaItem(no, prev.arabic, prev.latin, prev.meaningId, prev.descId, enM));
                             } else if (no > 0 && !ar.isEmpty() && !lat.isEmpty()) {
-                                map.put(no, new HusnaItem(no, ar, lat, enM, enM));
+                                map.put(no, new HusnaItem(no, ar, lat, enM, enM, enM));
                             }
                         }
                     }
@@ -381,7 +407,7 @@ final class PrayerHome {
                     HUSNA_POOL.clear();
                     HUSNA_POOL.addAll(fresh);
                     lastHusnaFetchMs = System.currentTimeMillis();
-                    Log.i(TAG, "Loaded " + fresh.size() + " live Asmaul Husna (MyQuran + AlAdhan)");
+                    Log.i(TAG, "Loaded " + fresh.size() + " live Asmaul Husna with explanations (MyQuran + jsDelivr + AlAdhan)");
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "Asmaul Husna live fetch skipped: " + t.getMessage());
@@ -415,7 +441,7 @@ final class PrayerHome {
                                 if (h == null) continue;
                                 int num = h.optInt("hadithnumber", 0);
                                 String txt = h.optString("text", "").trim();
-                                if (num > 0 && !txt.isEmpty()) enMap.put(num, extractConciseQuote(txt));
+                                if (num > 0 && !txt.isEmpty()) enMap.put(num, extractHadithMatn(txt, false));
                             }
                         }
                     }
@@ -431,10 +457,10 @@ final class PrayerHome {
                             try { no = Integer.parseInt(o.optString("no", "0").trim()); } catch (Throwable ignored) {}
                             String judul = o.optString("judul", "").trim();
                             String indo = o.optString("indo", "").trim();
-                            String snippetId = extractConciseQuote(indo);
-                            if (snippetId.length() < 24) continue;
+                            String snippetId = extractHadithMatn(indo, true);
+                            if (snippetId.length() < 18) continue;
                             String snippetEn = enMap.get(no);
-                            if (snippetEn == null || snippetEn.length() < 20) snippetEn = snippetId;
+                            if (snippetEn == null || snippetEn.length() < 18) snippetEn = snippetId;
                             String srcId = "Hadis Arba'in #" + no + (judul.isEmpty() ? "" : " · " + judul);
                             String srcEn = "Hadith Nawawi #" + no;
                             liveHadiths.add(new QuoteItem("HADIS",
@@ -466,29 +492,52 @@ final class PrayerHome {
         });
     }
 
-    private static String extractConciseQuote(String raw) {
+    /**
+     * Cleanly extracts the actual spoken matn (Prophetic quote) from Indonesian/English Hadith text.
+     * NEVER splits on single apostrophes (‘ or ') used in Arabic transliteration (e.g. radhiyallahu ‘anhu),
+     * skips narrator chains before "bersabda:" / "said:", and rejects narrator fragments.
+     */
+    private static String extractHadithMatn(String raw, boolean isIndonesian) {
         if (raw == null) return "";
         String s = raw.replace('\n', ' ').replace('\r', ' ').replaceAll("\\s+", " ").trim();
-        // Prefer quoted matn (direct speech of the Prophet SAW) if present
-        int q1 = s.indexOf('“');
-        if (q1 < 0) q1 = s.indexOf('"');
-        if (q1 < 0) q1 = s.indexOf('‘');
-        if (q1 >= 0 && q1 < s.length() - 25) {
-            String after = s.substring(q1 + 1).trim();
-            int q2 = after.indexOf('”');
-            if (q2 < 0) q2 = after.indexOf('"');
-            if (q2 < 0) q2 = after.indexOf('’');
-            if (q2 >= 24) s = after.substring(0, q2).trim();
-            else s = after;
+        String lower = s.toLowerCase(Locale.ROOT);
+        int cut = -1;
+        String[] markers = isIndonesian
+                ? new String[]{"bersabda:", "bersabda,", "sabdanya:", "berfirman:"}
+                : new String[]{"said:", "said,", "replied:", "saying:"};
+        for (String m : markers) {
+            int idx = lower.lastIndexOf(m);
+            if (idx > cut) cut = idx + m.length();
         }
-        s = s.replaceAll("^[“\"'‘]+|[”\"'’]+$", "").trim();
-        if (s.length() > 142) {
-            int dot = s.indexOf(". ", 45);
-            if (dot > 0 && dot <= 140) {
+        if (cut > 0 && cut < s.length() - 12) {
+            s = s.substring(cut).trim();
+        }
+        // Extract strictly inside double quotes (“ ” "), ignoring single apostrophes (‘ ’ ')
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("[“”\"]([^“”\"]{16,})[“”\"]").matcher(s);
+        if (matcher.find()) {
+            s = matcher.group(1).trim();
+        } else {
+            s = s.replaceAll("^[“”\"\\s]+|[“”\"\\s]+$", "").trim();
+        }
+        // Strip trailing (HR. ...) or Diriwayatkan oleh ...
+        s = s.replaceAll("\\s*\\(HR\\.[^)]*\\)\\.?\\s*$", "").trim();
+        s = s.replaceAll("(?i)\\s*Diriwayatkan oleh.*$", "").trim();
+        // Guard against narrator/sanad fragments leaking into the quote
+        String head = s.toLowerCase(Locale.ROOT);
+        if (head.length() > 55) head = head.substring(0, 55);
+        if (s.length() < 16 || s.endsWith(":") || Character.isLowerCase(s.charAt(0))
+                || head.contains("anhu") || head.contains("radhiyallahu")
+                || head.startsWith("dari ") || head.contains("berkata kepada nabi")
+                || head.contains("aku mendengar")) {
+            return "";
+        }
+        if (s.length() > 138) {
+            int dot = s.indexOf(". ", 38);
+            if (dot > 0 && dot <= 136) {
                 s = s.substring(0, dot + 1).trim();
             } else {
-                int sp = s.lastIndexOf(' ', 138);
-                s = (sp > 40 ? s.substring(0, sp) : s.substring(0, 138)).trim() + "…";
+                int sp = s.lastIndexOf(' ', 134);
+                s = (sp > 40 ? s.substring(0, sp) : s.substring(0, 134)).trim() + "…";
             }
         }
         return s;

@@ -2087,8 +2087,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         // Expand-on-focus pills: Google Search, Gemini AI, Pengingat TV, Control Center & Setelan Android show compact icons at rest and expand smoothly on focus.
         if (!cfg.topMenu) {
+            assistFullLabel = LauncherLocale.pick(this, "Pencarian Google", "Google Search");
+            storageFullLabel = LauncherLocale.pick(this, "Penyimpanan", "Storage");
+            dreamFullLabel = LauncherLocale.pick(this, "Penghemat Layar", "Screensaver");
+            geminiFullLabel = LauncherLocale.pick(this, "Asisten AI Gemini", "Gemini AI");
+            reminderFullLabel = LauncherLocale.pick(this, "Aplikasi Terbaru", "Recent Apps");
+            controlCenterFullLabel = LauncherLocale.pick(this, "Pusat Kontrol", "Control Center");
             wifiFullLabel = btnWifi.getText();
-            settingsFullLabel = "Setelan Android";
+            settingsFullLabel = LauncherLocale.pick(this, "Setelan Android", "Android Settings");
             ((TextView) btnAssist).setSingleLine(true);
             ((TextView) btnGemini).setSingleLine(true);
             ((TextView) btnReminder).setSingleLine(true);
@@ -6424,13 +6430,29 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 prayerHusnaKicker.setText("ASMAUL HUSNA  ·  " + h.number + " / 99");
             }
             if (prayerHusnaTitle != null) {
-                prayerHusnaTitle.setText(h.number + ". " + h.latin);
+                String shortMean = LauncherLocale.isIndonesian(this)
+                        ? h.meaningId : (!h.meaningEn.isEmpty() ? h.meaningEn : h.meaningId);
+                String titleLine = h.number + ". " + h.latin;
+                if (shortMean != null && !shortMean.isEmpty()) {
+                    android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(titleLine);
+                    int st = sb.length();
+                    sb.append("  ·  ").append(shortMean);
+                    sb.setSpan(new android.text.style.ForegroundColorSpan(0xCCFDE68A), st, sb.length(),
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.setSpan(new android.text.style.RelativeSizeSpan(0.76f), st, sb.length(),
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    prayerHusnaTitle.setText(sb);
+                } else {
+                    prayerHusnaTitle.setText(titleLine);
+                }
+                Marquee.apply(prayerHusnaTitle);
             }
             if (prayerHusnaMeaning != null) {
-                String mTxt = LauncherLocale.isIndonesian(this)
-                        ? (!h.meaningId.isEmpty() ? h.meaningId : h.meaningEn)
-                        : (!h.meaningEn.isEmpty() ? h.meaningEn : h.meaningId);
-                prayerHusnaMeaning.setText(mTxt);
+                String descTxt = LauncherLocale.isIndonesian(this)
+                        ? (!h.descId.isEmpty() ? h.descId : h.meaningId)
+                        : (!h.meaningEn.isEmpty() ? h.meaningEn : h.descId);
+                String prefix = LauncherLocale.pick(this, "Penjelasan: ", "Meaning: ");
+                prayerHusnaMeaning.setText(prefix + descTxt);
             }
             if (prayerHusnaArabic != null) {
                 prayerHusnaArabic.setText(h.arabic);
@@ -6725,7 +6747,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     LauncherLocale.pick(this, "Memindai Screen Time, Storage & Kuota...",
                             "Scanning Screen Time, Storage & Data..."));
         } else if (monitorSlide == 0) {
-            monitorKicker.setText(LauncherLocale.pick(this, "SCREEN TIME  ·  HARI INI", "SCREEN TIME  ·  TODAY"));
+            monitorKicker.setText(LauncherLocale.pick(this, "WAKTU LAYAR  ·  HARI INI", "SCREEN TIME  ·  TODAY"));
             String totalStr = s.usageAccessGranted
                     ? SystemMonitor.formatDuration(s.totalScreenTimeMs) : LauncherLocale.pick(this, "Izin", "Permit");
             monitorTotal.setText(s.usageAccessGranted ? totalStr : LauncherLocale.pick(this, "Aktifkan Izin", "Grant Access"));
@@ -8215,13 +8237,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (apps.get(i)[1].equals(current)) checked = i + 1;
         }
         new android.app.AlertDialog.Builder(this)
-                .setTitle(LauncherLocale.pick(this, "Start on Boot (Buka Aplikasi Saat TV Nyala)", "Start on Boot"))
+                .setTitle(LauncherLocale.pick(this, "Buka Saat Boot (Otomatis Saat TV Nyala)", "Start on Boot"))
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
                     if (which == 0) {
                         prefs.edit().putString(OpenOnStart.KEY, "").apply();
                         Toast.makeText(this, LauncherLocale.pick(this,
-                                "Start on Boot dimatikan (buka Beranda)", "Start on Boot disabled"), Toast.LENGTH_SHORT).show();
+                                "Buka Saat Boot dimatikan (tetap di Beranda)", "Start on Boot disabled"), Toast.LENGTH_SHORT).show();
                     } else {
                         String pickedPkg = apps.get(which - 1)[1];
                         String pickedName = apps.get(which - 1)[0];
