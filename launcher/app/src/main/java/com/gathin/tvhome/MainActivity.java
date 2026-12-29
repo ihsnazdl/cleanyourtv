@@ -2696,9 +2696,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
-    /** Hides the glass when focus leaves the tiles (added in onCreate, removed in onDestroy). */
+    /** Hides the glass when focus leaves app tiles and channel cards (added in onCreate, removed in onDestroy). */
     private final ViewTreeObserver.OnGlobalFocusChangeListener glassFocusListener = (oldF, newF) -> {
-        boolean onTile = newF != null && newF.getId() == R.id.card;
+        boolean onTile = newF != null && (newF.getId() == R.id.card || newF.getId() == R.id.programCard);
         if (!onTile) hideGlass();
     };
 
@@ -4460,6 +4460,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 ambient.setAlpha(1f);
             }
         }
+        glass.animate().cancel();
         if (!glassShown) {
             springX.cancel();
             springY.cancel();
@@ -4473,7 +4474,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             springY.cancel();
             glass.setTranslationX(x);
             glass.setTranslationY(y);
+            glass.setAlpha(1f);
         } else {
+            if (glass.getAlpha() < 1f) glass.animate().alpha(1f).setDuration(140).start();
             springX.animateToFinalPosition(x - glassScrollShiftX);
             springY.animateToFinalPosition(y - glassScrollShift);
         }
@@ -5368,7 +5371,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (sparkleShelf == null || sparkleShelf.getVisibility() != View.VISIBLE || sparkleShelfAdapter == null) return;
         int count = sparkleShelfAdapter.getItemCount();
         if (count <= 0) return;
-        hideGlass();
         final int targetPos = Math.max(0, Math.min(lastSparklePos, count - 1));
         if (focusListItemAt(sparkleShelfList, targetPos)) return;
         sparkleShelfList.scrollToPosition(targetPos);
