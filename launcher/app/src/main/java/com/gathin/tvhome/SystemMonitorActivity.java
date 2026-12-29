@@ -204,7 +204,11 @@ public final class SystemMonitorActivity extends Activity {
         trlp.bottomMargin = dp(12);
         tabRow.setLayoutParams(trlp);
 
-        String[] names = {"Screen Time", "Storage Per App", "Kuota Per App"};
+        String[] names = {
+                L("Waktu Layar", "Screen Time"),
+                L("Penyimpanan", "Storage"),
+                L("Kuota Data", "Data Usage")
+        };
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             TextView tab = tv(names[i], 13f, 600, Color.WHITE);

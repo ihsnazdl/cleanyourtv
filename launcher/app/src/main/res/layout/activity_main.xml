@@ -697,7 +697,7 @@
                 android:gravity="center_vertical" />
         </LinearLayout>
 
-        <!-- Slide 2: Left-aligned Short Qur'anic verse (Arabic) + Indonesian translation -->
+        <!-- Slide 2: Left-aligned Short Qur'anic verse (Arabic) + translation with smooth vertical auto-scroll -->
         <LinearLayout
             android:id="@+id/prayerAyahGroup"
             android:layout_width="match_parent"
@@ -739,40 +739,57 @@
                     android:textAllCaps="true" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/prayerAyahArabic"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:gravity="left"
-                android:textDirection="rtl"
-                android:maxLines="2"
-                android:lineSpacingExtra="0dp"
-                android:textColor="#FFFFFFFF"
-                android:shadowColor="#CC000000"
-                android:shadowDy="1"
-                android:shadowRadius="4"
-                android:textSize="14.5sp"
-                android:includeFontPadding="false" />
-
-            <TextView
-                android:id="@+id/prayerAyahTranslation"
+            <ScrollView
+                android:id="@+id/prayerAyahScroll"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:layout_marginTop="2dp"
-                android:gravity="start|center_vertical"
-                android:maxLines="4"
-                android:lineSpacingExtra="0.5dp"
-                android:textColor="#E6FFFFFF"
-                android:shadowColor="#C0000000"
-                android:shadowDy="1"
-                android:shadowRadius="4.5"
-                android:textSize="10sp"
-                android:fontFamily="@string/font_regular" />
+                android:layout_marginTop="3dp"
+                android:fillViewport="true"
+                android:focusable="false"
+                android:scrollbars="none"
+                android:overScrollMode="never"
+                android:requiresFadingEdge="vertical"
+                android:fadingEdgeLength="10dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/prayerAyahArabic"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="left"
+                        android:textDirection="rtl"
+                        android:lineSpacingExtra="1dp"
+                        android:textColor="#FFFFFFFF"
+                        android:shadowColor="#CC000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="4"
+                        android:textSize="15.5sp"
+                        android:includeFontPadding="false" />
+
+                    <TextView
+                        android:id="@+id/prayerAyahTranslation"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:gravity="start"
+                        android:lineSpacingExtra="1.5dp"
+                        android:textColor="#E6FFFFFF"
+                        android:shadowColor="#C0000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="4.5"
+                        android:textSize="11.5sp"
+                        android:fontFamily="@string/font_regular" />
+                </LinearLayout>
+            </ScrollView>
         </LinearLayout>
 
-        <!-- Slide 3: Asmaul Husna (99 Names of Allah — Arabic + Latin + Meaning) -->
+        <!-- Slide 3: Asmaul Husna (99 Names of Allah — Arabic + Latin + full explanation with smooth auto-scroll) -->
         <LinearLayout
             android:id="@+id/prayerHusnaGroup"
             android:layout_width="match_parent"
@@ -814,16 +831,18 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="3dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
 
                 <LinearLayout
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:layout_marginEnd="10dp"
+                    android:gravity="center_vertical"
                     android:orientation="vertical">
 
                     <TextView
@@ -831,37 +850,52 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:singleLine="true"
-                        android:ellipsize="end"
+                        android:ellipsize="marquee"
+                        android:marqueeRepeatLimit="marquee_forever"
+                        android:scrollHorizontally="true"
                         android:textColor="#FFFFFFFF"
                         android:shadowColor="#CC000000"
                         android:shadowDy="1"
                         android:shadowRadius="4"
-                        android:textSize="14.5sp"
+                        android:textSize="14sp"
                         android:fontFamily="@string/font_medium"
                         android:includeFontPadding="false" />
 
-                    <TextView
-                        android:id="@+id/prayerHusnaMeaning"
+                    <ScrollView
+                        android:id="@+id/prayerHusnaScroll"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:maxLines="4"
-                        android:lineSpacingExtra="0.5dp"
-                        android:textColor="#E6FFFFFF"
-                        android:shadowColor="#C0000000"
-                        android:shadowDy="1"
-                        android:shadowRadius="4.5"
-                        android:textSize="10sp"
-                        android:fontFamily="@string/font_regular" />
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:layout_marginTop="3dp"
+                        android:fillViewport="true"
+                        android:focusable="false"
+                        android:scrollbars="none"
+                        android:overScrollMode="never"
+                        android:requiresFadingEdge="vertical"
+                        android:fadingEdgeLength="8dp">
+
+                        <TextView
+                            android:id="@+id/prayerHusnaMeaning"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical|start"
+                            android:lineSpacingExtra="1.5dp"
+                            android:textColor="#E6FFFFFF"
+                            android:shadowColor="#C0000000"
+                            android:shadowDy="1"
+                            android:shadowRadius="4.5"
+                            android:textSize="11.5sp"
+                            android:fontFamily="@string/font_regular" />
+                    </ScrollView>
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/prayerHusnaArabic"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:minWidth="88dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
+                    android:minWidth="86dp"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
                     android:paddingTop="6dp"
                     android:paddingBottom="6dp"
                     android:gravity="center"
@@ -876,7 +910,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Slide 4: Daily Islamic Quote (HADIS / SAHABAT / ULAMA) -->
+        <!-- Slide 4: Daily Islamic Quote (HADIS / SAHABAT / ULAMA) with crisp 12.5sp font & gentle auto-scroll -->
         <LinearLayout
             android:id="@+id/prayerQuoteGroup"
             android:layout_width="match_parent"
@@ -930,27 +964,38 @@
                     android:textAllCaps="true" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/prayerQuoteText"
+            <ScrollView
+                android:id="@+id/prayerQuoteScroll"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:layout_marginTop="2dp"
-                android:gravity="start|center_vertical"
-                android:maxLines="4"
-                android:lineSpacingExtra="0.5dp"
-                android:textColor="#FFFFFFFF"
-                android:shadowColor="#CC000000"
-                android:shadowDy="1"
-                android:shadowRadius="4"
-                android:textSize="11sp"
-                android:fontFamily="@string/font_medium" />
+                android:layout_marginTop="3dp"
+                android:fillViewport="true"
+                android:focusable="false"
+                android:scrollbars="none"
+                android:overScrollMode="never"
+                android:requiresFadingEdge="vertical"
+                android:fadingEdgeLength="8dp">
+
+                <TextView
+                    android:id="@+id/prayerQuoteText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical|start"
+                    android:lineSpacingExtra="1.5dp"
+                    android:textColor="#FFFFFFFF"
+                    android:shadowColor="#CC000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="4"
+                    android:textSize="12.5sp"
+                    android:fontFamily="@string/font_medium" />
+            </ScrollView>
 
             <TextView
                 android:id="@+id/prayerQuoteSource"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="2dp"
                 android:singleLine="true"
                 android:ellipsize="marquee"
                 android:marqueeRepeatLimit="marquee_forever"
@@ -959,7 +1004,7 @@
                 android:shadowColor="#C0000000"
                 android:shadowDy="1"
                 android:shadowRadius="4"
-                android:textSize="10sp"
+                android:textSize="10.5sp"
                 android:fontFamily="@string/font_regular" />
         </LinearLayout>
 

@@ -282,6 +282,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private LinearLayout racePager;
     private View prayerPanel, prayerBar, prayerAyahBar, prayerHusnaBar, prayerQuoteBar;
     private View prayerScheduleGroup, prayerAyahGroup, prayerHusnaGroup, prayerQuoteGroup;
+    private android.widget.ScrollView prayerAyahScroll, prayerHusnaScroll, prayerQuoteScroll;
+    private android.animation.ObjectAnimator prayerAutoScrollAnim;
+    private Runnable prayerAutoScrollStart;
     private TextView prayerKicker, prayerHeadline, prayerCountdown;
     private LinearLayout prayerPillsRow;
     private final LinearLayout[] prayerPillViews = new LinearLayout[5];
@@ -1241,6 +1244,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         prayerAyahGroup = findViewById(R.id.prayerAyahGroup);
         prayerHusnaGroup = findViewById(R.id.prayerHusnaGroup);
         prayerQuoteGroup = findViewById(R.id.prayerQuoteGroup);
+        prayerAyahScroll = findViewById(R.id.prayerAyahScroll);
+        prayerHusnaScroll = findViewById(R.id.prayerHusnaScroll);
+        prayerQuoteScroll = findViewById(R.id.prayerQuoteScroll);
         prayerBar = findViewById(R.id.prayerBar);
         prayerAyahBar = findViewById(R.id.prayerAyahBar);
         prayerHusnaBar = findViewById(R.id.prayerHusnaBar);
@@ -1840,7 +1846,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             public String wifiStatus() {
                 String raw = wifiFullLabel != null ? wifiFullLabel.toString().trim() : "";
                 raw = raw.replace("VPN", "").trim();
-                return raw.isEmpty() ? "Wi-Fi & Jaringan" : raw;
+                return raw.isEmpty() ? LauncherLocale.pick(MainActivity.this, "Wi-Fi & Jaringan", "Network") : raw;
             }
             @Override
             public boolean vpnActive() {
@@ -1848,16 +1854,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             @Override
             public String storageStatus() {
-                if (stats != null && stats.getText() != null) {
-                    String s = stats.getText().toString();
-                    int idx = s.indexOf("Penyimpanan");
-                    if (idx >= 0) return s.substring(idx).replace("Penyimpanan", "").trim();
+                try {
+                    android.os.StatFs sf = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+                    return LauncherLocale.pick(MainActivity.this, "Sisa ", "Free ")
+                            + SystemMonitor.formatBytes(sf.getAvailableBytes());
+                } catch (Throwable ignored) {
+                    return LauncherLocale.pick(MainActivity.this, "Ruang perangkat", "Device storage");
                 }
-                return "Ruang perangkat";
             }
             @Override
             public String ramStatus() {
-                return "Sisa " + TvBooster.availMb(MainActivity.this) + " MB";
+                return LauncherLocale.pick(MainActivity.this, "Sisa ", "Free ")
+                        + TvBooster.availMb(MainActivity.this) + " MB";
             }
             @Override
             public String weatherStatus() {
@@ -2619,6 +2627,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         handler.removeCallbacks(movieRotateTick);
         handler.removeCallbacks(monitorRotateTick);
         handler.removeCallbacks(prayerRotateTick);
+        stopPrayerAutoScroll();
         if (spotlightTask != null) {
             handler.removeCallbacks(spotlightTask);
             spotlightTask = null;
@@ -6349,6 +6358,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void updatePrayerPanel() {
         handler.removeCallbacks(prayerRotateTick);
+        stopPrayerAutoScroll();
         if (prayerPanel == null || prayerHome == null) return;
         PrayerHome.Data d = prayerHome.data();
         if (d == null) {
@@ -6409,12 +6419,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (prayerAyahArabic != null) {
                 prayerAyahArabic.setTextColor(darkInk ? 0xFA0B0F17 : 0xFFFFFFFF);
                 prayerAyahArabic.setText(ayah[0]);
-                applyAdaptiveTextSize(prayerAyahArabic, ayah[0], 15f, 11.5f, 42, 115);
             }
             if (prayerAyahTranslation != null) {
                 prayerAyahTranslation.setTextColor(darkInk ? 0xCC0B0F17 : 0xE6FFFFFF);
                 prayerAyahTranslation.setText(ayah[1]);
-                applyAdaptiveTextSize(prayerAyahTranslation, ayah[1], 10.8f, 8.6f, 80, 175);
             }
         }
 
@@ -6457,7 +6465,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         : (!h.meaningEn.isEmpty() ? h.meaningEn : h.descId);
                 String fullDesc = LauncherLocale.pick(this, "Penjelasan: ", "Meaning: ") + descTxt;
                 prayerHusnaMeaning.setText(fullDesc);
-                applyAdaptiveTextSize(prayerHusnaMeaning, fullDesc, 10.5f, 8.4f, 70, 165);
             }
             if (prayerHusnaArabic != null) {
                 prayerHusnaArabic.setText(h.arabic);
@@ -6505,7 +6512,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (prayerQuoteText != null) {
                 String qt = LauncherLocale.isIndonesian(this) ? q.textId : q.textEn;
                 prayerQuoteText.setText(qt);
-                applyAdaptiveTextSize(prayerQuoteText, qt, 11.8f, 8.6f, 75, 195);
             }
             if (prayerQuoteSource != null) {
                 prayerQuoteSource.setTextColor(qCol);
@@ -6532,6 +6538,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             animateWidgetSlide(prayerPanel);
         }
         if (lunar) lunarDate.setText(PrayerHome.hijriToday(d));
+        stopPrayerAutoScroll();
+        android.widget.ScrollView activeSv = prayerSlide == 1 ? prayerAyahScroll
+                : (prayerSlide == 2 ? prayerHusnaScroll : (prayerSlide == 3 ? prayerQuoteScroll : null));
+        if (activeSv != null) {
+            activeSv.scrollTo(0, 0);
+        }
         if (!stopped) {
             int slideSec = PrayerHome.getSlideScheduleSec(this);
             if (slideSec > 0) {
@@ -6542,24 +6554,60 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 long remaining = Math.max(250L, targetMs - elapsed);
                 handler.postDelayed(prayerRotateTick, remaining);
             }
+            if (activeSv != null) {
+                final android.widget.ScrollView sv = activeSv;
+                final int slideSecFinal = slideSec;
+                sv.post(() -> startPrayerAutoScrollIfOverflow(sv, slideSecFinal));
+            }
         }
     }
 
-    /** Dynamically scales Prayer widget text size so long verses, explanations & quotes never truncate. */
-    private static void applyAdaptiveTextSize(TextView tv, String text, float maxSp, float minSp,
-                                              int softLen, int hardLen) {
-        if (tv == null) return;
-        int len = text == null ? 0 : text.length();
-        float sp;
-        if (len <= softLen) {
-            sp = maxSp;
-        } else if (len >= hardLen) {
-            sp = minSp;
-        } else {
-            float t = (float) (len - softLen) / (float) Math.max(1, hardLen - softLen);
-            sp = maxSp - t * (maxSp - minSp);
+    private void stopPrayerAutoScroll() {
+        if (prayerAutoScrollStart != null) {
+            handler.removeCallbacks(prayerAutoScrollStart);
+            prayerAutoScrollStart = null;
         }
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        if (prayerAutoScrollAnim != null) {
+            prayerAutoScrollAnim.cancel();
+            prayerAutoScrollAnim = null;
+        }
+    }
+
+    /**
+     * Keeps Prayer widget font big & couch-readable (11.5–12.5sp) with tight natural spacing;
+     * whenever a verse, Asmaul Husna explanation, or quote exceeds the visible box height,
+     * smoothly glides vertically like a gentle teleprompter so every word is 100% readable.
+     */
+    private void startPrayerAutoScrollIfOverflow(android.widget.ScrollView sv, int slideSec) {
+        if (stopped || sv == null || sv.getChildCount() == 0) return;
+        int contentH = sv.getChildAt(0).getHeight();
+        int viewH = sv.getHeight();
+        int maxScroll = contentH - viewH;
+        if (maxScroll <= Math.round(4 * density)) {
+            sv.scrollTo(0, 0);
+            return;
+        }
+        // ~22dp/sec gentle readable teleprompter speed
+        long scrollDurMs = Math.max(2600L, Math.round((maxScroll / Math.max(1f, density)) * 46f));
+        long startDelayMs = 2200L;
+        long endHoldMs = 2400L;
+        // Extend slide timer cleanly when a long text needs extra seconds to finish scrolling
+        if (slideSec > 0) {
+            long neededMs = startDelayMs + scrollDurMs + endHoldMs;
+            if (neededMs > slideSec * 1000L) {
+                handler.removeCallbacks(prayerRotateTick);
+        stopPrayerAutoScroll();
+                handler.postDelayed(prayerRotateTick, neededMs);
+            }
+        }
+        prayerAutoScrollStart = () -> {
+            if (stopped || sv.getVisibility() != View.VISIBLE) return;
+            prayerAutoScrollAnim = android.animation.ObjectAnimator.ofInt(sv, "scrollY", 0, maxScroll);
+            prayerAutoScrollAnim.setDuration(scrollDurMs);
+            prayerAutoScrollAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+            prayerAutoScrollAnim.start();
+        };
+        handler.postDelayed(prayerAutoScrollStart, startDelayMs);
     }
 
     void refreshMovieHighlights() {
@@ -8286,7 +8334,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         String[] labels = new String[LauncherLocale.CHOICES.length];
         int checked = 0;
         for (int i = 0; i < LauncherLocale.CHOICES.length; i++) {
-            labels[i] = LauncherLocale.CHOICES[i][1];
+            labels[i] = i == 0
+                    ? LauncherLocale.pick(this, "Otomatis (Ikuti Sistem)", "Auto (System)")
+                    : LauncherLocale.CHOICES[i][1];
             if (LauncherLocale.CHOICES[i][0].equalsIgnoreCase(current)) checked = i;
         }
         new android.app.AlertDialog.Builder(this)

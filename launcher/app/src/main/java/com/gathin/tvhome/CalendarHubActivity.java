@@ -319,7 +319,14 @@ public final class CalendarHubActivity extends Activity {
         weekHdr.setPadding(dp(4), 0, dp(4), dp(6));
         for (int i = 0; i < 7; i++) {
             int col = i == 0 ? 0xFFFCA5A5 : (i == 5 ? 0xFF86EFAC : (i == 6 ? 0xFF93C5FD : 0xCCFFFFFF));
-            TextView w = tv(DAYS_SHORT_ID[i].toUpperCase(Locale.ROOT), 10.5f, 700, col);
+            String dayShort;
+            if (LauncherLocale.isIndonesian(this)) {
+                dayShort = DAYS_SHORT_ID[i];
+            } else {
+                java.time.DayOfWeek dow = java.time.DayOfWeek.of(i == 0 ? 7 : i);
+                dayShort = dow.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault());
+            }
+            TextView w = tv(dayShort.toUpperCase(Locale.getDefault()), 10.5f, 700, col);
             w.setGravity(Gravity.CENTER);
             w.setLetterSpacing(0.10f);
             weekHdr.addView(w, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -432,7 +439,10 @@ public final class CalendarHubActivity extends Activity {
 
     private void renderMonth(LocalDate focusDate) {
         selectedDate = focusDate;
-        monthTitleTv.setText(MONTHS_ID[shownMonth.getMonthValue()] + " " + shownMonth.getYear());
+        String monthTitle = LauncherLocale.isIndonesian(this)
+                ? MONTHS_ID[shownMonth.getMonthValue()]
+                : shownMonth.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault());
+        monthTitleTv.setText(monthTitle + " " + shownMonth.getYear());
 
         LocalDate first = shownMonth.atDay(1);
         LocalDate last = shownMonth.atEndOfMonth();

@@ -120,7 +120,7 @@ public class LiveScoreService extends Service {
         for (String[] lg : LEAGUES) {
             if (isLeagueEnabled(ctx, lg[0])) on++;
         }
-        return on + "/" + LEAGUES.length + " liga";
+        return on + "/" + LEAGUES.length + LauncherLocale.pick(ctx, " liga", " leagues");
     }
 
     static void showFilterDialog(android.app.Activity host, Runnable onSaved) {

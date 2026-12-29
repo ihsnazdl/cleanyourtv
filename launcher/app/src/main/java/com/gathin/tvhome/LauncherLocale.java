@@ -29,6 +29,14 @@ final class LauncherLocale {
     };
 
     private static final Pattern TAG = Pattern.compile("[a-z]{2,3}(-[A-Za-z0-9]{1,8})*");
+    private static final Locale DEVICE_SYSTEM_LOCALE;
+    static {
+        Locale sys = null;
+        try {
+            sys = android.content.res.Resources.getSystem().getConfiguration().locale;
+        } catch (Throwable ignored) {}
+        DEVICE_SYSTEM_LOCALE = sys != null ? sys : Locale.getDefault();
+    }
 
     // Columns per entry: {enKey, ms, ar, ja, ko, zh, vi}
     private static final String[][] PHRASES = {
@@ -177,7 +185,70 @@ final class LauncherLocale {
             {"Searching music video...", "Mencari video muzik...", "جارٍ البحث عن فيديو موسيقي...", "ミュージックビデオを検索中...", "뮤직비디오 검색 중...", "正在搜索音乐视频...", "Đang tìm video ca nhạc..."},
             {"API READY", "API SEDIA", "API جاهز", "API 準備完了", "API 준비됨", "API 就绪", "API SẴN SÀNG"},
             {"NO API KEY", "TIADA KUNCI API", "لا يوجد مفتاح API", "API キー未設定", "API 키 없음", "无 API 密钥", "CHƯA CÓ KHÓA API"},
-            {"✨ Gemini is thinking…", "✨ Gemini sedang berfikir…", "✨ Gemini يفكر…", "✨ Gemini が考えています…", "✨ Gemini가 생각 중입니다…", "✨ Gemini 正在思考…", "✨ Gemini đang suy nghĩ…"}
+            {"✨ Gemini is thinking…", "✨ Gemini sedang berfikir…", "✨ Gemini يفكر…", "✨ Gemini が考えています…", "✨ Gemini가 생각 중입니다…", "✨ Gemini 正在思考…", "✨ Gemini đang suy nghĩ…"},
+            // Complete remaining 8-language UI phrases (zero fallback leaks)
+            {"Auto (System)", "Auto (Sistem)", "تلقائي (النظام)", "自動 (システム)", "자동 (시스템)", "自动 (跟随系统)", "Tự động (Hệ thống)"},
+            {"Screen Time", "Masa Skrin", "وقت الشاشة", "スクリーンタイム", "스크린 타임", "屏幕使用时间", "Thời gian dùng"},
+            {"Data Usage", "Kuota Data", "استهلاك البيانات", "データ使用量", "데이터 사용량", "流量使用", "Dữ liệu"},
+            {"Permit", "Izin", "إذن", "権限", "권한", "权限", "Quyền"},
+            {"permit", "izin", "إذن", "権限", "권한", "权限", "quyền"},
+            {"scanning", "mengimbas", "جارٍ الفحص", "スキャン中", "스캔 중", "扫描中", "đang quét"},
+            {"Refreshing...", "Menyegarkan...", "جارٍ التحديث...", "更新中...", "새로고침 중...", "正在刷新...", "Đang làm mới..."},
+            {"No app usage recorded today", "Tiada penggunaan aplikasi hari ini", "لم يُسجل استخدام اليوم", "本日の使用記録はありません", "오늘 사용 기록 없음", "今日暂无使用记录", "Chưa có dữ liệu hôm nay"},
+            {"No data usage recorded yet", "Tiada penggunaan data direkodkan", "لم يُسجل استهلاك بيانات بعد", "データ使用記録はありません", "데이터 사용 기록 없음", "暂无流量记录", "Chưa có dữ liệu mạng"},
+            {"Press OK to enable Usage Access", "Tekan OK untuk aktifkan Akses Penggunaan", "اضغط موافق لتفعيل إذن الاستخدام", "OK で使用状況へのアクセスを許可", "OK를 눌러 사용 정보 접근 허용", "按确认键开启使用情况访问权限", "Nhấn OK để cấp quyền truy cập"},
+            {"Press OK for per-app data usage", "Tekan OK untuk butiran data aplikasi", "اضغط موافق لتفاصيل استهلاك البيانات", "OK でアプリ別データ使用量を表示", "OK를 눌러 앱별 데이터 보기", "按确认键查看应用流量详情", "Nhấn OK xem dữ liệu theo ứng dụng"},
+            {"Scanning Screen Time, Storage & Data...", "Mengimbas Masa Skrin, Storan & Data...", "جارٍ فحص وقت الشاشة والتخزين...", "使用時間・ストレージ・データをスキャン中...", "스크린 타임·저장공간·데이터 스캔 중...", "正在扫描使用时间、存储与流量...", "Đang quét thống kê thiết bị..."},
+            {"Lite Mode active (lightweight STB rendering)", "Mod Ringan aktif (paparan ringan STB)", "الوضع الخفيف نشط (أداء سلس)", "ライトモード有効 (軽量描画)", "라이트 모드 활성 (경량 렌더링)", "轻量模式已开启 (流畅渲染)", "Đã bật Chế độ Nhẹ (mượt mà)"},
+            {"Regular Mode active (full Liquid Glass effects)", "Mod Biasa aktif (kesan Kaca Cecair penuh)", "الوضع العادي نشط (تأثير الزجاج الكامل)", "通常モード有効 (フルガラス効果)", "일반 모드 활성 (전체 글래스 효과)", "标准模式已开启 (完整玻璃效果)", "Đã bật Chế độ Thường (đầy đủ hiệu ứng)"},
+            {"Notification Access is not enabled", "Akses Pemberitahuan belum diaktifkan", "لم يتم تفعيل الوصول للإشعارات", "通知へのアクセスが無効です", "알림 접근 권한이 꺼져 있습니다", "尚未开启通知访问权限", "Chưa bật quyền truy cập thông báo"},
+            {"Enable Notification Access", "Aktifkan Akses Pemberitahuan", "تفعيل الوصول للإشعارات", "通知アクセスを有効にする", "알림 접근 허용", "开启通知访问权限", "Bật quyền truy cập thông báo"},
+            {"App notifications (WhatsApp, YouTube, system, etc.) will appear here automatically.", "Pemberitahuan aplikasi akan dipaparkan secara automatik di sini.", "ستظهر إشعارات التطبيقات هنا تلقائياً.", "アプリの通知はここに自動で表示されます。", "앱 알림이 여기에 자동으로 표시됩니다.", "应用通知将自动显示在此处。", "Thông báo ứng dụng sẽ tự động hiện ở đây."},
+            {"Enable CleanYourTV notification access so incoming messages appear here.", "Aktifkan akses pemberitahuan CleanYourTV supaya mesej dipaparkan di sini.", "فعّل إذن إشعارات CleanYourTV لعرض الرسائل هنا.", "通知を表示するには CleanYourTV の通知アクセスを許可してください。", "메시지를 보려면 CleanYourTV 알림 접근을 허용하세요.", "请开启 CleanYourTV 通知权限以在此查看消息。", "Hãy bật quyền thông báo cho CleanYourTV để xem tin nhắn tại đây."},
+            {"Hold OK: Wi-Fi (Speed Test) · RAM (Auto) · Screen (Ambient) · Prayer (Test)", "Tahan OK: Wi-Fi (Uji Laju) · RAM (Auto) · Skrin (Ambient) · Solat (Uji)", "مطولاً: Wi-Fi (سرعة) · RAM (تلقائي) · شاشة · صلاة", "OK長押し: Wi-Fi(速度) · RAM(自動) · 画面 · 礼拝", "OK 길게: Wi-Fi(속도) · RAM(자동) · 화면 · 기도", "长按确认: Wi-Fi(测速) · 内存(自动) · 屏幕 · 礼拜", "Giữ OK: Wi-Fi (Tốc độ) · RAM · Màn hình · Giờ lễ"},
+            {"Play a song in Spotify / YouTube Music", "Mainkan lagu di Spotify / YouTube Music", "شغّل أغنية في Spotify / YouTube Music", "Spotify / YouTube Music で曲を再生", "Spotify / YouTube Music에서 노래 재생", "在 Spotify / YouTube Music 中播放歌曲", "Phát nhạc trên Spotify / YouTube Music"},
+            {"Multi-Source Live: TMDB, IMDb, Apple TV, TVMaze & AniList  ·  Movies, Series & Streaming Apps", "Pelbagai Sumber: TMDB, IMDb, Apple TV, TVMaze & AniList", "مصادر متعددة: TMDB و IMDb و Apple TV و TVMaze و AniList", "マルチソース: TMDB・IMDb・Apple TV・TVMaze・AniList", "멀티소스: TMDB·IMDb·Apple TV·TVMaze·AniList", "多源实时片库: TMDB、IMDb、Apple TV、TVMaze、AniList", "Đa nguồn trực tuyến: TMDB, IMDb, Apple TV, TVMaze & AniList"},
+            {"\u2039 Scroll \u203A", "\u2039 Leret \u203A", "\u2039 تمرير \u203A", "\u2039 スクロール \u203A", "\u2039 스크롤 \u203A", "\u2039 滑动 \u203A", "\u2039 Cuộn \u203A"},
+            {"General Popups (RAM Boost, Files, Browser, Alerts)", "Pop Timbul Umum (RAM, Fail, Pelayar, Makluman)", "النوافذ العامة (الذاكرة، الملفات، المتصفح)", "一般ポップアップ (メモリ・ファイル・通知)", "일반 팝업 (RAM·파일·브라우저·알림)", "通用弹窗 (内存、文件、浏览器、通知)", "Cửa sổ chung (RAM, Tệp, Trình duyệt)"},
+            {"Live Match Score Popups", "Pop Timbul Skor Langsung Bola", "نوافذ نتائج المباريات المباشرة", "試合ライブスコア通知", "실시간 경기 스코어 팝업", "实时赛事比分弹窗", "Thông báo tỉ số trực tiếp"},
+            {"TV Show Reminder Popups", "Pop Timbul Peringatan Rancangan TV", "نوافذ تذكير برامج التلفاز", "テレビ番組リマインダー通知", "TV 프로그램 알림 팝업", "电视节目提醒弹窗", "Cửa sổ nhắc lịch TV"},
+            {"BMKG Earthquake Alert Popups", "Pop Timbul Amaran Gempa BMKG", "تنبيهات الزلازل BMKG", "BMKG 地震速報ポップアップ", "BMKG 지진 경보 팝업", "BMKG 地震预警弹窗", "Cảnh báo động đất BMKG"},
+            {"Prayer Time Popups (Adhan & Test)", "Pop Timbul Waktu Solat (Azan & Uji)", "نوافذ مواقيت الصلاة والأذان", "礼拝時間ポップアップ", "기도 시간 팝업", "礼拜时间弹窗", "Thông báo giờ cầu nguyện"},
+            {"MovieHub Widget Slide Duration", "Tempoh Slaid Widget MovieHub", "مدة شريحة ويدجت الأفلام", "映画ウィジェットのスライド間隔", "영화 위젯 슬라이드 시간", "影视小组件轮播时长", "Thời lượng trượt MovieHub"},
+            {"TV Monitor Widget Slide Duration", "Tempoh Slaid Widget Pemantau TV", "مدة شريحة ويدجت مراقب التلفاز", "TV モニターのスライド間隔", "TV 모니터 슬라이드 시간", "电视监控小组件轮播时长", "Thời lượng trượt Giám sát TV"},
+            {"Prayer Widget Slide Duration (All 4 Slides)", "Tempoh Slaid Widget Solat (Semua 4 Slaid)", "مدة شرائح ويدجت الصلاة (الـ 4 شرائح)", "礼拝ウィジェットのスライド間隔 (全4枚)", "기도 위젯 슬라이드 시간 (전체 4장)", "礼拜小组件轮播时长 (全部4页)", "Thời lượng trượt Giờ lễ (4 trang)"},
+            {"Pre-Show Reminder Alert (Minutes Before)", "Peringatan Sebelum Siaran (Minit Awal)", "التنبيه قبل العرض (بالدقائق)", "番組開始前の事前通知 (分前)", "방송 시작 전 알림 (분 전)", "开播前提前提醒 (分钟)", "Nhắc trước giờ phát sóng (phút)"},
+            {"Quick Preset:", "Pratetap Pantas:", "إعداد سريع:", "クイック設定:", "빠른 설정:", "快捷预设:", "Đặt nhanh:"},
+            {"TV SHOW REMINDERS", "PERINGATAN RANCANGAN TV", "تذكيرات برامج التلفاز", "テレビ番組リマインダー", "TV 프로그램 알림", "电视节目提醒", "NHẮC LỊCH TV"},
+            {"WIDGET SLIDE DURATIONS (GAME DAY IN GAME DAY APP)", "TEMPOH SLAID WIDGET", "مدة شرائح الويدجت", "ウィジェットのスライド間隔", "위젯 슬라이드 전환 시간", "小组件轮播间隔", "THỜI LƯỢNG TRƯỢT TIỆN ÍCH"},
+            {"OK: Open  ·  Down (✕): Close App  ·  Hold OK: Info & Force Stop", "OK: Buka · Bawah (✕): Tutup · Tahan OK: Maklumat", "موافق: فتح · أسفل (✕): إغلاق · مطولاً: معلومات", "OK: 開く · 下(✕): 終了 · 長押し: 情報", "OK: 열기 · 아래(✕): 닫기 · 길게: 정보", "确认: 打开 · 下键(✕): 关闭 · 长按: 详情", "OK: Mở · Xuống (✕): Đóng · Giữ OK: Chi tiết"},
+            {"OK on LIVE: Open Sparkle TV  ·  OK on Upcoming: Set Reminder", "OK di LIVE: Buka Sparkle TV · OK Akan Datang: Peringatan", "موافق للمباشر: فتح Sparkle TV · للقادم: تذكير", "ライブでOK: 視聴 · 予定でOK: リマインダー", "생방송 OK: 시청 · 예정 OK: 알림 설정", "按确认观看直播 · 按确认预约即将播出", "OK kênh LIVE: Mở TV · OK sắp chiếu: Đặt nhắc"},
+            {"TV PROGRAM GUIDE · LIVE & UPCOMING (WIB)", "PANDUAN ACARA TV · LANGSUNG & AKAN DATANG", "دليل البرامج التلفزيونية · مباشر وقادم", "テレビ番組表 · 放送中・今後の予定", "TV 편성표 · 실시간 및 예정 방송", "电视节目指南 · 正在播出与预告", "LỊCH PHÁT SÓNG TV · TRỰC TIẾP & SẮP CHIẾU"},
+            {"Connection failed · Check TV Wi-Fi / LAN network", "Sambungan gagal · Semak Wi-Fi / LAN TV", "فشل الاتصال · تحقق من شبكة Wi-Fi / LAN", "接続失敗 · TV の Wi-Fi / LAN を確認", "연결 실패 · TV Wi-Fi / LAN 확인", "连接失败 · 请检查电视 Wi-Fi / 有线网络", "Kết nối thất bại · Kiểm tra Wi-Fi / LAN"},
+            {"Step 1/3 · Measuring latency (Ping & Jitter)...", "Langkah 1/3 · Mengukur kependaman (Ping & Jitter)...", "الخطوة 1/3 · قياس زمن الاستجابة (Ping & Jitter)...", "ステップ 1/3 · 遅延を測定中 (Ping・Jitter)...", "1/3단계 · 지연 시간 측정 중 (Ping & Jitter)...", "第 1/3 步 · 正在测量延迟 (Ping 与抖动)...", "Bước 1/3 · Đang đo độ trễ (Ping & Jitter)..."},
+            {"Step 2/3 · Measuring download speed (~6.5 sec)...", "Langkah 2/3 · Mengukur kelajuan muat turun...", "الخطوة 2/3 · قياس سرعة التنزيل...", "ステップ 2/3 · ダウンロード速度を測定中...", "2/3단계 · 다운로드 속도 측정 중...", "第 2/3 步 · 正在测量下载速度...", "Bước 2/3 · Đang đo tốc độ tải xuống..."},
+            {"Step 3/3 · Measuring upload speed (~5.5 sec)...", "Langkah 3/3 · Mengukur kelajuan muat naik...", "الخطوة 3/3 · قياس سرعة الرفع...", "ステップ 3/3 · アップロード速度を測定中...", "3/3단계 · 업로드 속도 측정 중...", "第 3/3 步 · 正在测量上传速度...", "Bước 3/3 · Đang đo tốc độ tải lên..."},
+            {"No upcoming matches scheduled.", "Tiada perlawanan dalam jadual terdekat.", "لا توجد مباريات مجدولة قريباً.", "直近の試合予定はありません。", "예정된 경기가 없습니다.", "近期暂无比赛赛程。", "Chưa có lịch thi đấu sắp tới."},
+            {"TRENDING TODAY", "TRENDING HARI INI", "الرائج اليوم", "今日のトレンド", "오늘의 인기", "今日热门", "THỊNH HÀNH HÔM NAY"},
+            {"AIRING TODAY", "SIARAN HARI INI", "يُعرض اليوم", "本日放送", "오늘 방영", "今日播出", "PHÁT SÓNG HÔM NAY"},
+            {"AIRING ANIME", "ANIME SIARAN", "أنمي يُعرض حالياً", "放送中アニメ", "방영 중 애니", "连载新番", "ANIME ĐANG CHIẾU"},
+            {"NEW SERIES AIRING", "SIRI TERKINI", "مسلسلات جديدة", "新作ドラマ放送中", "신작 시리즈 방영", "新剧热播", "SERIES MỚI PHÁT SÓNG"},
+            {"APPLE TV TOP", "TOP APPLE TV", "الأفضل على Apple TV", "Apple TV 人気", "Apple TV 인기", "Apple TV 热门", "TOP APPLE TV"},
+            {"SEARCH RESULT", "HASIL CARIAN", "نتائج البحث", "検索結果", "검색 결과", "搜索结果", "KẾT QUẢ TÌM KIẾM"},
+            {"Indonesian Movies", "Filem Indonesia", "أفلام إندونيسية", "インドネシア映画", "인도네시아 영화", "印尼电影", "Phim Indonesia"},
+            {"Indonesian Horror", "Seram Indonesia", "رعب إندونيسي", "インドネシアホラー", "인도네시아 공포", "印尼恐怖片", "Kinh dị Indonesia"},
+            {"ID Comedy & Drama", "Komedi & Drama ID", "كوميديا ودراما", "コメディ・ドラマ", "코미디·드라마", "喜剧与剧情", "Hài & Chính kịch"},
+            {"Latest ID Releases", "Keluaran ID Terkini", "أحدث الإصدارات", "最新リリース", "최신 개봉작", "最新发布", "Mới phát hành"},
+            {"Indonesian Series", "Siri Indonesia", "مسلسلات إندونيسية", "インドネシアドラマ", "인도네시아 시리즈", "印尼剧集", "Series Indonesia"},
+            {"K-Drama", "Drama Korea", "دراما كورية", "韓国ドラマ", "한국 드라마", "韩剧", "Phim Hàn Quốc"},
+            {"Action & Sci-Fi", "Aksi & Sci-Fi", "أكشن وخيال علمي", "アクション・SF", "액션·SF", "动作与科幻", "Hành động & Viễn tưởng"},
+            {"Upcoming", "Akan Datang", "قريباً", "公開予定", "개봉 예정", "即将上映", "Sắp chiếu"},
+            {"AniList Airing", "AniList Siaran", "AniList مباشر", "AniList 放送中", "AniList 방영중", "AniList 新番", "AniList Đang chiếu"},
+            {"Available on Apple TV", "Tersedia di Apple TV", "متوفر على Apple TV", "Apple TV で配信中", "Apple TV에서 시청 가능", "Apple TV 现正热映", "Có trên Apple TV"},
+            {"Currently Airing Anime", "Anime Sedang Disiarkan", "أنمي يُعرض حالياً", "現在放送中のアニメ", "현재 방영 중인 애니", "正在连载动漫", "Anime đang phát sóng"},
+            {"IMDb / Cinemeta Catalog", "Katalog IMDb / Cinemeta", "دليل IMDb / Cinemeta", "IMDb / Cinemeta カタログ", "IMDb / Cinemeta 카탈로그", "IMDb / Cinemeta 片库", "Danh mục IMDb / Cinemeta"},
+            {"New Episode Today", "Episod Baharu Hari Ini", "حلقة جديدة اليوم", "本日新エピソード", "오늘 새 에피소드", "今日更新剧集", "Tập mới hôm nay"},
+            {"s", "s", "ث", "秒", "초", "秒", "g"}
     };
 
     private static final String[][] PREFIXES = {
@@ -198,7 +269,24 @@ final class LauncherLocale {
             {" · Auto/Wk", " · Auto/Mgg", " · تلقائي/أسبوع", " · 自動/週", " · 자동/주", " · 每周自动", " · Tự động/Tuần"},
             {" sec", " saat", " ثانية", " 秒", " 초", " 秒", " giây"},
             {" min", " minit", " دقيقة", " 分", " 분", " 分钟", " phút"},
-            {" titles", " tajuk", " عنوان", " 件", " 편", " 部", " tựa"}
+            {" titles", " tajuk", " عنوان", " 件", " 편", " 部", " tựa"},
+            {" leagues", " liga", " دوريات", " リーグ", " 리그", " 联赛", " giải"},
+            {" active", " aktif", " نشط", " 件有効", "개 활성", " 个启用", " đang bật"},
+            {" CHANNELS", " SALURAN", " قناة", " チャンネル", " 채널", " 个频道", " KÊNH"},
+            {" km/h", " km/j", " كم/س", " km/h", " km/h", " 公里/时", " km/giờ"},
+            {"  ·  Scroll down for more", "  ·  Tatal ke bawah untuk lagi", "  ·  مرر للأسفل للمزيد", "  ·  下にスクロールしてさらに表示", "  ·  아래로 스크롤하여 더 보기", "  ·  向下滚动加载更多", "  ·  Cuộn xuống xem thêm"},
+            {" notifications · OK open · Hold/× clear", " pemberitahuan · OK buka", " إشعارات · موافق للفتح", " 件の通知 · OKで開く", "개 알림 · OK 열기", " 条通知 · 确认打开", " thông báo · OK để mở"},
+            {" MB  ·  Sorted by most recently used", " MB  ·  Disusun mengikut terkini", " MB · مرتبة حسب الأحدث", " MB · 最近使用順", " MB · 최근 사용순", " MB · 按最近使用排序", " MB · Sắp xếp gần đây nhất"},
+            {"HOLIDAYS & EVENTS (", "CUTI & ACARA (", "العطلات والمناسبات (", "祝日・イベント (", "공휴일 및 일정 (", "节假日与日程 (", "NGÀY LỄ & SỰ KIỆN ("},
+            {"Available RAM: ", "RAM tersedia: ", "الذاكرة المتاحة: ", "空きメモリ: ", "사용 가능 RAM: ", "可用内存: ", "RAM khả dụng: "},
+            {"Failed to load ", "Gagal memuatkan ", "فشل تحميل ", "読み込み失敗: ", "불러오기 실패: ", "加载失败: ", "Tải thất bại: "},
+            {"No data for ", "Tiada data untuk ", "لا توجد بيانات لـ ", "データなし: ", "데이터 없음: ", "暂无数据: ", "Không có dữ liệu cho "},
+            {"Rent/Buy on ", "Sewa/Beli di ", "استئجار/شراء على ", "レンタル/購入: ", "대여/구매: ", "租借/购买: ", "Thuê/Mua trên "},
+            {"Feels like ", "Terasa ", "الإحساس ", "体感 ", "체감 ", "体感 ", "Cảm giác "},
+            {"Humidity ", "Kelembapan ", "الرطوبة ", "湿度 ", "습도 ", "湿度 ", "Độ ẩm "},
+            {"Wind ", "Angin ", "الرياح ", "風速 ", "바람 ", "风速 ", "Gió "},
+            {"Sunrise  ", "Terbit  ", "الشروق  ", "日の出  ", "일출  ", "日出  ", "Bình minh  "},
+            {"Sunset  ", "Terbenam  ", "الغروب  ", "日の入り  ", "일몰  ", "日落  ", "Hoàng hôn  "}
     };
 
     private static final Map<String, String[]> PHRASE_MAP = new HashMap<>(PHRASES.length * 2);
@@ -212,8 +300,19 @@ final class LauncherLocale {
     }
 
     static Locale parse(String tag) {
-        if (tag == null || !TAG.matcher(tag.trim()).matches()) return null;
-        return Locale.forLanguageTag(tag.trim());
+        if (tag == null) return null;
+        String clean = tag.trim();
+        if (clean.isEmpty() || !TAG.matcher(clean).matches()) return null;
+        String low = clean.toLowerCase(Locale.ROOT);
+        if (low.equals("in") || low.equals("id")) return new Locale("in", "ID");
+        if (low.equals("ms")) return new Locale("ms", "MY");
+        if (low.equals("zh-cn") || low.equals("zh")) return Locale.SIMPLIFIED_CHINESE;
+        if (low.equals("ja")) return Locale.JAPANESE;
+        if (low.equals("ko")) return Locale.KOREAN;
+        if (low.equals("vi")) return new Locale("vi", "VN");
+        if (low.equals("ar")) return new Locale("ar");
+        if (low.equals("en")) return Locale.ENGLISH;
+        return Locale.forLanguageTag(clean);
     }
 
     static String getOverride(Context ctx) {
@@ -237,14 +336,15 @@ final class LauncherLocale {
         }
         ed.putLong(Config.SETTINGS_REVISION_KEY, sp.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L);
         ed.apply();
+        // Immediately invalidate locale-dependent caches so MovieHub & Home refresh in the new language
+        TmdbCatalog.invalidateCacheForLocaleChange(ctx);
     }
 
     static String currentTag(Context ctx) {
         String ov = getOverride(ctx);
         if (ov != null && !ov.isEmpty()) return ov;
         try {
-            Locale def = ctx.getResources().getConfiguration().locale;
-            return def != null ? def.getLanguage() : "in";
+            return DEVICE_SYSTEM_LOCALE != null ? DEVICE_SYSTEM_LOCALE.getLanguage() : "in";
         } catch (Throwable ignored) {
             return "in";
         }
@@ -313,10 +413,14 @@ final class LauncherLocale {
             tag = Config.load(base).locale;
         }
         Locale locale = parse(tag);
-        if (locale == null) return base;
+        if (locale == null) {
+            // Restore true device system locale so switching back to Auto never stays stuck on a previous override!
+            locale = DEVICE_SYSTEM_LOCALE;
+        }
         Locale.setDefault(locale);
         Configuration c = new Configuration(base.getResources().getConfiguration());
         c.setLocale(locale);
+        c.setLayoutDirection(locale);
         return base.createConfigurationContext(c);
     }
 }

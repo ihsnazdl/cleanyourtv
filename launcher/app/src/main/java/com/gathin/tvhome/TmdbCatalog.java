@@ -264,6 +264,21 @@ final class TmdbCatalog {
         }
     }
 
+    /** Clears cached locale-specific catalog labels & triggers fresh fetch after launcher language switch. */
+    static void invalidateCacheForLocaleChange(Context ctx) {
+        if (ctx != null) {
+            try {
+                ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        .edit().remove(KEY_HIGHLIGHTS_TS).apply();
+            } catch (Throwable ignored) {}
+        }
+        if (shared != null) {
+            shared.catCache.clear();
+            shared.catCacheTs.clear();
+            shared.cachedHighlights = Collections.emptyList();
+        }
+    }
+
     private final Context appCtx;
     private final File imgCacheDir;
     private final ExecutorService netExec = Executors.newFixedThreadPool(3, r -> {
