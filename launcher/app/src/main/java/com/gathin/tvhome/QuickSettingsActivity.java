@@ -28,6 +28,10 @@ public final class QuickSettingsActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_quick_settings);
+        View qsPanel = findViewById(R.id.panel);
+        if (qsPanel != null) {
+            qsPanel.setBackground(GlassTheme.popupMenuDrawable(this, 20f * getResources().getDisplayMetrics().density));
+        }
         if (getResources().getBoolean(R.bool.rtl_menu_bar)) {
             View panel = findViewById(R.id.panel);
             android.widget.FrameLayout.LayoutParams position =

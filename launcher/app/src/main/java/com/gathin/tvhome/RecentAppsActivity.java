@@ -157,7 +157,10 @@ public class RecentAppsActivity extends Activity {
 
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xEA050911);
+        root.setBackground(GlassTheme.hubRootDrawable(this,
+                new int[]{0xF2080E1A, 0xF5050911, 0xF20D1020},
+                new int[]{0xE6264468, 0xEB1E3654, 0xE62E3C60}
+        ));
         root.setClipChildren(false);
         root.setClipToPadding(false);
         root.setFocusable(false);
@@ -376,9 +379,9 @@ public class RecentAppsActivity extends Activity {
         });
         tile.setClipToOutline(true);
 
-        GradientDrawable tileBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF1A2438, 0xFF0E1422}
+        GradientDrawable tileBg = GlassTheme.hubRootDrawable(this,
+                new int[]{0xFF1A2438, 0xFF0E1422},
+                new int[]{0xCC3C597E, 0xCC2C4464}
         );
         tileBg.setCornerRadius(dp(18));
         tileBg.setStroke(dp(1.2f), 0x45FFFFFF);
@@ -529,7 +532,7 @@ public class RecentAppsActivity extends Activity {
         Dialog dlg = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(0xCC040810));
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(GlassTheme.modalBackdropColor(this)));
             dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         }
         FrameLayout outer = new FrameLayout(this);
@@ -541,13 +544,7 @@ public class RecentAppsActivity extends Activity {
         box.setClipToPadding(false);
         box.setPadding(dp(24), dp(20), dp(24), dp(18));
         box.setClickable(true);
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF8101E2E, 0xF80A101D}
-        );
-        bg.setCornerRadius(dp(20));
-        bg.setStroke(dp(1), 0x48FFFFFF);
-        box.setBackground(bg);
+        box.setBackground(GlassTheme.modalPanelDrawable(this, dp(20)));
 
         box.addView(tv("KELOLA APLIKASI", 10f, 600, 0xFF7DD3FC));
         TextView hdr = tv(it.label, 18f, 700, Color.WHITE);

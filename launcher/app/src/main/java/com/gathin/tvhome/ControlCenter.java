@@ -305,23 +305,35 @@ final class ControlCenter {
         updateTabStyles();
     }
 
+    private final java.util.List<Runnable> themeRefreshers = new java.util.ArrayList<>();
+
     void refreshGlassTheme() {
+        if (scrim != null) {
+            scrim.setBackgroundColor(GlassTheme.overlayScrimColor(ctx));
+        }
         if (drawer != null) {
             drawer.refreshTheme();
         }
+        for (Runnable r : themeRefreshers) {
+            try { r.run(); } catch (Throwable ignored) {}
+        }
+        updateTabStyles();
     }
 
     private void updateTabStyles() {
         int n = AppNotificationStore.count(ctx);
+        boolean dark = GlassTheme.isDark(ctx);
+        int idleFill = dark ? 0x16FFFFFF : 0x30FFFFFF;
+        int idleStroke = dark ? 0x26FFFFFF : 0x5CFFFFFF;
         if (tabControlBtn != null) {
             boolean sel = activeTab == 0;
             boolean foc = tabControlBtn.isFocused();
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(12));
-            bg.setColor(foc ? 0xF2FFFFFF : (sel ? 0x3838BDF8 : 0x16FFFFFF));
-            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x807DD3FC : 0x26FFFFFF));
+            bg.setColor(foc ? 0xF2FFFFFF : (sel ? (dark ? 0x3838BDF8 : 0x5438BDF8) : idleFill));
+            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x997DD3FC : idleStroke));
             tabControlBtn.setBackground(bg);
-            tabControlBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xB8FFFFFF));
+            tabControlBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xD4FFFFFF));
             tabControlBtn.animate().scaleX(foc ? 1.025f : 1f).scaleY(foc ? 1.025f : 1f).setDuration(120).start();
         }
         if (tabNotifBtn != null) {
@@ -331,10 +343,10 @@ final class ControlCenter {
             boolean foc = tabNotifBtn.isFocused();
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(12));
-            bg.setColor(foc ? 0xF2FFFFFF : (sel ? 0x3838BDF8 : 0x16FFFFFF));
-            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x807DD3FC : 0x26FFFFFF));
+            bg.setColor(foc ? 0xF2FFFFFF : (sel ? (dark ? 0x3838BDF8 : 0x5438BDF8) : idleFill));
+            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x997DD3FC : idleStroke));
             tabNotifBtn.setBackground(bg);
-            tabNotifBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xB8FFFFFF));
+            tabNotifBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xD4FFFFFF));
             tabNotifBtn.animate().scaleX(foc ? 1.025f : 1f).scaleY(foc ? 1.025f : 1f).setDuration(120).start();
         }
     }
@@ -613,7 +625,7 @@ final class ControlCenter {
 
     private void buildView() {
         scrim = new FrameLayout(ctx);
-        scrim.setBackgroundColor(0xA804060A);
+        scrim.setBackgroundColor(GlassTheme.overlayScrimColor(ctx));
         scrim.setElevation(dp(40));
         scrim.setTranslationZ(dp(40));
         scrim.setClickable(true);
@@ -1096,6 +1108,7 @@ final class ControlCenter {
         tile.addView(tvSub);
 
         applyTileStyle(tile, tvTitle, tvSub, iv, iconWrap, accentColor, false);
+        themeRefreshers.add(() -> applyTileStyle(tile, tvTitle, tvSub, iv, iconWrap, accentColor, tile.isFocused()));
 
         tile.setOnFocusChangeListener((v, focused) -> {
             applyTileStyle(tile, tvTitle, tvSub, iv, iconWrap, accentColor, focused);
@@ -1166,6 +1179,7 @@ final class ControlCenter {
         pill.addView(tv);
 
         applyPillStyle(pill, tv, iv, false);
+        themeRefreshers.add(() -> applyPillStyle(pill, tv, iv, pill.isFocused()));
         pill.setOnFocusChangeListener((v, focused) -> {
             applyPillStyle(pill, tv, iv, focused);
             v.animate().scaleX(focused ? 1.025f : 1f).scaleY(focused ? 1.025f : 1f).setDuration(130).start();
@@ -1200,13 +1214,14 @@ final class ControlCenter {
             iconWrap.setBackground(ibg);
             iv.setImageTintList(ColorStateList.valueOf(0xFF0F172A));
         } else {
-            bg.setColor(0x1CFFFFFF);
-            bg.setStroke(dp(1), 0x24FFFFFF);
+            boolean dark = GlassTheme.isDark(ctx);
+            bg.setColor(dark ? 0x16FFFFFF : 0x30FFFFFF);
+            bg.setStroke(dp(1), dark ? 0x26FFFFFF : 0x5CFFFFFF);
             title.setTextColor(Color.WHITE);
-            sub.setTextColor(0xA6FFFFFF);
+            sub.setTextColor(dark ? 0xA6FFFFFF : 0xCCFFFFFF);
             GradientDrawable ibg = new GradientDrawable();
             ibg.setShape(GradientDrawable.OVAL);
-            ibg.setColor((accent & 0x00FFFFFF) | 0x33000000);
+            ibg.setColor((accent & 0x00FFFFFF) | (dark ? 0x33000000 : 0x42000000));
             iconWrap.setBackground(ibg);
             iv.setImageTintList(ColorStateList.valueOf(accent));
         }
@@ -1215,20 +1230,22 @@ final class ControlCenter {
 
     private void styleWeatherPill(boolean focused) {
         if (weatherLine == null) return;
+        boolean dark = GlassTheme.isDark(ctx);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
         if (focused) {
             bg.setColor(0xF2FFFFFF);
             weatherLine.setTextColor(0xFF0A0D14);
         } else {
-            bg.setColor(0x18FFFFFF);
-            bg.setStroke(dp(1), 0x26FFFFFF);
-            weatherLine.setTextColor(0xD9FFFFFF);
+            bg.setColor(dark ? 0x16FFFFFF : 0x30FFFFFF);
+            bg.setStroke(dp(1), dark ? 0x26FFFFFF : 0x5CFFFFFF);
+            weatherLine.setTextColor(0xE6FFFFFF);
         }
         weatherLine.setBackground(bg);
     }
 
     private void applyPillStyle(LinearLayout pill, TextView tv, ImageView iv, boolean focused) {
+        boolean dark = GlassTheme.isDark(ctx);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(12));
         if (focused) {
@@ -1237,8 +1254,8 @@ final class ControlCenter {
             tv.setTextColor(0xFF0A0D14);
             iv.setImageTintList(ColorStateList.valueOf(0xFF0A0D14));
         } else {
-            bg.setColor(0x1EFFFFFF);
-            bg.setStroke(dp(1), 0x2BFFFFFF);
+            bg.setColor(dark ? 0x18FFFFFF : 0x32FFFFFF);
+            bg.setStroke(dp(1), dark ? 0x28FFFFFF : 0x5EFFFFFF);
             tv.setTextColor(Color.WHITE);
             iv.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         }
@@ -1335,19 +1352,19 @@ final class ControlCenter {
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             } else {
                 fill.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{0xD91E2A3D, 0xDF152030, 0xE6101928},
+                        new int[]{0xBE516E94, 0xCC3D577A, 0xD4324866},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.34f,
-                        new int[]{0x32FFFFFF, 0x0EFFFFFF, 0x00FFFFFF},
+                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.36f,
+                        new int[]{0x4CFFFFFF, 0x18FFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
                 glow.setShader(new RadialGradient(w * 0.2f, h * 0.12f, w * 0.9f,
-                        new int[]{adaptGlow, 0x104ADE80, 0x00000000},
+                        new int[]{adaptGlow, 0x1C4ADE80, 0x00000000},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                 rim.setShader(new LinearGradient(0, 0, w * 0.35f, h,
-                        new int[]{0xA4FFFFFF, 0x38FFFFFF, 0x24FFFFFF, 0x62FFFFFF},
+                        new int[]{0xCCFFFFFF, 0x52FFFFFF, 0x36FFFFFF, 0x84FFFFFF},
                         new float[]{0f, 0.25f, 0.78f, 1f}, Shader.TileMode.CLAMP));
                 innerRim.setShader(new LinearGradient(0, h, w * 0.25f, 0,
-                        new int[]{0x32FFFFFF, 0x0CFFFFFF, 0x32FFFFFF},
+                        new int[]{0x46FFFFFF, 0x14FFFFFF, 0x42FFFFFF},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             }
         }

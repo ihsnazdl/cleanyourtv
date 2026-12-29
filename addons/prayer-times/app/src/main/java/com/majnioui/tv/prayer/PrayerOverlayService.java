@@ -9,13 +9,18 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -239,15 +244,12 @@ public class PrayerOverlayService extends Service {
         Typeface fontSemi = Build.VERSION.SDK_INT >= 28 ? Typeface.create(baseFont, 600, false) : baseFont;
         Typeface fontBold = Build.VERSION.SDK_INT >= 28 ? Typeface.create(baseFont, 700, false) : baseFont;
 
-        // Outer host gives soft shadow breathing room inside overlay bounds
-        FrameLayout wrapper = new FrameLayout(this);
-        wrapper.setClipChildren(false);
-        wrapper.setClipToPadding(false);
-        int shadowPad = dp(10);
-        wrapper.setPadding(shadowPad, shadowPad, shadowPad, shadowPad);
+        // Outer host draws a bug-free soft Gaussian drop-shadow (never clips at overlay bounds or muddies light glass)
+        SoftShadowHost wrapper = new SoftShadowHost(this, dp(20), isGlassDark(this));
+        int shadowPad = wrapper.padPx;
 
-        LiquidGlassCard card = new LiquidGlassCard(this, dp(20));
-        card.setElevation(dp(14));
+        LiquidGlassCard card = new LiquidGlassCard(this, dp(20), isGlassDark(this));
+        card.setElevation(0f);
         card.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -494,9 +496,83 @@ public class PrayerOverlayService extends Service {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    /** Custom dark frosted / liquid glass card with specular upper sheen, emerald aura, and luminous rim. */
+    static boolean isGlassDark(Context ctx) {
+        if (ctx == null) return false;
+        return ctx.getApplicationContext()
+                .getSharedPreferences("prayer_overlay_prefs", MODE_PRIVATE)
+                .getBoolean("glass_dark", false);
+    }
+
+    static void setGlassDark(Context ctx, boolean dark) {
+        if (ctx == null) return;
+        ctx.getApplicationContext()
+                .getSharedPreferences("prayer_overlay_prefs", MODE_PRIVATE)
+                .edit().putBoolean("glass_dark", dark).apply();
+    }
+
+    static final class SoftShadowHost extends FrameLayout {
+        private final float cardRadiusPx;
+        final int padPx;
+        private final float density;
+        private final boolean dark;
+        private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Rect fullBounds = new Rect();
+        private Bitmap shadowBmp;
+        private int lastW, lastH;
+
+        SoftShadowHost(Context ctx, float cardRadiusPx, boolean dark) {
+            super(ctx);
+            this.density = ctx.getResources().getDisplayMetrics().density;
+            this.cardRadiusPx = cardRadiusPx;
+            this.dark = dark;
+            this.padPx = Math.round(22f * density);
+            setWillNotDraw(false);
+            setClipChildren(false);
+            setClipToPadding(false);
+            setPadding(padPx, padPx, padPx, padPx);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth(), h = getHeight();
+            if (w > padPx * 2 && h > padPx * 2) {
+                if (shadowBmp == null || shadowBmp.isRecycled() || lastW != w || lastH != h) {
+                    if (shadowBmp != null && !shadowBmp.isRecycled()) shadowBmp.recycle();
+                    float s = 0.34f;
+                    int bw = Math.max(24, Math.round(w * s));
+                    int bh = Math.max(24, Math.round(h * s));
+                    Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                    Canvas c = new Canvas(bmp);
+                    float pS = padPx * s, rS = cardRadiusPx * s, yOff = 4.5f * density * s;
+                    Paint sh = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    sh.setColor(dark ? 0xA8000000 : 0x7A081324);
+                    sh.setMaskFilter(new BlurMaskFilter(Math.max(2f, 11.5f * density * s), BlurMaskFilter.Blur.NORMAL));
+                    c.drawRoundRect(new RectF(pS, pS + yOff, bw - pS, bh - pS + yOff), rS, rS, sh);
+                    Paint cl = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    cl.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+                    c.drawRoundRect(new RectF(pS, pS, bw - pS, bh - pS), rS, rS, cl);
+                    shadowBmp = bmp;
+                    lastW = w;
+                    lastH = h;
+                }
+                fullBounds.set(0, 0, w, h);
+                canvas.drawBitmap(shadowBmp, null, fullBounds, bmpPaint);
+            }
+            super.onDraw(canvas);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            if (shadowBmp != null && !shadowBmp.isRecycled()) shadowBmp.recycle();
+            shadowBmp = null;
+        }
+    }
+
+    /** Adaptive Light/Dark Liquid Glass card synced with CleanYourTV Launcher GlassTheme. */
     static final class LiquidGlassCard extends FrameLayout {
         private final float radius;
+        private final boolean dark;
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -505,9 +581,10 @@ public class PrayerOverlayService extends Service {
         private final RectF rimBounds = new RectF();
         private final float strokeW;
 
-        LiquidGlassCard(Context ctx, float radiusPx) {
+        LiquidGlassCard(Context ctx, float radiusPx, boolean dark) {
             super(ctx);
             this.radius = radiusPx;
+            this.dark = dark;
             this.strokeW = Math.max(1.5f, ctx.getResources().getDisplayMetrics().density * 1.15f);
             setWillNotDraw(false);
             rimPaint.setStyle(Paint.Style.STROKE);
@@ -522,37 +599,41 @@ public class PrayerOverlayService extends Service {
             float half = strokeW * 0.5f;
             rimBounds.set(half, half, w - half, h - half);
 
-            // Deep smoked dark liquid-glass base
-            fillPaint.setShader(new LinearGradient(
-                    0, 0, 0, h,
-                    new int[]{0xD60C1018, 0xE2070A10, 0xEB05070C},
-                    new float[]{0f, 0.55f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-
-            // Liquid-glass curved specular upper reflection
-            sheenPaint.setShader(new LinearGradient(
-                    0, 0, 0, h * 0.56f,
-                    new int[]{0x29FFFFFF, 0x0BFFFFFF, 0x00FFFFFF},
-                    new float[]{0f, 0.45f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-
-            // Subtle ambient emerald glass refraction behind icon side
-            glowPaint.setShader(new RadialGradient(
-                    w * 0.14f, h * 0.46f, Math.max(w * 0.36f, h * 0.9f),
-                    new int[]{0x2834D399, 0x0A10B981, 0x00000000},
-                    new float[]{0f, 0.48f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-
-            // Signature luminous liquid-glass rim lighting (brighter on top edge, soft at bottom)
-            rimPaint.setShader(new LinearGradient(
-                    0, 0, 0, h,
-                    new int[]{0x60FFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0x33FFFFFF},
-                    new float[]{0f, 0.28f, 0.78f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
+            if (dark) {
+                fillPaint.setShader(new LinearGradient(
+                        0, 0, 0, h,
+                        new int[]{0xF0080C15, 0xF505080F, 0xFA03050A},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                sheenPaint.setShader(new LinearGradient(
+                        0, 0, 0, h * 0.56f,
+                        new int[]{0x1AFFFFFF, 0x06FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                glowPaint.setShader(new RadialGradient(
+                        w * 0.14f, h * 0.46f, Math.max(w * 0.36f, h * 0.9f),
+                        new int[]{0x2634D399, 0x0A10B981, 0x00000000},
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+                rimPaint.setShader(new LinearGradient(
+                        0, 0, w * 0.35f, h,
+                        new int[]{0x5CFFFFFF, 0x20FFFFFF, 0x14FFFFFF, 0x34FFFFFF},
+                        new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            } else {
+                fillPaint.setShader(new LinearGradient(
+                        0, 0, 0, h,
+                        new int[]{0xC2567396, 0xCC425B7C, 0xD4344A68},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                sheenPaint.setShader(new LinearGradient(
+                        0, 0, 0, h * 0.56f,
+                        new int[]{0x54FFFFFF, 0x1AFFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                glowPaint.setShader(new RadialGradient(
+                        w * 0.14f, h * 0.46f, Math.max(w * 0.36f, h * 0.9f),
+                        new int[]{0x3834D399, 0x1410B981, 0x00000000},
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+                rimPaint.setShader(new LinearGradient(
+                        0, 0, w * 0.35f, h,
+                        new int[]{0xDAFFFFFF, 0x56FFFFFF, 0x38FFFFFF, 0x8CFFFFFF},
+                        new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            }
         }
 
         @Override

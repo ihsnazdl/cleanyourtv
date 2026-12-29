@@ -11,11 +11,18 @@ public class PrayerReceiver extends BroadcastReceiver {
     public static final String ACTION_SET_LOCATION = "com.majnioui.tv.prayer.ACTION_SET_LOCATION";
     public static final String ACTION_SET_DURATION = "com.majnioui.tv.prayer.ACTION_SET_DURATION";
     public static final String ACTION_SYNC_TIMES = "com.majnioui.tv.prayer.ACTION_SYNC_TIMES";
+    public static final String ACTION_SET_GLASS_THEME = "com.majnioui.tv.prayer.ACTION_SET_GLASS_THEME";
 
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent != null ? intent.getAction() : null;
         Log.i(TAG, "onReceive: " + action);
+
+        if (ACTION_SET_GLASS_THEME.equals(action)) {
+            boolean dark = intent.getBooleanExtra("dark_mode", false);
+            PrayerOverlayService.setGlassDark(context, dark);
+            return;
+        }
 
         if (ACTION_SET_DURATION.equals(action)) {
             int sec = intent.getIntExtra(PrayerOverlayService.EXTRA_DURATION_SECONDS, -1);

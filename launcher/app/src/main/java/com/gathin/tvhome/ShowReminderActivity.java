@@ -68,7 +68,7 @@ public class ShowReminderActivity extends Activity {
         density = getResources().getDisplayMetrics().density;
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xA8030509);
+        root.setBackgroundColor(GlassTheme.overlayScrimColor(this));
         root.setOnClickListener(v -> finish());
 
         ControlCenter.LiquidGlassDrawer card = new ControlCenter.LiquidGlassDrawer(this, dp(24));
@@ -464,7 +464,7 @@ public class ShowReminderActivity extends Activity {
         android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xCC040810));
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(GlassTheme.modalBackdropColor(this)));
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
         FrameLayout outer = new FrameLayout(this);
@@ -476,13 +476,7 @@ public class ShowReminderActivity extends Activity {
         box.setClipChildren(false);
         box.setClipToPadding(false);
         box.setClickable(true);
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF80F1D2C, 0xF80A101D}
-        );
-        bg.setCornerRadius(dp(20));
-        bg.setStroke(dp(1), 0x48FFFFFF);
-        box.setBackground(bg);
+        box.setBackground(GlassTheme.modalPanelDrawable(this, dp(20)));
 
         TextView kicker = label("KELOLA PENGINGAT · " + it.timeLabel, 10f, 600, 0xFF7DD3FC);
         kicker.setLetterSpacing(0.12f);
@@ -656,7 +650,7 @@ public class ShowReminderActivity extends Activity {
         android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xD4040810));
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(GlassTheme.modalBackdropColor(this)));
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
         final int[] val = {Math.max(0, Math.min(120, initialMin))};
@@ -672,12 +666,7 @@ public class ShowReminderActivity extends Activity {
         box.setClipToPadding(false);
         box.setPadding(dp(26), dp(20), dp(26), dp(20));
         box.setClickable(true);
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF80F1D2C, 0xF80A101D});
-        bg.setCornerRadius(dp(20));
-        bg.setStroke(dp(1), 0x48FFFFFF);
-        box.setBackground(bg);
+        box.setBackground(GlassTheme.modalPanelDrawable(this, dp(20)));
 
         TextView k = label("PENGINGAT SEBELUM ACARA · ATUR MANUAL", 10f, 600, 0xFFFDE047);
         k.setLetterSpacing(0.12f);

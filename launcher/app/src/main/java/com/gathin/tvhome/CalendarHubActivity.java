@@ -200,9 +200,9 @@ public final class CalendarHubActivity extends Activity {
         root.setClipChildren(false);
         root.setClipToPadding(false);
         root.setPadding(dp(42), dp(18), dp(42), dp(16));
-        root.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0A1628, 0xFF070C17, 0xFF0A1D24}
+        root.setBackground(GlassTheme.hubRootDrawable(this,
+                new int[]{0xFF0A1628, 0xFF070C17, 0xFF0A1D24},
+                new int[]{0xFF28476E, 0xFF1F3858, 0xFF234D59}
         ));
 
         // 1. Header Bar

@@ -51,6 +51,7 @@
                 <action android:name="com.majnioui.tv.prayer.ACTION_SET_LOCATION" />
                 <action android:name="com.majnioui.tv.prayer.ACTION_SET_DURATION" />
                 <action android:name="com.majnioui.tv.prayer.ACTION_SYNC_TIMES" />
+                <action android:name="com.majnioui.tv.prayer.ACTION_SET_GLASS_THEME" />
             </intent-filter>
         </receiver>
 

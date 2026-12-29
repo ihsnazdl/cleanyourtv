@@ -195,9 +195,9 @@ public class MovieHubActivity extends Activity {
         root = new FrameLayout(this);
         root.setClipChildren(false);
         root.setClipToPadding(false);
-        root.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0A1220, 0xFF06080F, 0xFF150E1D}
+        root.setBackground(GlassTheme.hubRootDrawable(this,
+                new int[]{0xFF0A1220, 0xFF06080F, 0xFF150E1D},
+                new int[]{0xFF274268, 0xFF1F3554, 0xFF382C54}
         ));
 
         outer = new LinearLayout(this);

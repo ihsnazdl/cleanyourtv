@@ -338,15 +338,20 @@ public final class WeatherForecastActivity extends Activity {
     }
 
     private void applyBackdrop(int code, boolean isDay) {
+        boolean dark = GlassTheme.isDark(this);
         int[] colors;
         if (!isDay) {
-            colors = new int[]{0xFF0A1428, 0xFF10203E, 0xFF070C18};
+            colors = dark ? new int[]{0xFF070E1E, 0xFF0B162C, 0xFF050912}
+                          : new int[]{0xFF1E3558, 0xFF2A4A78, 0xFF182B48};
         } else if (code >= 51) {
-            colors = new int[]{0xFF1A2942, 0xFF223758, 0xFF10192B};
+            colors = dark ? new int[]{0xFF111C2E, 0xFF16253C, 0xFF0B121F}
+                          : new int[]{0xFF2E496E, 0xFF3A5C88, 0xFF253C5C};
         } else if (code >= 2) {
-            colors = new int[]{0xFF1C3554, 0xFF284D73, 0xFF132238};
+            colors = dark ? new int[]{0xFF122338, 0xFF1A3350, 0xFF0D1829}
+                          : new int[]{0xFF2E5480, 0xFF3F6FA2, 0xFF26456B};
         } else {
-            colors = new int[]{0xFF154273, 0xFF1E5F96, 0xFF0E294A};
+            colors = dark ? new int[]{0xFF0E294A, 0xFF153D68, 0xFF091B32}
+                          : new int[]{0xFF2462A0, 0xFF3482C2, 0xFF1D4F82};
         }
         GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
         root.setBackground(gd);

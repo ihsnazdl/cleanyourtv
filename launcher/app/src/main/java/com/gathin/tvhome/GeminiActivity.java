@@ -149,7 +149,7 @@ public class GeminiActivity extends Activity {
         density = getResources().getDisplayMetrics().density;
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xA8030509);
+        root.setBackgroundColor(GlassTheme.overlayScrimColor(this));
         root.setOnClickListener(v -> finish());
 
         ControlCenter.LiquidGlassDrawer card = new ControlCenter.LiquidGlassDrawer(this, dp(24));

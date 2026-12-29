@@ -143,9 +143,9 @@ public class SportsHubActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setClipChildren(false);
         root.setClipToPadding(false);
-        root.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0A1424, 0xFF06080E, 0xFF101D2B}
+        root.setBackground(GlassTheme.hubRootDrawable(this,
+                new int[]{0xFF0A1424, 0xFF06080E, 0xFF101D2B},
+                new int[]{0xFF26446B, 0xFF1E3454, 0xFF2B4D6F}
         ));
 
         LinearLayout outer = new LinearLayout(this);

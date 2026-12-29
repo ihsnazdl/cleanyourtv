@@ -75,6 +75,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (getIntent() != null && getIntent().getBooleanExtra("preview_popup", false)) {
+            if (getIntent().hasExtra("dark_mode")) {
+                PrayerOverlayService.setGlassDark(this, getIntent().getBooleanExtra("dark_mode", false));
+            }
             String pName = getIntent().getStringExtra(PrayerScheduler.EXTRA_PRAYER_NAME);
             String pTime = getIntent().getStringExtra(PrayerScheduler.EXTRA_PRAYER_TIME);
             String pPlace = getIntent().getStringExtra(PrayerScheduler.EXTRA_PLACE);

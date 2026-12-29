@@ -166,7 +166,7 @@ final class PopupDurations {
         final Dialog dlg = new Dialog(host, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(0xDE040810));
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(GlassTheme.modalBackdropColor(host)));
             dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         }
 
@@ -208,12 +208,7 @@ final class PopupDurations {
         modal.setClipChildren(false);
         modal.setClipToPadding(false);
         modal.setPadding(dp(d, 26), dp(d, 16), dp(d, 26), dp(d, 16));
-        GradientDrawable modalBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF60F1D2C, 0xF60B111E});
-        modalBg.setCornerRadius(dp(d, 22));
-        modalBg.setStroke(dp(d, 1), 0x48FFFFFF);
-        modal.setBackground(modalBg);
+        modal.setBackground(GlassTheme.modalPanelDrawable(host, dp(d, 22)));
 
         TextView kicker = tv(host, LauncherLocale.pick(host,
                 "PUSAT KONTROL · DURASI POPUP & SLIDE WIDGET",

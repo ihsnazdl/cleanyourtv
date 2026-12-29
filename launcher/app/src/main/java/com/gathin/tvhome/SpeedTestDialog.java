@@ -286,11 +286,7 @@ final class SpeedTestDialog {
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setClipChildren(false);
         outer.setClipToPadding(false);
-        GradientDrawable outerBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF40B1220, 0xF7070B14});
-        outerBg.setCornerRadius(dp(d, 24));
-        outerBg.setStroke(dp(d, 1.2f), 0x45FFFFFF);
-        outer.setBackground(outerBg);
+        outer.setBackground(GlassTheme.modalPanelDrawable(act, dp(d, 24)));
         outer.addView(card, new LinearLayout.LayoutParams(dp(d, 610), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Header

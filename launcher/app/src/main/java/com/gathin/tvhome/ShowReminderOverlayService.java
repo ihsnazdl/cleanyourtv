@@ -207,14 +207,11 @@ public class ShowReminderOverlayService extends Service {
         Typeface fontSemi = font(600);
         Typeface fontBold = font(700);
 
-        FrameLayout wrapper = new FrameLayout(this);
-        wrapper.setClipChildren(false);
-        wrapper.setClipToPadding(false);
-        int shadowPad = dp(10);
-        wrapper.setPadding(shadowPad, shadowPad, shadowPad, shadowPad);
+        GlassTheme.SoftShadowFrame wrapper = new GlassTheme.SoftShadowFrame(this, dp(20));
+        int shadowPad = wrapper.shadowPadPx();
 
         LiquidTvGlassCard card = new LiquidTvGlassCard(this, dp(20));
-        card.setElevation(dp(14));
+        card.setElevation(0f);
         card.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -568,31 +565,31 @@ public class ShowReminderOverlayService extends Service {
             } else {
                 fillPaint.setShader(new LinearGradient(
                         0, 0, 0, h,
-                        new int[]{0xCE28364A, 0xD81E293B, 0xE0182233},
+                        new int[]{0xC2567396, 0xCC425B7C, 0xD4344A68},
                         new float[]{0f, 0.55f, 1f},
                         Shader.TileMode.CLAMP
                 ));
                 sheenPaint.setShader(new LinearGradient(
                         0, 0, 0, h * 0.56f,
-                        new int[]{0x3CFFFFFF, 0x14FFFFFF, 0x00FFFFFF},
+                        new int[]{0x54FFFFFF, 0x1AFFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.45f, 1f},
                         Shader.TileMode.CLAMP
                 ));
                 glowPaint.setShader(new RadialGradient(
                         w * 0.14f, h * 0.46f, Math.max(w * 0.36f, h * 0.9f),
-                        new int[]{adaptGlow, 0x1638BDF8, 0x00000000},
+                        new int[]{adaptGlow, 0x2638BDF8, 0x00000000},
                         new float[]{0f, 0.48f, 1f},
                         Shader.TileMode.CLAMP
                 ));
                 rimPaint.setShader(new LinearGradient(
                         0, 0, w * 0.35f, h,
-                        new int[]{0xB0FFFFFF, 0x3EFFFFFF, 0x2AFFFFFF, 0x6AFFFFFF},
+                        new int[]{0xDAFFFFFF, 0x56FFFFFF, 0x38FFFFFF, 0x8CFFFFFF},
                         new float[]{0f, 0.28f, 0.78f, 1f},
                         Shader.TileMode.CLAMP
                 ));
                 innerRimPaint.setShader(new LinearGradient(
                         0, h, w * 0.25f, 0,
-                        new int[]{0x38FFFFFF, 0x0EFFFFFF, 0x36FFFFFF},
+                        new int[]{0x48FFFFFF, 0x14FFFFFF, 0x42FFFFFF},
                         new float[]{0f, 0.5f, 1f},
                         Shader.TileMode.CLAMP
                 ));

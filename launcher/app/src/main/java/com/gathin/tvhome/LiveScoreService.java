@@ -129,7 +129,7 @@ public class LiveScoreService extends Service {
         final android.app.Dialog dlg = new android.app.Dialog(host, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xDE040810));
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(GlassTheme.modalBackdropColor(host)));
             dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         }
 
@@ -150,10 +150,7 @@ public class LiveScoreService extends Service {
         modal.setClipChildren(false);
         modal.setClipToPadding(false);
         modal.setPadding(Math.round(24 * d), Math.round(16 * d), Math.round(24 * d), Math.round(16 * d));
-        GradientDrawable mbg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xF60F1D2C, 0xF60B111E});
-        mbg.setCornerRadius(20 * d);
-        mbg.setStroke(Math.max(1, Math.round(d)), 0x48FFFFFF);
-        modal.setBackground(mbg);
+        modal.setBackground(GlassTheme.modalPanelDrawable(host, 20 * d));
 
         TextView kicker = staticTv(host, "CONTROL CENTER · POPUP PERTANDINGAN", 10f, 600, 0xFFFBBF24);
         kicker.setLetterSpacing(0.12f);
@@ -675,14 +672,11 @@ public class LiveScoreService extends Service {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
 
-        FrameLayout wrapper = new FrameLayout(this);
-        wrapper.setClipChildren(false);
-        wrapper.setClipToPadding(false);
-        int shadowPad = dp(10);
-        wrapper.setPadding(shadowPad, shadowPad, shadowPad, shadowPad);
+        GlassTheme.SoftShadowFrame wrapper = new GlassTheme.SoftShadowFrame(this, dp(20));
+        int shadowPad = wrapper.shadowPadPx();
 
         LiquidScoreCard card = new LiquidScoreCard(this, dp(20));
-        card.setElevation(dp(14));
+        card.setElevation(0f);
         card.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -767,12 +761,11 @@ public class LiveScoreService extends Service {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
 
-        FrameLayout wrapper = new FrameLayout(this);
-        int shadowPad = dp(10);
-        wrapper.setPadding(shadowPad, shadowPad, shadowPad, shadowPad);
+        GlassTheme.SoftShadowFrame wrapper = new GlassTheme.SoftShadowFrame(this, dp(20));
+        int shadowPad = wrapper.shadowPadPx();
 
         LiquidScoreCard card = new LiquidScoreCard(this, dp(20));
-        card.setElevation(dp(14));
+        card.setElevation(0f);
         card.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -1008,19 +1001,19 @@ public class LiveScoreService extends Service {
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             } else {
                 fill.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{0xCE28364A, 0xD81E293B, 0xE0182233},
+                        new int[]{0xC2567396, 0xCC425B7C, 0xD4344A68},
                         new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
                 sheen.setShader(new LinearGradient(0, 0, 0, h * 0.52f,
-                        new int[]{0x3CFFFFFF, 0x14FFFFFF, 0x00FFFFFF},
+                        new int[]{0x54FFFFFF, 0x1AFFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
                 glow.setShader(new RadialGradient(w * 0.5f, h * 0.15f, w * 0.65f,
-                        new int[]{adaptGlow, 0x18FBBF24, 0x00000000},
+                        new int[]{adaptGlow, 0x26FBBF24, 0x00000000},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                 rim.setShader(new LinearGradient(0, 0, w * 0.35f, h,
-                        new int[]{0xB0FFFFFF, 0x3EFFFFFF, 0x2AFFFFFF, 0x6AFFFFFF},
+                        new int[]{0xDAFFFFFF, 0x56FFFFFF, 0x38FFFFFF, 0x8CFFFFFF},
                         new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
                 innerRim.setShader(new LinearGradient(0, h, w * 0.25f, 0,
-                        new int[]{0x38FFFFFF, 0x0EFFFFFF, 0x36FFFFFF},
+                        new int[]{0x48FFFFFF, 0x14FFFFFF, 0x42FFFFFF},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             }
         }

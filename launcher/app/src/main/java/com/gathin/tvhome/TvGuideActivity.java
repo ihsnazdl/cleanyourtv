@@ -75,9 +75,9 @@ public class TvGuideActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setClipChildren(false);
         root.setClipToPadding(false);
-        root.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0A1424, 0xFF06080E, 0xFF0E1B2A}
+        root.setBackground(GlassTheme.hubRootDrawable(this,
+                new int[]{0xFF0A1424, 0xFF06080E, 0xFF0E1B2A},
+                new int[]{0xFF26456C, 0xFF1D3554, 0xFF284B6E}
         ));
 
         LinearLayout outer = new LinearLayout(this);

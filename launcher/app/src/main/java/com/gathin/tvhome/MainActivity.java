@@ -4596,7 +4596,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xCC040810));
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(GlassTheme.modalBackdropColor(this)));
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
         FrameLayout outer = new FrameLayout(this);
@@ -4608,12 +4608,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         box.setClickable(true);
         box.setClipChildren(false);
         box.setClipToPadding(false);
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF8101E2E, 0xF80A101D});
-        bg.setCornerRadius(20 * density);
-        bg.setStroke(Math.round(density), 0x48FFFFFF);
-        box.setBackground(bg);
+        box.setBackground(GlassTheme.modalPanelDrawable(this, 20 * density));
 
         android.graphics.Typeface gsfReg = null;
         try { gsfReg = getResources().getFont(R.font.google_sans_flex); } catch (Throwable ignored) {}
@@ -5076,6 +5071,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         int pad = Math.round(22 * density);
         box.setPadding(pad, pad, pad, pad);
+        box.setBackground(GlassTheme.modalPanelDrawable(this, 20f * density));
 
         ImageView qrImg = new ImageView(this);
         int qrPx = Math.round(220 * density);
@@ -5183,6 +5179,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             i.putExtra("prayer_time", time);
             i.putExtra("place", place);
             i.putExtra("duration_seconds", PopupDurations.prayerSec(this));
+            i.putExtra("dark_mode", GlassTheme.isDark(this));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
         } catch (Throwable t) {
@@ -8128,6 +8125,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private PopupWindow glassPopup(View panel, int width) {
+        panel.setBackground(GlassTheme.popupMenuDrawable(this, 20f * density));
         final PopupWindow popup = new PopupWindow(panel, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));   // needed for Back to dismiss
         popup.setOutsideTouchable(true);
@@ -8757,6 +8755,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             show.setNextFocusRightId(R.id.btnKeep);
         }
 
+        panel.setBackground(GlassTheme.modalPanelDrawable(this, 20f * density));
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(panel);

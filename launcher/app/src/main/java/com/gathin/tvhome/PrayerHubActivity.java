@@ -126,9 +126,9 @@ public final class PrayerHubActivity extends Activity {
         root.setClipChildren(false);
         root.setClipToPadding(false);
         root.setPadding(dp(44), dp(22), dp(44), dp(20));
-        root.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF06211B, 0xFF071620, 0xFF0B111E}
+        root.setBackground(GlassTheme.hubRootDrawable(this,
+                new int[]{0xFF06211B, 0xFF071620, 0xFF0B111E},
+                new int[]{0xFF185045, 0xFF1D4258, 0xFF233958}
         ));
 
         // 1. Header Bar
@@ -319,7 +319,7 @@ public final class PrayerHubActivity extends Activity {
         }
 
         slideOverlay.removeAllViews();
-        slideOverlay.setBackgroundColor(0xDE040810);
+        slideOverlay.setBackgroundColor(GlassTheme.modalBackdropColor(this));
         slideOverlay.setClipChildren(false);
         slideOverlay.setClipToPadding(false);
         slideOverlay.setClickable(true);
@@ -329,13 +329,7 @@ public final class PrayerHubActivity extends Activity {
         modal.setClipChildren(false);
         modal.setClipToPadding(false);
         modal.setPadding(dp(28), dp(24), dp(28), dp(24));
-        GradientDrawable modalBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF6102322, 0xF60C1626}
-        );
-        modalBg.setCornerRadius(dp(22));
-        modalBg.setStroke(dp(1), 0x48FFFFFF);
-        modal.setBackground(modalBg);
+        modal.setBackground(GlassTheme.modalPanelDrawable(this, dp(22)));
 
         TextView kicker = tv("SETELAN WIDGET JADWAL SHOLAT", 10.5f, 600, 0xFF86EFAC);
         kicker.setLetterSpacing(0.14f);
