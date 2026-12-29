@@ -77,6 +77,15 @@ public final class PrayerHubActivity extends Activity {
     }
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
@@ -139,7 +148,8 @@ public final class PrayerHubActivity extends Activity {
         titleWrap.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         DeviceLocation.Info loc = DeviceLocation.get(this);
-        eyebrowLabel = tv("JADWAL SHOLAT · RESMI KEMENAG RI · " + loc.modeLabel().toUpperCase(Locale.ROOT),
+        eyebrowLabel = tv(L("JADWAL SHOLAT · RESMI KEMENAG RI · ", "PRAYER TIMES · OFFICIAL KEMENAG · ")
+                + loc.modeLabel().toUpperCase(Locale.ROOT),
                 10.5f, 600, 0xFF86EFAC);
         eyebrowLabel.setLetterSpacing(0.15f);
         titleWrap.addView(eyebrowLabel);
@@ -154,7 +164,7 @@ public final class PrayerHubActivity extends Activity {
         statusLabel.setVisibility(View.GONE);
         top.addView(statusLabel);
 
-        TextView btnLoc = makePill("Lokasi", () -> LocationSettingsDialog.show(this, () -> {
+        TextView btnLoc = makePill(L("Lokasi", "Location"), () -> LocationSettingsDialog.show(this, () -> {
             if (prayerHome != null) prayerHome.read();
             loadFiveDayKemenag();
         }));
@@ -163,13 +173,13 @@ public final class PrayerHubActivity extends Activity {
         btnSlideDuration = makePill(PrayerHome.slideSummaryLabel(this), this::showSlideDurationOverlay);
         addBtnWithMargin(top, btnSlideDuration, 8);
 
-        TextView btnPopup = makePill("Tes Popup", this::previewPopupNow);
+        TextView btnPopup = makePill(L("Tes Popup", "Test Popup"), this::previewPopupNow);
         addBtnWithMargin(top, btnPopup, 8);
 
-        TextView btnExt = makePill("App Lain", this::openExternalPrayerApp);
+        TextView btnExt = makePill(L("App Lain", "Other App"), this::openExternalPrayerApp);
         addBtnWithMargin(top, btnExt, 8);
 
-        TextView btnBack = makePill("← Kembali", this::finish);
+        TextView btnBack = makePill(L("← Kembali", "← Back"), this::finish);
         top.addView(btnBack);
         root.addView(top);
 
@@ -202,7 +212,7 @@ public final class PrayerHubActivity extends Activity {
         heroRight.setOrientation(LinearLayout.VERTICAL);
         heroRight.setGravity(Gravity.END);
 
-        nextTitleTv = tv("SHOLAT BERIKUTNYA", 10.5f, 600, 0xFF86EFAC);
+        nextTitleTv = tv(L("SHOLAT BERIKUTNYA", "NEXT PRAYER"), 10.5f, 600, 0xFF86EFAC);
         nextTitleTv.setLetterSpacing(0.14f);
         heroRight.addView(nextTitleTv);
 
@@ -232,7 +242,7 @@ public final class PrayerHubActivity extends Activity {
         root.addView(hero);
 
         // 3. Today's 7 Prayer Times Cards (Imsak -> Isya)
-        TextView sec1 = tv("JADWAL HARI INI (KEMENAG RI)", 10.5f, 600, 0xCCFFFFFF);
+        TextView sec1 = tv(L("JADWAL HARI INI (KEMENAG RI)", "TODAY'S SCHEDULE (KEMENAG RI)"), 10.5f, 600, 0xCCFFFFFF);
         sec1.setLetterSpacing(0.14f);
         sec1.setPadding(dp(4), 0, 0, dp(8));
         root.addView(sec1);
@@ -249,7 +259,7 @@ public final class PrayerHubActivity extends Activity {
         root.addView(cardsRow);
 
         // 4. 5-Day Official Kemenag Schedule Table
-        TextView sec2 = tv("JADWAL 5 HARI KE DEPAN (BIMAS ISLAM KEMENAG)", 10.5f, 600, 0xCCFFFFFF);
+        TextView sec2 = tv(L("JADWAL 5 HARI KE DEPAN (BIMAS ISLAM KEMENAG)", "NEXT 5 DAYS SCHEDULE"), 10.5f, 600, 0xCCFFFFFF);
         sec2.setLetterSpacing(0.14f);
         sec2.setPadding(dp(4), 0, 0, dp(8));
         root.addView(sec2);
@@ -508,7 +518,8 @@ public final class PrayerHubActivity extends Activity {
     private void renderToday() {
         PrayerHome.Data d = prayerHome != null ? prayerHome.data() : null;
         DeviceLocation.Info loc = DeviceLocation.get(this);
-        eyebrowLabel.setText("JADWAL SHOLAT · RESMI KEMENAG RI · " + loc.modeLabel().toUpperCase(Locale.ROOT));
+        eyebrowLabel.setText(L("JADWAL SHOLAT · RESMI KEMENAG RI · ", "PRAYER TIMES · OFFICIAL KEMENAG · ")
+                + loc.modeLabel().toUpperCase(Locale.ROOT));
         cityLabel.setText(d != null && !d.place.isEmpty() ? d.place : loc.displayPlace());
         if (d == null) return;
 

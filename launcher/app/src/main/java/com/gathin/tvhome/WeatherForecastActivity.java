@@ -108,6 +108,15 @@ public final class WeatherForecastActivity extends Activity {
     }
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
@@ -160,7 +169,7 @@ public final class WeatherForecastActivity extends Activity {
         titleWrap.setLayoutParams(twlp);
 
         DeviceLocation.Info loc = DeviceLocation.get(this);
-        eyebrowLabel = tv("PRAKIRAAN CUACA · " + loc.modeLabel().toUpperCase(Locale.ROOT), 10.5f, 600, 0xCCFFFFFF);
+        eyebrowLabel = tv(L("PRAKIRAAN CUACA · ", "WEATHER FORECAST · ") + loc.modeLabel().toUpperCase(Locale.ROOT), 10.5f, 600, 0xCCFFFFFF);
         eyebrowLabel.setLetterSpacing(0.10f);
         eyebrowLabel.setSingleLine(true);
         Marquee.apply(eyebrowLabel);
@@ -173,23 +182,23 @@ public final class WeatherForecastActivity extends Activity {
         titleWrap.addView(cityLabel);
         topBar.addView(titleWrap);
 
-        statusLabel = tv("Memuat cuaca...", 11.5f, 500, 0xCCFFFFFF);
+        statusLabel = tv(L("Memuat cuaca...", "Loading weather..."), 11.5f, 500, 0xCCFFFFFF);
         statusLabel.setPadding(0, 0, dp(12), 0);
         topBar.addView(statusLabel);
 
-        btnLocation = makeActionPill("Lokasi", () -> LocationSettingsDialog.show(this, this::loadForecast));
+        btnLocation = makeActionPill(L("Lokasi", "Location"), () -> LocationSettingsDialog.show(this, this::loadForecast));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         llp.rightMargin = dp(8);
         topBar.addView(btnLocation, llp);
 
-        TextView btnSource = makeActionPill("Sumber Cuaca", this::showWeatherSourceDialog);
+        TextView btnSource = makeActionPill(L("Sumber Cuaca", "Weather Source"), this::showWeatherSourceDialog);
         LinearLayout.LayoutParams akp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         akp.rightMargin = dp(8);
         topBar.addView(btnSource, akp);
 
-        btnRefresh = makeActionPill("↻ Muat Ulang", () -> {
+        btnRefresh = makeActionPill(L("↻ Muat Ulang", "↻ Refresh"), () -> {
             AccuWeatherClient.clearCache(this);
             KeylessWeatherClient.clearCache(this);
             loadForecast();
@@ -199,7 +208,7 @@ public final class WeatherForecastActivity extends Activity {
         rlp.rightMargin = dp(8);
         topBar.addView(btnRefresh, rlp);
 
-        btnBack = makeActionPill("← Kembali", this::finish);
+        btnBack = makeActionPill(L("← Kembali", "← Back"), this::finish);
         topBar.addView(btnBack);
         root.addView(topBar);
 
@@ -262,7 +271,7 @@ public final class WeatherForecastActivity extends Activity {
         root.addView(heroCard);
 
         // 3. Hourly Strip Header + Horizontal Scroll
-        TextView hTitle = tv("PRAKIRAAN PER JAM (PELUANG HUJAN)", 10.5f, 600, 0xD9FFFFFF);
+        TextView hTitle = tv(L("PRAKIRAAN PER JAM (PELUANG HUJAN)", "HOURLY FORECAST (RAIN CHANCE)"), 10.5f, 600, 0xD9FFFFFF);
         hTitle.setLetterSpacing(0.14f);
         hTitle.setPadding(dp(4), 0, 0, dp(4));
         root.addView(hTitle);
@@ -290,7 +299,7 @@ public final class WeatherForecastActivity extends Activity {
         root.addView(hourlyScroll);
 
         // 4. 5-Day Forecast Header + 5 Equal Light Liquid Glass Cards
-        TextView dTitle = tv("PRAKIRAAN 5 HARI KE DEPAN", 10.5f, 600, 0xD9FFFFFF);
+        TextView dTitle = tv(L("PRAKIRAAN 5 HARI KE DEPAN", "5-DAY FORECAST"), 10.5f, 600, 0xD9FFFFFF);
         dTitle.setLetterSpacing(0.14f);
         dTitle.setPadding(dp(4), 0, 0, dp(4));
         root.addView(dTitle);
@@ -390,7 +399,7 @@ public final class WeatherForecastActivity extends Activity {
     private void loadForecast() {
         DeviceLocation.Info loc = DeviceLocation.get(this);
         if (eyebrowLabel != null) {
-            eyebrowLabel.setText("PRAKIRAAN CUACA · " + loc.modeLabel().toUpperCase(Locale.ROOT));
+            eyebrowLabel.setText(L("PRAKIRAAN CUACA · ", "WEATHER FORECAST · ") + loc.modeLabel().toUpperCase(Locale.ROOT));
         }
         if (cityLabel != null) {
             cityLabel.setText(loc.displayPlace());
@@ -563,14 +572,16 @@ public final class WeatherForecastActivity extends Activity {
     private void bindData(ForecastData d) {
         DeviceLocation.Info loc = DeviceLocation.get(this);
         if (eyebrowLabel != null) {
-            eyebrowLabel.setText("PRAKIRAAN CUACA · " + d.sourceName.toUpperCase(Locale.ROOT)
+            eyebrowLabel.setText(L("PRAKIRAAN CUACA · ", "WEATHER FORECAST · ") + d.sourceName.toUpperCase(Locale.ROOT)
                     + " · " + loc.modeLabel().toUpperCase(Locale.ROOT));
         }
         applyBackdrop(d.curCode, d.isDay);
         applyWeatherIcon(heroIcon, d.curCode);
         heroTemp.setText(d.curTemp + "°C");
         heroCond.setText(d.curCondText != null && !d.curCondText.isEmpty() ? d.curCondText : weatherLabelId(d.curCode));
-        heroMeta.setText("Terasa " + d.feelsLike + "°C  ·  Kelembapan " + d.humidity + "%  ·  Angin " + d.windKmh + " km/j");
+        heroMeta.setText(L("Terasa ", "Feels like ") + d.feelsLike + "°C  ·  "
+                + L("Kelembapan ", "Humidity ") + d.humidity + "%  ·  "
+                + L("Angin ", "Wind ") + d.windKmh + L(" km/j", " km/h"));
         if (heroAqiBadge != null && heroAqiMeta != null) {
             if (d.aqi != null && d.aqi.usAqi >= 0) {
                 int col = KeylessWeatherClient.aqiColor(d.aqi.usAqi);
@@ -587,7 +598,7 @@ public final class WeatherForecastActivity extends Activity {
                 heroAqiMeta.setText("Kualitas udara belum tersedia");
             }
         }
-        heroSun.setText("Terbit  " + d.sunrise + " WIB\nTerbenam  " + d.sunset + " WIB");
+        heroSun.setText(L("Terbit  ", "Sunrise  ") + d.sunrise + " WIB\n" + L("Terbenam  ", "Sunset  ") + d.sunset + " WIB");
         String nowStr = new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date());
         statusLabel.setText("Diperbarui " + nowStr + " WIB");
 

@@ -147,16 +147,17 @@ final class PopupDurations {
 
     static String summary(Context ctx) {
         int g = generalSec(ctx), pre = preReminderMin(ctx), sm = slideMovieSec(ctx);
-        String preTag = pre > 0 ? (" · H-" + pre + "m") : "";
-        String slTag = sm > 0 ? (" · Slide " + sm + "d") : " · Slide Manual";
-        return "Popup " + g + "d" + slTag + preTag;
+        String secUnit = LauncherLocale.pick(ctx, "d", "s");
+        String preTag = pre > 0 ? (" · -" + pre + "m") : "";
+        String slTag = sm > 0 ? (" · Slide " + sm + secUnit) : " · Slide Manual";
+        return "Popup " + g + secUnit + slTag + preTag;
     }
 
     private static int clamp(int sec) { return Math.max(3, Math.min(120, sec)); }
     private static int clampSlide(int sec) { return sec <= 0 ? 0 : Math.max(3, Math.min(120, sec)); }
 
-    private static String fmtSlide(int sec) {
-        return sec <= 0 ? "Manual" : sec + " detik";
+    private static String fmtSlide(Context ctx, int sec) {
+        return sec <= 0 ? "Manual" : sec + LauncherLocale.pick(ctx, " detik", " sec");
     }
 
     static void showDialog(Activity host, Runnable onSaved) {
@@ -183,14 +184,14 @@ final class PopupDurations {
         };
         final boolean[] autoSwitchVal = {autoSwitchChannel(host)};
         final String[] titles = {
-                "Popup Umum (Boost RAM, File, Browser, Pesan)",
-                "Popup Live Score Bola",
-                "Popup Pengingat Tayangan TV",
-                "Popup Peringatan Gempa BMKG",
-                "Popup Waktu Sholat (Adzan & Tes)",
-                "Slide Widget MovieHub (Katalog Film)",
-                "Slide Widget Monitor TV (Screen/Storage/Kuota)",
-                "Pengingat Menjelang Tayang (Default H-menit)"
+                LauncherLocale.pick(host, "Popup Umum (Boost RAM, File, Browser, Pesan)", "General Popups (RAM Boost, Files, Browser, Alerts)"),
+                LauncherLocale.pick(host, "Popup Live Score Bola", "Live Match Score Popups"),
+                LauncherLocale.pick(host, "Popup Pengingat Tayangan TV", "TV Show Reminder Popups"),
+                LauncherLocale.pick(host, "Popup Peringatan Gempa BMKG", "BMKG Earthquake Alert Popups"),
+                LauncherLocale.pick(host, "Popup Waktu Sholat (Adzan & Tes)", "Prayer Time Popups (Adhan & Test)"),
+                LauncherLocale.pick(host, "Slide Widget MovieHub (Katalog Film)", "MovieHub Widget Slide Duration"),
+                LauncherLocale.pick(host, "Slide Widget Monitor TV (Screen/Storage/Kuota)", "TV Monitor Widget Slide Duration"),
+                LauncherLocale.pick(host, "Pengingat Menjelang Tayang (Default H-menit)", "Pre-Show Reminder Alert (Minutes Before)")
         };
         final int[] accentCols = {
                 0xFF7DD3FC, 0xFFFBBF24, 0xFFC084FC, 0xFFFB923C, 0xFF4ADE80,
@@ -213,11 +214,15 @@ final class PopupDurations {
         modalBg.setStroke(dp(d, 1), 0x48FFFFFF);
         modal.setBackground(modalBg);
 
-        TextView kicker = tv(host, "CONTROL CENTER · DURASI POPUP & SLIDE WIDGET", 10f, 600, 0xFF7DD3FC);
+        TextView kicker = tv(host, LauncherLocale.pick(host,
+                "PUSAT KONTROL · DURASI POPUP & SLIDE WIDGET",
+                "CONTROL CENTER · POPUP & WIDGET SLIDE DURATIONS"), 10f, 600, 0xFF7DD3FC);
         kicker.setLetterSpacing(0.14f);
         modal.addView(kicker);
 
-        TextView hdr = tv(host, "Atur Durasi Popup, Slide Widget & Pengingat", 18.5f, 700, Color.WHITE);
+        TextView hdr = tv(host, LauncherLocale.pick(host,
+                "Atur Durasi Popup, Slide Widget & Pengingat",
+                "Popup, Widget Slide & Reminder Settings"), 18.5f, 700, Color.WHITE);
         hdr.setPadding(0, dp(d, 2), 0, dp(d, 6));
         modal.addView(hdr);
 
@@ -229,24 +234,29 @@ final class PopupDurations {
         quickBar.setClipToPadding(false);
         quickBar.setPadding(dp(d, 2), dp(d, 3), dp(d, 2), dp(d, 8));
 
-        TextView qLbl = tv(host, "Popup Cepat:", 11.5f, 600, 0xB8FFFFFF);
+        TextView qLbl = tv(host, LauncherLocale.pick(host, "Popup Cepat:", "Quick Preset:"), 11.5f, 600, 0xB8FFFFFF);
         qLbl.setPadding(0, 0, dp(d, 10), 0);
         quickBar.addView(qLbl);
 
         final TextView[] valViews = new TextView[8];
         final TextView[] autoBtnHolder = new TextView[1];
         Runnable refreshAll = () -> {
+            String sUnit = LauncherLocale.pick(host, " detik", " sec");
+            String mUnit = LauncherLocale.pick(host, " menit", " min");
+            String offExact = LauncherLocale.pick(host, "Off (Tepat)", "Off (Exact)");
             for (int i = 0; i < 5; i++) {
-                if (valViews[i] != null) valViews[i].setText(vals[i] + " detik");
+                if (valViews[i] != null) valViews[i].setText(vals[i] + sUnit);
             }
             for (int i = 5; i < 7; i++) {
-                if (valViews[i] != null) valViews[i].setText(fmtSlide(vals[i]));
+                if (valViews[i] != null) valViews[i].setText(fmtSlide(host, vals[i]));
             }
             if (valViews[7] != null) {
-                valViews[7].setText(vals[7] <= 0 ? "Off (Tepat)" : vals[7] + " menit");
+                valViews[7].setText(vals[7] <= 0 ? offExact : vals[7] + mUnit);
             }
             if (autoBtnHolder[0] != null) {
-                autoBtnHolder[0].setText(autoSwitchVal[0] ? "AKTIF (ON)" : "MATI (OFF)");
+                autoBtnHolder[0].setText(autoSwitchVal[0]
+                        ? LauncherLocale.pick(host, "AKTIF (ON)", "ON")
+                        : LauncherLocale.pick(host, "MATI (OFF)", "OFF"));
                 if (!autoBtnHolder[0].isFocused()) {
                     styleAutoPill(d, autoBtnHolder[0], autoSwitchVal[0], false);
                 }
@@ -255,9 +265,10 @@ final class PopupDurations {
 
         int[] quickPresets = {10, 15, 20, 30, 45};
         final TextView[] quickBtns = new TextView[quickPresets.length];
+        String qUnit = LauncherLocale.pick(host, "d", "s");
         for (int i = 0; i < quickPresets.length; i++) {
             final int sec = quickPresets[i];
-            TextView qb = makePill(host, d, sec + "d", () -> {
+            TextView qb = makePill(host, d, sec + qUnit, () -> {
                 for (int k = 0; k < 5; k++) vals[k] = sec;
                 refreshAll.run();
             });
@@ -336,8 +347,10 @@ final class PopupDurations {
             minus.setId(View.generateViewId());
             row.addView(minus);
 
-            String initTxt = (i < 5) ? (vals[i] + " detik")
-                    : (i < 7 ? fmtSlide(vals[i]) : (vals[i] <= 0 ? "Off (Tepat)" : vals[i] + " menit"));
+            String initTxt = (i < 5) ? (vals[i] + LauncherLocale.pick(host, " detik", " sec"))
+                    : (i < 7 ? fmtSlide(host, vals[i])
+                    : (vals[7] <= 0 ? LauncherLocale.pick(host, "Off (Tepat)", "Off (Exact)")
+                            : vals[i] + LauncherLocale.pick(host, " menit", " min")));
             TextView vTv = tv(host, initTxt, 12.8f, 700, accentCols[i]);
             vTv.setGravity(Gravity.CENTER);
             vTv.setMinWidth(dp(d, 96));
@@ -376,11 +389,16 @@ final class PopupDurations {
         LinearLayout autoLeft = new LinearLayout(host);
         autoLeft.setOrientation(LinearLayout.VERTICAL);
         autoLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        autoLeft.addView(tv(host, "Auto-Pindah Channel saat Tayang", 12.2f, 600, Color.WHITE));
-        autoLeft.addView(tv(host, "Otomatis buka channel/app saat waktu tayang tiba (bisa diatur per jadwal)", 10f, 400, 0xB8FFFFFF));
+        autoLeft.addView(tv(host, LauncherLocale.pick(host,
+                "Auto-Pindah Channel saat Tayang", "Auto-Switch Channel on Air"), 12.2f, 600, Color.WHITE));
+        autoLeft.addView(tv(host, LauncherLocale.pick(host,
+                "Otomatis buka channel/app saat waktu tayang tiba (bisa diatur per jadwal)",
+                "Automatically launch channel/app when the show starts (can be set per reminder)"), 10f, 400, 0xB8FFFFFF));
         autoRow.addView(autoLeft);
 
-        TextView autoToggleBtn = tv(host, autoSwitchVal[0] ? "AKTIF (ON)" : "MATI (OFF)", 12f, 700, Color.WHITE);
+        TextView autoToggleBtn = tv(host, autoSwitchVal[0]
+                ? LauncherLocale.pick(host, "AKTIF (ON)", "ON")
+                : LauncherLocale.pick(host, "MATI (OFF)", "OFF"), 12f, 700, Color.WHITE);
         autoToggleBtn.setId(View.generateViewId());
         autoToggleBtn.setPadding(dp(d, 16), dp(d, 6), dp(d, 16), dp(d, 6));
         autoToggleBtn.setFocusable(true);
@@ -393,7 +411,9 @@ final class PopupDurations {
         });
         autoToggleBtn.setOnClickListener(v -> {
             autoSwitchVal[0] = !autoSwitchVal[0];
-            autoToggleBtn.setText(autoSwitchVal[0] ? "AKTIF (ON)" : "MATI (OFF)");
+            autoToggleBtn.setText(autoSwitchVal[0]
+                    ? LauncherLocale.pick(host, "AKTIF (ON)", "ON")
+                    : LauncherLocale.pick(host, "MATI (OFF)", "OFF"));
             styleAutoPill(d, autoToggleBtn, autoSwitchVal[0], autoToggleBtn.isFocused());
         });
         autoBtnHolder[0] = autoToggleBtn;
@@ -431,17 +451,17 @@ final class PopupDurations {
         brlp.rightMargin = dp(d, 9);
         foot.addView(btnReset, brlp);
 
-        TextView btnCancel = makePill(host, d, "Batal", dlg::dismiss);
+        TextView btnCancel = makePill(host, d, LauncherLocale.pick(host, "Batal", "Cancel"), dlg::dismiss);
         btnCancel.setId(View.generateViewId());
         LinearLayout.LayoutParams bclp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bclp.rightMargin = dp(d, 9);
         foot.addView(btnCancel, bclp);
 
-        TextView btnSave = makePill(host, d, "Simpan & Terapkan", () -> {
+        TextView btnSave = makePill(host, d, LauncherLocale.pick(host, "Simpan & Terapkan", "Save & Apply"), () -> {
             saveAll(host, vals[0], vals[1], vals[2], vals[3], vals[4], vals[7], autoSwitchVal[0],
                     DEF_SLIDE_SPORTS, vals[5], vals[6]);
-            Toast.makeText(host, "Pengaturan disimpan (" + summary(host) + ")", Toast.LENGTH_SHORT).show();
+            Toast.makeText(host, LauncherLocale.pick(host, "Pengaturan disimpan (", "Settings saved (") + summary(host) + ")", Toast.LENGTH_SHORT).show();
             dlg.dismiss();
             if (onSaved != null) onSaved.run();
         });

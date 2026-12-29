@@ -56,6 +56,9 @@ public class MovieHubActivity extends Activity {
     static final String EXTRA_BACKDROP = "tmdb_backdrop";
     static final String EXTRA_YEAR = "tmdb_year";
     static final String EXTRA_RATING = "tmdb_rating";
+    static final String EXTRA_OVERVIEW = "tmdb_overview";
+    static final String EXTRA_SOURCE = "tmdb_source";
+    static final String EXTRA_WATCH = "tmdb_watch";
 
     // {DisplayName, primaryPkg, fallbackPkg1, fallbackPkg2}
     private static final String[][] STREAMING_APPS = {
@@ -113,30 +116,40 @@ public class MovieHubActivity extends Activity {
     private int detailReqSeq = 0;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         catalog = TmdbCatalog.get(this);
         buildUi();
 
-        if (!TmdbCatalog.hasApiKey(this)) {
-            statusText.setText("API Key TMDB belum disetel. Tekan tombol 'API Key' di kanan atas untuk memasukkan key TMDB gratis.");
-        } else {
-            selectTab(0, true);
-            int openId = getIntent().getIntExtra(EXTRA_MEDIA_ID, 0);
-            if (openId > 0) {
-                TmdbCatalog.Item direct = new TmdbCatalog.Item(
-                        openId,
-                        getIntent().getStringExtra(EXTRA_MEDIA_TYPE),
-                        getIntent().getStringExtra(EXTRA_TITLE),
-                        getIntent().getStringExtra(EXTRA_YEAR),
-                        getIntent().getDoubleExtra(EXTRA_RATING, 0.0),
-                        "",
-                        getIntent().getStringExtra(EXTRA_POSTER),
-                        getIntent().getStringExtra(EXTRA_BACKDROP),
-                        "", "KATALOG FILM"
-                );
-                main.postDelayed(() -> openDetail(direct), 120);
-            }
+        boolean hasTmdb = TmdbCatalog.hasApiKey(this);
+        // If TMDB key isn't set, start directly on IMDb Latest (tab 2) which requires zero API key!
+        selectTab(hasTmdb ? 0 : 2, true);
+        int openId = getIntent().getIntExtra(EXTRA_MEDIA_ID, 0);
+        String openTitle = getIntent().getStringExtra(EXTRA_TITLE);
+        if (openId > 0 || (openTitle != null && !openTitle.isEmpty())) {
+            TmdbCatalog.Item direct = new TmdbCatalog.Item(
+                    openId,
+                    getIntent().getStringExtra(EXTRA_MEDIA_TYPE),
+                    openTitle,
+                    getIntent().getStringExtra(EXTRA_YEAR),
+                    getIntent().getDoubleExtra(EXTRA_RATING, 0.0),
+                    getIntent().getStringExtra(EXTRA_OVERVIEW),
+                    getIntent().getStringExtra(EXTRA_POSTER),
+                    getIntent().getStringExtra(EXTRA_BACKDROP),
+                    getIntent().getStringExtra(EXTRA_WATCH),
+                    L("KATALOG FILM", "MOVIE CATALOG"),
+                    getIntent().getStringExtra(EXTRA_SOURCE)
+            );
+            main.postDelayed(() -> openDetail(direct), 120);
         }
     }
 
@@ -203,11 +216,12 @@ public class MovieHubActivity extends Activity {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        titleCol.addView(label("KATALOG FILM & SERIES", 20f, 600, Color.WHITE));
-        titleCol.addView(label("TMDB · Region Indonesia  ·  Kategori Film, Series & Konten Per Aplikasi (Netflix, Vidio, Viu, HBO Max, Disney+, Prime, dll)", 11f, 400, 0x99FFFFFF));
+        titleCol.addView(label(L("KATALOG FILM & SERIES", "MOVIE & SERIES HUB"), 20f, 600, Color.WHITE));
+        titleCol.addView(label(L("Multi-Sumber Live: TMDB, IMDb, Apple TV, TVMaze & AniList  ·  Film, Series & Platform Streaming",
+                "Multi-Source Live: TMDB, IMDb, Apple TV, TVMaze & AniList  ·  Movies, Series & Streaming Apps"), 11f, 400, 0x99FFFFFF));
         top.addView(titleCol);
 
-        TextView btnSearch = makeActionPill("Cari Film", 0x3338BDF8, this::showSearchDialog);
+        TextView btnSearch = makeActionPill(L("Cari Film", "Search"), 0x3338BDF8, this::showSearchDialog);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
         slp.setMarginEnd(dp(10));
         btnSearch.setLayoutParams(slp);
@@ -244,7 +258,7 @@ public class MovieHubActivity extends Activity {
         for (int i = 0; i < TmdbCatalog.CATEGORIES.length; i++) {
             final int idx = i;
             final String catId = TmdbCatalog.CATEGORIES[i][0];
-            final String catLabel = TmdbCatalog.CATEGORIES[i][1];
+            final String catLabel = TmdbCatalog.categoryLabel(this, catId);
             final int brandColor = TmdbCatalog.appTabColor(catId);
             final int[] provLogos = providerLogoResFor(catId);
             final View tabView;
@@ -400,18 +414,17 @@ public class MovieHubActivity extends Activity {
         loadingMore = false;
         hasMorePages = true;
         final String catId = TmdbCatalog.CATEGORIES[index][0];
-        final String catName = TmdbCatalog.CATEGORIES[index][1];
-        statusText.setText("Memuat " + catName + "...");
+        final String catName = TmdbCatalog.categoryLabel(this, catId);
+        statusText.setText(L("Memuat ", "Loading ") + catName + "...");
 
         pendingTabLoad = () -> net.execute(() -> {
             try {
                 if (seq != loadSeq || isFinishing()) return;
-                // Load pages 1 + 2 immediately (~40 titles) and auto-load infinite pages on scroll!
                 List<TmdbCatalog.Item> p1 = catalog.fetchCategoryPageSync(catId, 1);
                 if (seq != loadSeq || isFinishing()) return;
                 List<TmdbCatalog.Item> combined = new ArrayList<>(p1);
-                boolean moreAvailable = true;
-                if (p1.size() >= 15) {
+                boolean moreAvailable = !catId.startsWith("ext_");
+                if (moreAvailable && p1.size() >= 15) {
                     try {
                         List<TmdbCatalog.Item> p2 = catalog.fetchCategoryPageSync(catId, 2);
                         if (seq != loadSeq || isFinishing()) return;
@@ -433,14 +446,15 @@ public class MovieHubActivity extends Activity {
                         grid.scrollToPosition(0);
                     });
                     statusText.setText(combined.isEmpty()
-                            ? "Belum ada data untuk " + catName + " (cek koneksi / API key TMDB)."
-                            : catName + "  ·  " + combined.size() + " judul  ·  Gulir ke bawah untuk memuat lebih banyak");
+                            ? L("Belum ada data untuk ", "No data for ") + catName
+                            : catName + "  ·  " + combined.size() + L(" judul", " titles")
+                              + (finalHasMore ? L("  ·  Gulir ke bawah untuk memuat lebih banyak", "  ·  Scroll down for more") : ""));
                 });
             } catch (Throwable t) {
                 main.post(() -> {
                     if (seq != loadSeq || isFinishing()) return;
                     loadingMore = false;
-                    statusText.setText("Gagal memuat " + catName + ": " + t.getMessage());
+                    statusText.setText(L("Gagal memuat ", "Failed to load ") + catName + ": " + t.getMessage());
                 });
             }
         });
@@ -747,8 +761,9 @@ public class MovieHubActivity extends Activity {
         right.setOrientation(LinearLayout.VERTICAL);
         right.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
-        String badgeStr = ("tv".equals(item.mediaType) ? "SERIES" : "FILM")
-                + (item.ratingText().isEmpty() ? "" : "  ·  " + item.ratingText() + " TMDB");
+        String srcLbl = (item.sourceName == null || item.sourceName.isEmpty()) ? "TMDB" : item.sourceName;
+        String badgeStr = ("tv".equals(item.mediaType) ? "SERIES" : L("FILM", "MOVIE"))
+                + (item.ratingText().isEmpty() ? ("  ·  " + srcLbl) : ("  ·  " + item.ratingText() + " " + srcLbl));
         TextView badge = label(badgeStr, 11.5f, 600, 0xFFFBBF24);
         right.addView(badge);
 
@@ -800,9 +815,9 @@ public class MovieHubActivity extends Activity {
         LinearLayout castHdr = new LinearLayout(this);
         castHdr.setOrientation(LinearLayout.HORIZONTAL);
         castHdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView castTitle = label("Pemain", 12.5f, 700, 0xF5FFFFFF);
+        TextView castTitle = label(L("Pemain", "Cast"), 12.5f, 700, 0xF5FFFFFF);
         castHdr.addView(castTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView castHint = label("\u2039 Geser \u203A", 10.5f, 600, 0xFF93C5FD);
+        TextView castHint = label(L("\u2039 Geser \u203A", "\u2039 Scroll \u203A"), 10.5f, 600, 0xFF93C5FD);
         castHint.setVisibility(View.GONE);
         castHdr.addView(castHint);
         castSection.addView(castHdr);
@@ -841,7 +856,7 @@ public class MovieHubActivity extends Activity {
         LinearLayout synHdr = new LinearLayout(this);
         synHdr.setOrientation(LinearLayout.HORIZONTAL);
         synHdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView synTitle = label("Sinopsis", 12.5f, 700, 0xF5FFFFFF);
+        TextView synTitle = label(L("Sinopsis", "Synopsis"), 12.5f, 700, 0xF5FFFFFF);
         synHdr.addView(synTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView synHint = label("\u25B2\u25BC Scroll", 10f, 600, 0xFF93C5FD);
         synHint.setVisibility(View.GONE);
@@ -870,7 +885,8 @@ public class MovieHubActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         sylp.topMargin = dp(2);
         sylp.bottomMargin = dp(8);
-        TextView synTv = label(item.overview.isEmpty() ? "Memuat sinopsis Bahasa Indonesia..." : item.overview,
+        TextView synTv = label(item.overview.isEmpty()
+                ? L("Memuat sinopsis Bahasa Indonesia...", "Loading synopsis...") : item.overview,
                 12.5f, 400, 0xE6FFFFFF);
         synTv.setLineSpacing(dp(2), 1f);
         synScroll.addView(synTv);
@@ -893,21 +909,21 @@ public class MovieHubActivity extends Activity {
         final List<String> providersHolder = new ArrayList<>();
         final List<String> rentBuyHolder = new ArrayList<>();
 
-        TextView btnTrailer = makeActionPill("\u25B6  Tonton Trailer", 0xCCEF4444, () ->
+        TextView btnTrailer = makeActionPill(L("\u25B6  Tonton Trailer", "\u25B6  Watch Trailer"), 0xCCEF4444, () ->
                 openTrailer(trailerKeyHolder[0], item.title));
         LinearLayout.LayoutParams b1lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
         b1lp.setMarginEnd(dp(10));
         btnTrailer.setLayoutParams(b1lp);
         actions.addView(btnTrailer);
 
-        TextView btnWatch = makeActionPill("Tonton di Aplikasi", 0xCC2563EB, () ->
+        TextView btnWatch = makeActionPill(L("Tonton di Aplikasi", "Watch in App"), 0xCC2563EB, () ->
                 openStreamingPicker(item.title, providersHolder, rentBuyHolder));
         LinearLayout.LayoutParams b2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
         b2lp.setMarginEnd(dp(10));
         btnWatch.setLayoutParams(b2lp);
         actions.addView(btnWatch);
 
-        TextView btnClose = makeActionPill("Tutup", 0x33FFFFFF, this::closeDetail);
+        TextView btnClose = makeActionPill(L("Tutup", "Close"), 0x33FFFFFF, this::closeDetail);
         btnClose.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
         actions.addView(btnClose);
 

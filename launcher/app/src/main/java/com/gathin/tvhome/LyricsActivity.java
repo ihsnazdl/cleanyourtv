@@ -235,6 +235,15 @@ public class LyricsActivity extends Activity {
     };
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         preferredSource = LyricsFetcher.normalizeSource(
@@ -398,14 +407,14 @@ public class LyricsActivity extends Activity {
         artLp.bottomMargin = dp(10);
         leftCard.addView(artFrame, artLp);
 
-        sourceBadge = label("NOW PLAYING · LRC.RED", 10f, 600, 0xFF7DD3FC);
+        sourceBadge = label(L("SEDANG DIPUTAR", "NOW PLAYING"), 10f, 600, 0xFF7DD3FC);
         sourceBadge.setGravity(Gravity.CENTER);
         sourceBadge.setLetterSpacing(0.14f);
         sourceBadge.setSingleLine(true);
         leftCard.addView(sourceBadge, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        titleView = label("Memuat lagu...", 18.5f, 600, Color.WHITE);
+        titleView = label(L("Memuat lagu...", "Loading track..."), 18.5f, 600, Color.WHITE);
         titleView.setGravity(Gravity.CENTER);
         titleView.setMaxLines(2);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -525,7 +534,7 @@ public class LyricsActivity extends Activity {
         modeRow.setClipToPadding(false);
         modeRow.setPadding(dp(6), dp(4), dp(6), dp(4));
 
-        translateBtn = makeHeaderChip("Terjemahan", false, this::toggleTranslate);
+        translateBtn = makeHeaderChip(L("Terjemahan", "Translate"), false, this::toggleTranslate);
         translateBtn.setId(View.generateViewId());
         translateBtn.setGravity(Gravity.CENTER);
         translateBtn.setPadding(dp(8), dp(5), dp(8), dp(5));
@@ -633,7 +642,7 @@ public class LyricsActivity extends Activity {
         statusRow.setClipChildren(false);
         statusRow.setClipToPadding(false);
         statusRow.setPadding(dp(2), dp(2), dp(2), dp(2));
-        statusLabel = label("MENCARI LIRIK...", 10f, 600, 0xB8FFFFFF);
+        statusLabel = label(L("MENCARI LIRIK...", "SEARCHING LYRICS..."), 10f, 600, 0xB8FFFFFF);
         statusLabel.setLetterSpacing(0.11f);
         statusLabel.setSingleLine(true);
         Marquee.apply(statusLabel);
@@ -729,7 +738,7 @@ public class LyricsActivity extends Activity {
         mvStage.setVisibility(View.GONE);
         mvStage.setAlpha(0f);
 
-        mvStatusLabel = label("Mencari video musik...", 14f, 600, 0xEEFFFFFF);
+        mvStatusLabel = label(L("Mencari video musik...", "Searching music video..."), 14f, 600, 0xEEFFFFFF);
         mvStatusLabel.setGravity(Gravity.CENTER);
         mvStatusLabel.setPadding(dp(20), dp(12), dp(20), dp(12));
         mvStage.addView(mvStatusLabel, new FrameLayout.LayoutParams(
@@ -871,8 +880,8 @@ public class LyricsActivity extends Activity {
         }
         if (best == null) {
             if (currentTrackKey.isEmpty()) {
-                titleView.setText("Belum ada musik");
-                artistView.setText("Putar lagu di Spotify / YouTube Music");
+                titleView.setText(L("Belum ada musik", "No music playing"));
+                artistView.setText(L("Putar lagu di Spotify / YouTube Music", "Play a song in Spotify / YouTube Music"));
                 btnPlayPause.setImageResource(R.drawable.ic_np_play);
                 statusLabel.setText("APPLE MUSIC LYRICS · MENUNGGU MUSIK AKTIF");
                 lyricsContainer.removeAllViews();
@@ -1305,7 +1314,7 @@ public class LyricsActivity extends Activity {
         if ("QQ".equals(k)) return "QQ Music";
         if ("KUGOU".equals(k)) return "KuGou";
         if ("LYRICS.OVH".equals(k)) return "Lyrics.ovh";
-        return "Sumber: Auto";
+        return L("Sumber: Auto", "Source: Auto");
     }
 
     private void showSourcePicker() {
@@ -1880,7 +1889,7 @@ public class LyricsActivity extends Activity {
     private void enterMusicVideoVisual() {
         mvMode = true;
         if (videoBtn != null) {
-            videoBtn.setText("Lihat Lirik");
+            videoBtn.setText(L("Lihat Lirik", "Show Lyrics"));
             styleHeaderChip(videoBtn, true, videoBtn.isFocused());
         }
         if (mvOpenExtBtn != null) {
@@ -1924,7 +1933,7 @@ public class LyricsActivity extends Activity {
         stopMvPlayer();
         // Keep mvPreferred = true and button highlighted so next track with MV auto-resumes MV!
         if (videoBtn != null) {
-            videoBtn.setText("Lihat Lirik");
+            videoBtn.setText(L("Lihat Lirik", "Show Lyrics"));
             styleHeaderChip(videoBtn, true, videoBtn.isFocused());
         }
         if (mvOpenExtBtn != null) {
@@ -1976,7 +1985,7 @@ public class LyricsActivity extends Activity {
         main.removeCallbacks(mvLoadTimeout);
         stopMvPlayer();
         if (videoBtn != null) {
-            videoBtn.setText("Video MV");
+            videoBtn.setText(L("Video MV", "Music Video"));
             videoBtn.setAlpha(1f);
             styleHeaderChip(videoBtn, false, videoBtn.isFocused());
         }

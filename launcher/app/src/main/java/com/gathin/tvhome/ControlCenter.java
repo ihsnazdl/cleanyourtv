@@ -255,23 +255,25 @@ final class ControlCenter {
 
     void refreshDynamicInfo() {
         if (vpnBadge != null) {
+            vpnBadge.setText(L("VPN AKTIF", "VPN ACTIVE"));
             vpnBadge.setVisibility(actions.vpnActive() ? View.VISIBLE : View.GONE);
         }
         if (wifiSub != null) {
             String ws = actions.wifiStatus();
-            wifiSub.setText((ws == null || ws.isEmpty() ? "Wi-Fi" : ws) + " · Tahan: Speed");
+            wifiSub.setText((ws == null || ws.isEmpty() ? "Wi-Fi" : ws)
+                    + L(" · Tahan: Speed", " · Hold: Speed"));
         }
         if (storageSub != null) {
             String ss = actions.storageStatus();
-            storageSub.setText(ss == null || ss.isEmpty() ? "Ruang perangkat" : ss);
+            storageSub.setText(ss == null || ss.isEmpty() ? L("Ruang perangkat", "Device storage") : ss);
         }
         if (ramSub != null) {
             String rs = actions.ramStatus();
-            String auto = actions.weeklyCleanEnabled() ? " · Auto/Mgg" : "";
-            ramSub.setText((rs == null || rs.isEmpty() ? "1-Klik bersihkan" : rs) + auto);
+            String auto = actions.weeklyCleanEnabled() ? L(" · Auto/Mgg", " · Auto/Wk") : "";
+            ramSub.setText((rs == null || rs.isEmpty() ? L("1-Klik bersihkan", "1-Click clean") : rs) + auto);
         }
         if (liveScoreSub != null) {
-            liveScoreSub.setText("Klasemen · Tahan: Tes Skor");
+            liveScoreSub.setText(L("Klasemen · Tahan: Tes Skor", "Standings · Hold: Test Score"));
         }
         if (remoteSub != null) {
             String u = actions.webRemoteUrl();
@@ -279,23 +281,25 @@ final class ControlCenter {
         }
         if (prayerSub != null) {
             String ps = actions.nextPrayerStatus();
-            prayerSub.setText(ps == null || ps.isEmpty() ? "Tahan OK: Tes Popup" : ps);
+            prayerSub.setText(ps == null || ps.isEmpty() ? L("Tahan OK: Tes Popup", "Hold OK: Test Popup") : ps);
         }
         if (reminderSub != null) {
             int n = ShowReminders.loadAll(ctx).size();
             String autoTag = PopupDurations.autoSwitchChannel(ctx) ? " · Auto-TV" : "";
-            reminderSub.setText(n > 0 ? (n + " aktif" + autoTag) : ("Atur jadwal" + autoTag));
+            reminderSub.setText(n > 0
+                    ? (n + L(" aktif", " active") + autoTag)
+                    : (L("Atur jadwal", "Set schedule") + autoTag));
         }
         if (popupDurSub != null) {
             popupDurSub.setText(PopupDurations.summary(ctx));
         }
         if (channelSourcesSub != null) {
             String cs = actions.channelSourcesSummary();
-            channelSourcesSub.setText(cs == null || cs.isEmpty() ? "Atur" : cs + "  ›");
+            channelSourcesSub.setText(cs == null || cs.isEmpty() ? L("Atur", "Manage") : cs + "  ›");
         }
         if (liveScoreFilterSub != null) {
             String lf = actions.liveScoreFilterSummary();
-            liveScoreFilterSub.setText(lf == null || lf.isEmpty() ? "Atur" : lf + "  ›");
+            liveScoreFilterSub.setText(lf == null || lf.isEmpty() ? L("Atur", "Manage") : lf + "  ›");
         }
         refreshGlassTheme();
         updateTabStyles();
@@ -321,7 +325,8 @@ final class ControlCenter {
             tabControlBtn.animate().scaleX(foc ? 1.025f : 1f).scaleY(foc ? 1.025f : 1f).setDuration(120).start();
         }
         if (tabNotifBtn != null) {
-            tabNotifBtn.setText(n > 0 ? ("Notifikasi (" + n + ")") : "Notifikasi");
+            String nLbl = L("Notifikasi", "Notifications");
+            tabNotifBtn.setText(n > 0 ? (nLbl + " (" + n + ")") : nLbl);
             boolean sel = activeTab == 1;
             boolean foc = tabNotifBtn.isFocused();
             GradientDrawable bg = new GradientDrawable();
@@ -393,8 +398,8 @@ final class ControlCenter {
         notifList.removeAllViews();
 
         if (!connected) {
-            notifStatusLine.setText("Izin Akses Notifikasi belum aktif");
-            notifClearBtn.setText("Aktifkan Akses Notifikasi");
+            notifStatusLine.setText(L("Izin Akses Notifikasi belum aktif", "Notification Access is not enabled"));
+            notifClearBtn.setText(L("Aktifkan Akses Notifikasi", "Enable Notification Access"));
             notifClearBtn.setOnClickListener(v -> {
                 close();
                 try {
@@ -406,9 +411,9 @@ final class ControlCenter {
             });
         } else {
             notifStatusLine.setText(items.isEmpty()
-                    ? "Belum ada notifikasi masuk"
-                    : items.size() + " notifikasi · OK buka · Tahan/× hapus");
-            notifClearBtn.setText(items.isEmpty() ? "Tutup" : "Hapus Semua Notifikasi");
+                    ? L("Belum ada notifikasi masuk", "No notifications yet")
+                    : items.size() + L(" notifikasi · OK buka · Tahan/× hapus", " notifications · OK open · Hold/× clear"));
+            notifClearBtn.setText(items.isEmpty() ? L("Tutup", "Close") : L("Hapus Semua Notifikasi", "Clear All Notifications"));
             notifClearBtn.setOnClickListener(v -> {
                 if (items.isEmpty()) close();
                 else {
@@ -420,8 +425,10 @@ final class ControlCenter {
 
         if (items.isEmpty()) {
             TextView empty = label(connected
-                    ? "Notifikasi aplikasi (WhatsApp, YouTube, sistem, dll.) akan terkumpul otomatis di sini."
-                    : "Aktifkan layanan notifikasi CleanYourTV agar pesan masuk tampil di sini.",
+                    ? L("Notifikasi aplikasi (WhatsApp, YouTube, sistem, dll.) akan terkumpul otomatis di sini.",
+                        "App notifications (WhatsApp, YouTube, system, etc.) will appear here automatically.")
+                    : L("Aktifkan layanan notifikasi CleanYourTV agar pesan masuk tampil di sini.",
+                        "Enable CleanYourTV notification access so incoming messages appear here."),
                     11f, 400, 0x99FFFFFF);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(14), dp(26), dp(14), dp(26));
@@ -643,7 +650,7 @@ final class ControlCenter {
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView eyebrow = label("CONTROL CENTER", 9f, 500, 0x99FFFFFF);
+        TextView eyebrow = label(L("PUSAT KONTROL", "CONTROL CENTER"), 9f, 500, 0x99FFFFFF);
         eyebrow.setLetterSpacing(0.16f);
         titleCol.addView(eyebrow);
 
@@ -657,7 +664,7 @@ final class ControlCenter {
         titleCol.addView(clk);
         headerTop.addView(titleCol);
 
-        vpnBadge = label("VPN AKTIF", 9.5f, 600, 0xFF042616);
+        vpnBadge = label(L("VPN AKTIF", "VPN ACTIVE"), 9.5f, 600, 0xFF042616);
         vpnBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
         GradientDrawable vpnBg = new GradientDrawable();
         vpnBg.setColor(0xFF4ADE80);
@@ -676,13 +683,13 @@ final class ControlCenter {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tblp.topMargin = dp(2);
         tblp.bottomMargin = dp(3);
-        tabControlBtn = label("Kontrol", 10.5f, 600, Color.WHITE);
+        tabControlBtn = label(L("Kontrol", "Controls"), 10.5f, 600, Color.WHITE);
         tabControlBtn.setId(View.generateViewId());
         tabControlBtn.setGravity(Gravity.CENTER);
         tabControlBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
         tabControlBtn.setFocusable(true);
         tabControlBtn.setClickable(true);
-        tabNotifBtn = label("Notifikasi", 10.5f, 600, 0xB8FFFFFF);
+        tabNotifBtn = label(L("Notifikasi", "Notifications"), 10.5f, 600, 0xB8FFFFFF);
         tabNotifBtn.setId(View.generateViewId());
         tabNotifBtn.setGravity(Gravity.CENTER);
         tabNotifBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -753,7 +760,7 @@ final class ControlCenter {
         notifPage.setClipToPadding(false);
         notifPage.setVisibility(View.GONE);
 
-        notifStatusLine = label("Belum ada notifikasi masuk", 10f, 500, 0xB8FFFFFF);
+        notifStatusLine = label(L("Belum ada notifikasi masuk", "No notifications yet"), 10f, 500, 0xB8FFFFFF);
         notifStatusLine.setPadding(dp(8), dp(2), dp(8), dp(4));
         Marquee.apply(notifStatusLine);
         notifPage.addView(notifStatusLine);
@@ -781,7 +788,7 @@ final class ControlCenter {
         notifPage.addView(notifWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        notifClearBtn = label("Hapus Semua Notifikasi", 11.5f, 600, Color.WHITE);
+        notifClearBtn = label(L("Hapus Semua Notifikasi", "Clear All Notifications"), 11.5f, 600, Color.WHITE);
         notifClearBtn.setGravity(Gravity.CENTER);
         notifClearBtn.setFocusable(true);
         notifClearBtn.setClickable(true);
@@ -841,56 +848,57 @@ final class ControlCenter {
         tilesList.setPadding(dp(8), dp(8), dp(14), dp(8));
 
         // 2. Grid Row 1: Wi-Fi + Bluetooth
-        View wifiTile = makeTile(R.drawable.ic_wifi, "Wi-Fi", "Jaringan", 0xFF38BDF8,
+        View wifiTile = makeTile(R.drawable.ic_wifi, "Wi-Fi", L("Jaringan", "Network"), 0xFF38BDF8,
                 true, () -> { close(); actions.openWifi(); }, () -> { close(); actions.openWifiLong(); });
         wifiSub = wifiTile.findViewWithTag("sub");
-        View btTile = makeTile(R.drawable.ic_bluetooth, "Bluetooth", "Aksesoris & Remote", 0xFF60A5FA,
+        View btTile = makeTile(R.drawable.ic_bluetooth, "Bluetooth", L("Aksesoris & Remote", "Accessories & Remote"), 0xFF60A5FA,
                 false, () -> { close(); actions.openBluetooth(); }, null);
         tilesList.addView(makeRow(wifiTile, btTile));
         firstTile = wifiTile;
 
         // 3. Grid Row 2: Penyimpanan + Boost RAM (Hold: toggle weekly auto-clean)
-        View storageTile = makeTile(R.drawable.ic_storage, "Penyimpanan", "Ruang TV", 0xFFA78BFA,
+        View storageTile = makeTile(R.drawable.ic_storage, L("Penyimpanan", "Storage"), L("Ruang TV", "TV Storage"), 0xFFA78BFA,
                 true, () -> { close(); actions.openStorage(); }, () -> { actions.toggleWeeklyClean(); refreshDynamicInfo(); });
         storageSub = storageTile.findViewWithTag("sub");
-        View boostTile = makeTile(R.drawable.ic_bolt, "Boost RAM", "1-Klik bersihkan", 0xFF34D399,
+        View boostTile = makeTile(R.drawable.ic_bolt, L("Boost RAM", "RAM Boost"), L("1-Klik bersihkan", "1-Click clean"), 0xFF34D399,
                 false, () -> { actions.boostRam(); refreshDynamicInfo(); },
                 () -> { actions.toggleWeeklyClean(); refreshDynamicInfo(); });
         ramSub = boostTile.findViewWithTag("sub");
         tilesList.addView(makeRow(storageTile, boostTile));
 
         // 4. Grid Row 3: Klasemen & Skor Bola + Remote Web & QR Wi-Fi
-        View liveScoreTile = makeTile(R.drawable.ic_trophy, "Klasemen Bola", "Klasemen · Tahan: Tes Skor", 0xFFFBBF24,
+        View liveScoreTile = makeTile(R.drawable.ic_trophy, L("Klasemen Bola", "Sports Hub"),
+                L("Klasemen · Tahan: Tes Skor", "Standings · Hold: Test Score"), 0xFFFBBF24,
                 true, () -> { close(); actions.openSportsHub(); },
                 () -> { close(); actions.testLiveScore(); });
         liveScoreSub = liveScoreTile.findViewWithTag("sub");
-        View remoteTile = makeTile(R.drawable.ic_remote, "Remote & QR", "QR Remote Web", 0xFF38BDF8,
+        View remoteTile = makeTile(R.drawable.ic_remote, "Remote & QR", L("QR Remote Web", "Web Remote QR"), 0xFF38BDF8,
                 false, () -> { close(); actions.showWebRemoteInfo(); }, null);
         remoteSub = remoteTile.findViewWithTag("sub");
         tilesList.addView(makeRow(liveScoreTile, remoteTile));
 
         // 5. Grid Row 4: Jadwal TV Harian (EPG) + Jadwal Sholat
-        View tvGuideTile = makeTile(R.drawable.ic_bell, "Jadwal TV", "EPG Harian WIB", 0xFFFB923C,
+        View tvGuideTile = makeTile(R.drawable.ic_bell, L("Jadwal TV", "TV Guide"), L("EPG Harian WIB", "Daily TV Guide"), 0xFFFB923C,
                 true, () -> { close(); actions.openTvGuide(); }, null);
-        View prayerTile = makeTile(R.drawable.ic_moon, "Jadwal Sholat", "Tahan OK: Tes Popup", 0xFF4ADE80,
+        View prayerTile = makeTile(R.drawable.ic_moon, L("Jadwal Sholat", "Prayer Times"), L("Tahan OK: Tes Popup", "Hold OK: Test Popup"), 0xFF4ADE80,
                 false, () -> { close(); actions.openPrayerApp(); }, () -> { close(); actions.previewPrayerPopup(); });
         prayerSub = prayerTile.findViewWithTag("sub");
         tilesList.addView(makeRow(tvGuideTile, prayerTile));
 
-        // 5b. Grid Row 5: Pengingat TV (moved from top bar) + Durasi Semua Popup
-        View reminderTile = makeTile(R.drawable.ic_bell, "Pengingat TV", "Atur jadwal", 0xFFC084FC,
+        // 5b. Grid Row 5: Pengingat TV + Durasi Semua Popup & Slide
+        View reminderTile = makeTile(R.drawable.ic_bell, L("Pengingat TV", "TV Reminders"), L("Atur jadwal", "Set schedule"), 0xFFC084FC,
                 true, () -> { close(); actions.openShowReminders(); }, null);
         reminderSub = reminderTile.findViewWithTag("sub");
-        View popupDurTile = makeTile(R.drawable.ic_timer, "Popup & Slide", PopupDurations.summary(ctx), 0xFF38BDF8,
+        View popupDurTile = makeTile(R.drawable.ic_timer, L("Popup & Slide", "Popups & Slides"), PopupDurations.summary(ctx), 0xFF38BDF8,
                 false, () -> { close(); actions.openPopupDurations(); }, null);
         popupDurSub = popupDurTile.findViewWithTag("sub");
         tilesList.addView(makeRow(reminderTile, popupDurTile));
 
-        // 5c. Grid Row 6: Channel Beranda + Popup Bola (exact same tile shape & size as rows 1-5!)
-        View chTile = makeTile(R.drawable.ic_recent_apps, "Channel", "Atur sumber", 0xFF7DD3FC,
+        // 5c. Grid Row 6: Channel Beranda + Popup Bola
+        View chTile = makeTile(R.drawable.ic_recent_apps, L("Channel", "Channels"), L("Atur sumber", "Manage sources"), 0xFF7DD3FC,
                 true, () -> { close(); actions.openChannelSources(); }, null);
         channelSourcesSub = chTile.findViewWithTag("sub");
-        View lfTile = makeTile(R.drawable.ic_trophy, "Popup Bola", "Filter liga", 0xFFFBBF24,
+        View lfTile = makeTile(R.drawable.ic_trophy, L("Popup Bola", "Match Popups"), L("Filter liga", "League filter"), 0xFFFBBF24,
                 false, () -> { close(); actions.openLiveScoreFilter(); }, null);
         liveScoreFilterSub = lfTile.findViewWithTag("sub");
         LinearLayout lastTileRow = makeRow(chTile, lfTile);
@@ -905,13 +913,13 @@ final class ControlCenter {
         controlPage.addView(tilesWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // 6. Bottom 4-Button Strip: Sleep | Layar (hold: Ambient Musik) | Setelan | Menu
-        View sleepPill = makePill(R.drawable.ic_moon, "Sleep", true, false,
+        // 6. Bottom 4-Button Strip: Sleep | Layar | Setelan | Menu
+        View sleepPill = makePill(R.drawable.ic_moon, L("Tidur", "Sleep"), true, false,
                 () -> { close(); actions.openSleepTimer(); });
-        View dreamPill = makePill(R.drawable.ic_screensaver, "Layar", false, false,
+        View dreamPill = makePill(R.drawable.ic_screensaver, L("Layar", "Screen"), false, false,
                 () -> { close(); actions.startScreensaver(); });
         dreamPill.setOnLongClickListener(v -> { actions.toggleAmbientMusic(); return true; });
-        View tvSettings = makePill(R.drawable.ic_settings, "Setelan", false, false,
+        View tvSettings = makePill(R.drawable.ic_settings, L("Setelan", "Settings"), false, false,
                 () -> { close(); actions.openTvSettings(); });
         View launcherMenu = makePill(R.drawable.ic_control_center, "Menu", false, true,
                 () -> { close(); actions.openLauncherMenu(); });
@@ -966,7 +974,8 @@ final class ControlCenter {
         launcherMenu.setNextFocusLeftId(tvSettings.getId());
         launcherMenu.setNextFocusRightId(launcherMenu.getId());
 
-        TextView hint = label("Tahan OK: Wi-Fi (Speed) · Boost (Auto) · Layar (Ambient) · Sholat (Tes)", 8.3f, 400, 0x85FFFFFF);
+        TextView hint = label(L("Tahan OK: Wi-Fi (Speed) · Boost (Auto) · Layar (Ambient) · Sholat (Tes)",
+                "Hold OK: Wi-Fi (Speed) · Boost (Auto) · Screen (Ambient) · Prayer (Test)"), 8.3f, 400, 0x85FFFFFF);
         Marquee.apply(hint);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(8), 0, dp(8), 0);
@@ -1252,6 +1261,10 @@ final class ControlCenter {
         } catch (Throwable ignored) {
             return Typeface.DEFAULT;
         }
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(ctx, idText, enText);
     }
 
     private int dp(float v) {

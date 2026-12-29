@@ -45,6 +45,8 @@ final class PerfMode {
     }
 
     static String label(Context ctx) {
-        return isLite(ctx) ? "Lite (Ringan)" : "Regular";
+        return isLite(ctx)
+                ? LauncherLocale.pick(ctx, "Lite (Ringan)", "Lite (Fast)")
+                : "Regular";
     }
 }

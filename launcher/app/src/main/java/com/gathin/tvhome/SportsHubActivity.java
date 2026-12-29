@@ -106,6 +106,15 @@ public class SportsHubActivity extends Activity {
     private int loadSeq = 0;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         buildUi();
@@ -149,7 +158,7 @@ public class SportsHubActivity extends Activity {
         LinearLayout titleBar = new LinearLayout(this);
         titleBar.setOrientation(LinearLayout.HORIZONTAL);
         titleBar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView ttl = label("SPORTS HUB · KLASEMEN & SKOR", 20f, 600, Color.WHITE);
+        TextView ttl = label(L("PUSAT OLAHRAGA · KLASEMEN & SKOR", "SPORTS HUB · STANDINGS & SCORES"), 20f, 600, Color.WHITE);
         ttl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         titleBar.addView(ttl);
         titleBar.addView(label(LEAGUES.length + " Liga & Kompetisi Live  ·  Geser Kiri/Kanan Pilih Liga", 11f, 400, 0xA8FFFFFF));
@@ -236,7 +245,7 @@ public class SportsHubActivity extends Activity {
         leftCard.setLiquidAccent(0x1C38BDF8, 0x0A4ADE80, 0.25f);
         leftCard.setOrientation(LinearLayout.VERTICAL);
         leftCard.setPadding(dp(18), dp(14), dp(18), dp(14));
-        standingsTitle = label("KLASEMEN", 11f, 600, 0xFF7DD3FC);
+        standingsTitle = label(L("KLASEMEN", "STANDINGS"), 11f, 600, 0xFF7DD3FC);
         standingsTitle.setLetterSpacing(0.12f);
         standingsTitle.setPadding(0, 0, 0, dp(6));
         leftCard.addView(standingsTitle);
@@ -287,7 +296,7 @@ public class SportsHubActivity extends Activity {
         rightCard.setLiquidAccent(0x1CFBBF24, 0x0A4ADE80, 0.78f);
         rightCard.setOrientation(LinearLayout.VERTICAL);
         rightCard.setPadding(dp(18), dp(14), dp(18), dp(14));
-        scoresTitle = label("SKOR & JADWAL TERBARU", 11f, 600, 0xFFFDE68A);
+        scoresTitle = label(L("SKOR & JADWAL TERBARU", "LATEST SCORES & FIXTURES"), 11f, 600, 0xFFFDE68A);
         scoresTitle.setLetterSpacing(0.12f);
         scoresTitle.setPadding(0, 0, 0, dp(8));
         rightCard.addView(scoresTitle);
@@ -397,8 +406,8 @@ public class SportsHubActivity extends Activity {
 
         standingsList.removeAllViews();
         scoresList.removeAllViews();
-        standingsList.addView(label("Memuat klasemen live...", 13f, 400, 0x99FFFFFF));
-        scoresList.addView(label("Memuat skor terbaru...", 13f, 400, 0x99FFFFFF));
+        standingsList.addView(label(L("Memuat klasemen live...", "Loading live standings..."), 13f, 400, 0x99FFFFFF));
+        scoresList.addView(label(L("Memuat skor terbaru...", "Loading latest scores..."), 13f, 400, 0x99FFFFFF));
 
         pendingFetch = () -> {
             if (seq != loadSeq || net.isShutdown()) return;
@@ -576,7 +585,7 @@ public class SportsHubActivity extends Activity {
     private void renderScores(List<MatchItem> matches) {
         scoresList.removeAllViews();
         if (matches.isEmpty()) {
-            scoresList.addView(label("Belum ada pertandingan dalam jadwal terdekat.", 13f, 400, 0x99FFFFFF));
+            scoresList.addView(label(L("Belum ada pertandingan dalam jadwal terdekat.", "No upcoming matches scheduled."), 13f, 400, 0x99FFFFFF));
             return;
         }
         for (MatchItem m : matches) {

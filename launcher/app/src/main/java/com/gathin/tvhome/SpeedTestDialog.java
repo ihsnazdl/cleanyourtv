@@ -382,10 +382,10 @@ final class SpeedTestDialog {
         btnRow.setPadding(dp(d, 6), dp(d, 6), dp(d, 6), dp(d, 6));
 
         final Runnable[] runner = new Runnable[1];
-        TextView btnAgain = makeBtn(act, d, "↻ Tes Ulang", () -> {
+        TextView btnAgain = makeBtn(act, d, LauncherLocale.pick(act, "↻ Tes Ulang", "↻ Test Again"), () -> {
             if (runner[0] != null) runner[0].run();
         });
-        TextView btnClose = makeBtn(act, d, "Tutup", dlg::dismiss);
+        TextView btnClose = makeBtn(act, d, LauncherLocale.pick(act, "Tutup", "Close"), dlg::dismiss);
 
         LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         b1.rightMargin = dp(d, 8);
@@ -406,7 +406,9 @@ final class SpeedTestDialog {
             upVal[0].setText("--.-");
             dataVal[0].setText("0.0 MB");
             gauge.setReading(PHASE_PING, 0.08, "--", "ms", "MENGUKUR LATENSI");
-            verdict.setText("Tahap 1/3 · Mengukur latensi (Ping & Jitter)...");
+            verdict.setText(LauncherLocale.pick(act,
+                    "Tahap 1/3 · Mengukur latensi (Ping & Jitter)...",
+                    "Step 1/3 · Measuring latency (Ping & Jitter)..."));
             verdict.setTextColor(0xFFFDE68A);
 
             new Thread(() -> {
@@ -440,7 +442,9 @@ final class SpeedTestDialog {
                     pingVal[0].setText(finalPing >= 0 ? finalPing + " ms" : "N/A");
                     jitterVal[0].setText(finalJitter >= 0 ? finalJitter + " ms" : "N/A");
                     gauge.setReading(PHASE_DOWN, 0.0, "0.0", "Mbps · Download", "TAHAP 2/3 · UNDUH");
-                    verdict.setText("Tahap 2/3 · Mengukur kecepatan unduh (stabil ~6.5 detik)...");
+                    verdict.setText(LauncherLocale.pick(act,
+                            "Tahap 2/3 · Mengukur kecepatan unduh (stabil ~6.5 detik)...",
+                            "Step 2/3 · Measuring download speed (~6.5 sec)..."));
                     verdict.setTextColor(0xFF7DD3FC);
                 });
 
@@ -462,7 +466,9 @@ final class SpeedTestDialog {
                     downVal[0].setText(finalDown > 0 ? fmtMbps(finalDown) + " Mbps" : "0.0 Mbps");
                     dataVal[0].setText(String.format(Locale.US, "%.1f MB", downMb));
                     gauge.setReading(PHASE_UP, 0.0, "0.0", "Mbps · Upload", "TAHAP 3/3 · UNGGAH");
-                    verdict.setText("Tahap 3/3 · Mengukur kecepatan unggah (stabil ~5.5 detik)...");
+                    verdict.setText(LauncherLocale.pick(act,
+                            "Tahap 3/3 · Mengukur kecepatan unggah (stabil ~5.5 detik)...",
+                            "Step 3/3 · Measuring upload speed (~5.5 sec)..."));
                     verdict.setTextColor(0xFFD8B4FE);
                 });
 
@@ -486,7 +492,9 @@ final class SpeedTestDialog {
                     dataVal[0].setText(String.format(Locale.US, "%.1f MB", totalMb));
                     if (finalDown <= 0 && finalUp <= 0) {
                         gauge.setReading(PHASE_IDLE, 0.0, "0.0", "Mbps", "GAGAL");
-                        verdict.setText("Gagal terhubung · Periksa jaringan Wi-Fi / LAN TV");
+                        verdict.setText(LauncherLocale.pick(act,
+                                "Gagal terhubung · Periksa jaringan Wi-Fi / LAN TV",
+                                "Connection failed · Check TV Wi-Fi / LAN network"));
                         verdict.setTextColor(0xFFFCA5A5);
                         return;
                     }

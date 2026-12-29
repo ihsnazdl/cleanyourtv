@@ -43,6 +43,15 @@ public class TvGuideActivity extends Activity {
     private int selectedIdx = -1;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         buildUi();
@@ -83,12 +92,14 @@ public class TvGuideActivity extends Activity {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView ey = label("PANDUAN ACARA TV · INDONESIA, ASIA & SPORTS (WIB)", 10.5f, 600, 0xFF7DD3FC);
+        TextView ey = label(L("PANDUAN ACARA TV · INDONESIA, ASIA & SPORTS (WIB)",
+                "TV PROGRAM GUIDE · LIVE & UPCOMING (WIB)"), 10.5f, 600, 0xFF7DD3FC);
         ey.setLetterSpacing(0.14f);
         titleCol.addView(ey);
-        titleCol.addView(label("Jadwal TV Hari Ini", 24f, 600, Color.WHITE));
+        titleCol.addView(label(L("Jadwal TV Hari Ini", "Today's TV Guide"), 24f, 600, Color.WHITE));
         top.addView(titleCol);
-        top.addView(label("OK di Acara LIVE: Buka Sparkle TV  ·  OK di Acara Berikutnya: Pasang Pengingat", 11f, 400, 0xA8FFFFFF));
+        top.addView(label(L("OK di Acara LIVE: Buka Sparkle TV  ·  OK di Acara Berikutnya: Pasang Pengingat",
+                "OK on LIVE: Open Sparkle TV  ·  OK on Upcoming: Set Reminder"), 11f, 400, 0xA8FFFFFF));
         LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         topLp.bottomMargin = dp(16);
@@ -107,7 +118,7 @@ public class TvGuideActivity extends Activity {
         leftCard.setClipChildren(false);
         leftCard.setClipToPadding(false);
         leftCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-        chHdrLabel = label("DAFTAR CHANNEL", 10f, 600, 0xB8FFFFFF);
+        chHdrLabel = label(L("DAFTAR CHANNEL", "CHANNELS"), 10f, 600, 0xB8FFFFFF);
         chHdrLabel.setLetterSpacing(0.12f);
         chHdrLabel.setPadding(dp(8), 0, 0, dp(8));
         leftCard.addView(chHdrLabel);
@@ -144,9 +155,9 @@ public class TvGuideActivity extends Activity {
         rightCard.setClipToPadding(false);
         rightCard.setPadding(dp(22), dp(16), dp(22), dp(16));
 
-        selectedChannelHeader = label("Pilih Channel", 19f, 600, Color.WHITE);
+        selectedChannelHeader = label(L("Pilih Channel", "Select Channel"), 19f, 600, Color.WHITE);
         rightCard.addView(selectedChannelHeader);
-        selectedChannelSub = label("Memuat jadwal WIB...", 11.5f, 400, 0xB3FFFFFF);
+        selectedChannelSub = label(L("Memuat jadwal WIB...", "Loading schedule..."), 11.5f, 400, 0xB3FFFFFF);
         selectedChannelSub.setPadding(0, dp(2), 0, dp(12));
         rightCard.addView(selectedChannelSub);
 
@@ -182,7 +193,7 @@ public class TvGuideActivity extends Activity {
         guides.clear();
         guides.addAll(LiveEpg.guideSnapshot());
         if (chHdrLabel != null) {
-            chHdrLabel.setText("DAFTAR CHANNEL · " + guides.size() + " SIARAN");
+            chHdrLabel.setText(L("DAFTAR CHANNEL · ", "CHANNELS · ") + guides.size() + L(" SIARAN", " CHANNELS"));
         }
         channelList.removeAllViews();
         channelRows.clear();

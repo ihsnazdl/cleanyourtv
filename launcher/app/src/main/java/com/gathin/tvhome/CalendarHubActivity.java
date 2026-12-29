@@ -137,6 +137,15 @@ public final class CalendarHubActivity extends Activity {
     private final List<View> agendaRows = new ArrayList<>();
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
@@ -211,7 +220,9 @@ public final class CalendarHubActivity extends Activity {
         titleWrap.setOrientation(LinearLayout.VERTICAL);
         titleWrap.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView eyebrow = tv("CALENDAR HUB · MASEHI, HIJRIAH, LIBUR INDONESIA & HARI ISLAM", 10f, 700, 0xFF7DD3FC);
+        TextView eyebrow = tv(L(
+                "PUSAT KALENDER · MASEHI, HIJRIAH, LIBUR INDONESIA & HARI ISLAM",
+                "CALENDAR HUB · GREGORIAN, HIJRI, HOLIDAYS & ISLAMIC DAYS"), 10f, 700, 0xFF7DD3FC);
         eyebrow.setLetterSpacing(0.14f);
         titleWrap.addView(eyebrow);
 
@@ -241,11 +252,11 @@ public final class CalendarHubActivity extends Activity {
         syncStatusTv.setPadding(0, 0, dp(10), 0);
         top.addView(syncStatusTv);
 
-        btnPrev = makePill("‹ Bulan", () -> stepMonth(-1));
+        btnPrev = makePill(L("‹ Bulan", "‹ Month"), () -> stepMonth(-1));
         btnPrev.setId(View.generateViewId());
         addMarginBtn(top, btnPrev, 8);
 
-        btnToday = makePill("Hari Ini", () -> {
+        btnToday = makePill(L("Hari Ini", "Today"), () -> {
             shownMonth = YearMonth.from(today);
             renderMonth(today);
             fetchOnlineHolidaysIfNeeded(shownMonth.getYear());
@@ -253,11 +264,11 @@ public final class CalendarHubActivity extends Activity {
         btnToday.setId(View.generateViewId());
         addMarginBtn(top, btnToday, 8);
 
-        btnNext = makePill("Bulan ›", () -> stepMonth(1));
+        btnNext = makePill(L("Bulan ›", "Month ›"), () -> stepMonth(1));
         btnNext.setId(View.generateViewId());
         addMarginBtn(top, btnNext, 8);
 
-        btnBack = makePill("← Kembali", this::finish);
+        btnBack = makePill(L("← Kembali", "← Back"), this::finish);
         btnBack.setId(View.generateViewId());
         top.addView(btnBack);
         root.addView(top);
@@ -351,7 +362,7 @@ public final class CalendarHubActivity extends Activity {
         dblp.bottomMargin = dp(10);
         rightCard.addView(detailBox, dblp);
 
-        agendaHeaderTv = tv("HARI LIBUR & PERINGATAN BULAN INI", 10f, 700, 0xFF7DD3FC);
+        agendaHeaderTv = tv(L("HARI LIBUR & PERINGATAN BULAN INI", "HOLIDAYS & OBSERVANCES THIS MONTH"), 10f, 700, 0xFF7DD3FC);
         agendaHeaderTv.setLetterSpacing(0.12f);
         agendaHeaderTv.setPadding(dp(4), 0, 0, dp(6));
         rightCard.addView(agendaHeaderTv);
@@ -682,7 +693,7 @@ public final class CalendarHubActivity extends Activity {
         for (List<CalEvent> l : monthEvents.values()) flat.addAll(l);
         Collections.sort(flat, Comparator.comparing((CalEvent e) -> e.date).thenComparingInt(e -> e.type));
 
-        agendaHeaderTv.setText("AGENDA & HARI PENTING (" + flat.size() + ")");
+        agendaHeaderTv.setText(L("AGENDA & HARI PENTING (", "HOLIDAYS & EVENTS (") + flat.size() + ")");
 
         if (flat.isEmpty()) {
             TextView emp = tv("Tidak ada hari libur atau peringatan khusus di bulan ini.", 12f, 400, 0x99FFFFFF);

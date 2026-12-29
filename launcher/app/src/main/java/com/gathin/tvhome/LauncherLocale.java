@@ -80,7 +80,7 @@ final class LauncherLocale {
 
     static String summaryLabel(Context ctx) {
         String ov = getOverride(ctx);
-        if (ov == null || ov.isEmpty()) return "Auto";
+        if (ov == null || ov.isEmpty()) return pick(ctx, "Otomatis", "Auto");
         return displayName(ov);
     }
 

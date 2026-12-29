@@ -100,6 +100,15 @@ public class RecentAppsActivity extends Activity {
     private boolean resumedOnce;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
@@ -195,7 +204,7 @@ public class RecentAppsActivity extends Activity {
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(tv("Aplikasi Terakhir", 22f, 700, Color.WHITE));
+        titleRow.addView(tv(L("Aplikasi Terakhir", "Recent Apps"), 22f, 700, Color.WHITE));
 
         countBadge = tv("0 APP", 10f, 700, 0xFF082F49);
         countBadge.setPadding(dp(9), dp(3), dp(9), dp(3));
@@ -209,17 +218,18 @@ public class RecentAppsActivity extends Activity {
         titleRow.addView(countBadge, cblp);
         titleCol.addView(titleRow);
 
-        titleCol.addView(tv("OK: Buka  ·  Bawah (✕): Langsung Tutup  ·  Tahan OK: Info & Hentikan Paksa", 11.5f, 400, 0xB8FFFFFF));
+        titleCol.addView(tv(L("OK: Buka  ·  Bawah (✕): Langsung Tutup  ·  Tahan OK: Info & Hentikan Paksa",
+                "OK: Open  ·  Down (✕): Close App  ·  Hold OK: Info & Force Stop"), 11.5f, 400, 0xB8FFFFFF));
         top.addView(titleCol);
 
-        btnCloseAll = makePill("Tutup Semua Background", R.drawable.ic_bolt, 0xFF34D399, this::closeAllBackground);
+        btnCloseAll = makePill(L("Tutup Semua Background", "Close Background Apps"), R.drawable.ic_bolt, 0xFF34D399, this::closeAllBackground);
         btnCloseAll.setId(View.generateViewId());
         LinearLayout.LayoutParams calp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         calp.rightMargin = dp(9);
         top.addView(btnCloseAll, calp);
 
-        btnBack = makePill("← Kembali", 0, 0xFFFFFFFF, this::finish);
+        btnBack = makePill(L("← Kembali", "← Back"), 0, 0xFFFFFFFF, this::finish);
         btnBack.setId(View.generateViewId());
         top.addView(btnBack);
         container.addView(top);
@@ -267,7 +277,8 @@ public class RecentAppsActivity extends Activity {
 
         items.addAll(loadRecentItems());
         countBadge.setText(items.size() + " APP");
-        hintLabel.setText("Memori tersedia saat ini: " + TvBooster.availMb(this) + " MB  ·  Urutan berdasarkan terakhir dibuka");
+        hintLabel.setText(L("Memori tersedia saat ini: ", "Available RAM: ") + TvBooster.availMb(this)
+                + L(" MB  ·  Urutan berdasarkan terakhir dibuka", " MB  ·  Sorted by most recently used"));
 
         if (items.isEmpty()) {
             showEmptyState("Belum ada riwayat aplikasi aktif.\nBuka aplikasi dari Beranda atau tekan Kembali.");

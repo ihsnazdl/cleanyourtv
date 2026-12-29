@@ -68,6 +68,18 @@ final class SystemSettings {
         return context.getPackageManager().resolveActivity(info, PackageManager.MATCH_DEFAULT_ONLY) != null ? info : null;
     }
 
+    /** True if pkg is a preinstalled system app that has user-installed updates (so uninstall removes updates). */
+    static boolean isUpdatedSystemApp(Context context, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        try {
+            ApplicationInfo ai = context.getPackageManager().getApplicationInfo(pkg, 0);
+            return (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                    && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
     /** System uninstall confirmation intent for a removable package, or null for pure system apps / self. */
     static Intent uninstallApp(Context context, String pkg) {
         if (pkg == null || pkg.isEmpty() || pkg.equals(context.getPackageName())) return null;

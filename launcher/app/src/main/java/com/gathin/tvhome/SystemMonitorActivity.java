@@ -70,6 +70,15 @@ public final class SystemMonitorActivity extends Activity {
     private TextView statusTv;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
@@ -123,18 +132,18 @@ public final class SystemMonitorActivity extends Activity {
         LinearLayout titleWrap = new LinearLayout(this);
         titleWrap.setOrientation(LinearLayout.VERTICAL);
         titleWrap.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView ey = tv("MONITOR TV · ANALITIK PER APLIKASI", 10.5f, 600, 0xFF7DD3FC);
+        TextView ey = tv(L("MONITOR TV · ANALITIK PER APLIKASI", "TV MONITOR · PER-APP ANALYTICS"), 10.5f, 600, 0xFF7DD3FC);
         ey.setLetterSpacing(0.15f);
         titleWrap.addView(ey);
-        titleWrap.addView(tv("Screen Time, Storage & Kuota Data", 21f, 600, Color.WHITE));
+        titleWrap.addView(tv(L("Screen Time, Penyimpanan & Kuota Data", "Screen Time, Storage & Data Usage"), 21f, 600, Color.WHITE));
         top.addView(titleWrap);
 
-        statusTv = tv("Memuat data...", 11.5f, 500, 0xB8FFFFFF);
+        statusTv = tv(L("Memuat data...", "Loading data..."), 11.5f, 500, 0xB8FFFFFF);
         statusTv.setPadding(0, 0, dp(12), 0);
         top.addView(statusTv);
 
-        btnRefresh = makePill("↻ Muat Ulang", () -> {
-            statusTv.setText("Memperbarui...");
+        btnRefresh = makePill(L("↻ Muat Ulang", "↻ Refresh"), () -> {
+            statusTv.setText(L("Memperbarui...", "Refreshing..."));
             SystemMonitor.get(this).refreshIfNeeded(main, () -> {
                 if (activeTab == 2 && quotaRangeMode != 0 && quotaRangeMode != 3) {
                     loadCustomQuotaRange();
@@ -146,7 +155,7 @@ public final class SystemMonitorActivity extends Activity {
         btnRefresh.setId(View.generateViewId());
         addMarginBtn(top, btnRefresh, 8);
 
-        btnBoost = makePill("⚡ Bersihkan Cache", () -> {
+        btnBoost = makePill(L("⚡ Bersihkan Cache", "⚡ Clear Cache"), () -> {
             TvBooster.Result r = TvBooster.boost(this);
             boolean auto = HomeKeyService.startAllAppsCacheClean(r.freedRamMb, r.killedApps);
             if (!auto) {
@@ -156,7 +165,7 @@ public final class SystemMonitorActivity extends Activity {
         btnBoost.setId(View.generateViewId());
         addMarginBtn(top, btnBoost, 8);
 
-        btnBack = makePill("← Kembali", this::finish);
+        btnBack = makePill(L("← Kembali", "← Back"), this::finish);
         btnBack.setId(View.generateViewId());
         top.addView(btnBack);
         root.addView(top);
@@ -411,7 +420,7 @@ public final class SystemMonitorActivity extends Activity {
         int accentCol;
         if (activeTab == 0) {
             accentCol = 0xFF38BDF8;
-            heroKicker.setText("SCREEN TIME HARI INI");
+            heroKicker.setText(L("SCREEN TIME HARI INI", "TODAY'S SCREEN TIME"));
             heroKicker.setTextColor(accentCol);
             heroMain.setText(SystemMonitor.formatDuration(s.totalScreenTimeMs));
             heroSub.setText(s.screenTimeApps.size() + " aplikasi aktif hari ini  ·  OK Info App  ·  ◀ ▶ Ganti Tab");
@@ -422,7 +431,7 @@ public final class SystemMonitorActivity extends Activity {
             accentCol = 0xFFA855F7;
             long used = Math.max(0L, s.storageTotalBytes - s.storageFreeBytes);
             int pct = s.storageTotalBytes > 0 ? (int) Math.round(used * 100.0 / s.storageTotalBytes) : 0;
-            heroKicker.setText("PENYIMPANAN INTERNAL STB");
+            heroKicker.setText(L("PENYIMPANAN INTERNAL STB", "STB INTERNAL STORAGE"));
             heroKicker.setTextColor(0xFFC084FC);
             heroMain.setText(SystemMonitor.formatBytes(used) + " / " + SystemMonitor.formatBytes(s.storageTotalBytes));
             heroSub.setText("Tersisa " + SystemMonitor.formatBytes(s.storageFreeBytes)
@@ -436,11 +445,11 @@ public final class SystemMonitorActivity extends Activity {
             if (quotaRangeMode == 0) {
                 totalQ = s.quotaTodayBytes;
                 items = s.quotaTodayApps;
-                heroKicker.setText("KUOTA DATA WI-FI · HARI INI");
+                heroKicker.setText(L("KUOTA DATA WI-FI · HARI INI", "WI-FI DATA USAGE · TODAY"));
             } else if (quotaRangeMode == 3) {
                 totalQ = s.quota30dBytes;
                 items = s.quota30dApps;
-                heroKicker.setText("KUOTA DATA WI-FI · 30 HARI TERAKHIR");
+                heroKicker.setText(L("KUOTA DATA WI-FI · 30 HARI TERAKHIR", "WI-FI DATA USAGE · LAST 30 DAYS"));
             } else if (customQuotaResult != null) {
                 totalQ = customQuotaResult.totalBytes;
                 items = customQuotaResult.apps;

@@ -118,6 +118,13 @@
     <string name="library_open">Open</string>
     <string name="library_app_info">App info</string>
     <string name="library_uninstall_app">Uninstall app</string>
+    <string name="library_uninstall_updates">Uninstall updates</string>
+    <string name="widget_hint_open_switch">OK Open · Hold: Switch</string>
+    <string name="widget_hint_detail_switch">OK Detail · Hold: Switch</string>
+    <string name="widget_lyrics_label">Lyrics</string>
+    <string name="widget_movie_kicker_default">MOVIE CATALOG  ·  MULTI-SOURCE</string>
+    <string name="widget_monitor_kicker_default">SCREEN TIME  ·  TODAY</string>
+    <string name="widget_monitor_loading">Loading TV stats…</string>
     <string name="library_save_failed">Could not save the shortcut</string>
     <string name="library_recent">New · Add to Home</string>
     <string name="library_hint_add">Press to add to Home · Hold for options</string>

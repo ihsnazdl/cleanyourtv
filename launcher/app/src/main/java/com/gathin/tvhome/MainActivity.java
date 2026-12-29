@@ -6350,7 +6350,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
 
         // Slide 1 data (Jadwal Sholat + Arabic prayer name + 5 Liquid Glass pills)
-        String city = d.place.isEmpty() ? "JADWAL SHOLAT" : "JADWAL SHOLAT · " + d.place.toUpperCase(Locale.ROOT);
+        String prayerLbl = LauncherLocale.pick(this, "JADWAL SHOLAT", "PRAYER TIMES");
+        String city = d.place.isEmpty() ? prayerLbl : prayerLbl + " · " + d.place.toUpperCase(Locale.ROOT);
         prayerKicker.setTextColor(darkInk ? 0xD90B0F17 : 0xE6FFFFFF);
         prayerKicker.setShadowLayer(darkInk ? 0f : 4f, 0f, darkInk ? 0f : 1.5f, darkInk ? 0 : 0xCC000000);
         prayerKicker.setText(city);
@@ -6372,7 +6373,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             String[] ayah = PrayerHome.ayahAt(prayerAyahIndex);
             if (prayerAyahKicker != null) {
                 prayerAyahKicker.setTextColor(darkInk ? 0xD90B0F17 : 0xE6FFFFFF);
-                prayerAyahKicker.setText("AYAT PILIHAN  ·  " + ayah[2]);
+                prayerAyahKicker.setText(LauncherLocale.pick(this, "AYAT PILIHAN  ·  ", "DAILY VERSE  ·  ") + ayah[2]);
             }
             if (prayerAyahArabic != null) {
                 prayerAyahArabic.setTextColor(darkInk ? 0xFA0B0F17 : 0xFFFFFFFF);
@@ -6426,6 +6427,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             i.putExtra(MovieHubActivity.EXTRA_BACKDROP, item.backdropPath);
             i.putExtra(MovieHubActivity.EXTRA_YEAR, item.year);
             i.putExtra(MovieHubActivity.EXTRA_RATING, item.rating);
+            i.putExtra(MovieHubActivity.EXTRA_OVERVIEW, item.overview);
+            i.putExtra(MovieHubActivity.EXTRA_SOURCE, item.sourceName);
+            i.putExtra(MovieHubActivity.EXTRA_WATCH, item.watchLabel);
         }
         startActivity(i);
     }
@@ -6471,29 +6475,32 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         List<TmdbCatalog.Item> movies = tmdbCatalog != null ? tmdbCatalog.highlightsSnapshot() : Collections.emptyList();
         if (movies.isEmpty()) {
             movieCurrentItem = null;
-            if (!TmdbCatalog.hasApiKey(this)) {
-                moviePanel.setVisibility(View.GONE);
-            } else {
-                movieKicker.setText("KATALOG FILM  ·  TMDB INDONESIA");
-                movieWidgetTitle.setText("Memuat Katalog Film...");
-                movieWidgetMeta.setText("11 Kategori Film & Series Indonesia");
-                movieWidgetWatch.setText("Tekan OK untuk membuka");
-                moviePanel.setVisibility(View.VISIBLE);
-            }
+            movieKicker.setText(LauncherLocale.pick(this,
+                    "KATALOG FILM  ·  MULTI-SUMBER", "MOVIE CATALOG  ·  MULTI-SOURCE"));
+            movieWidgetTitle.setText(LauncherLocale.pick(this,
+                    "Memuat Katalog Terbaru...", "Loading Latest Catalog..."));
+            movieWidgetMeta.setText("TMDB · IMDb · Apple TV · TVMaze · AniList");
+            movieWidgetWatch.setText(LauncherLocale.pick(this,
+                    "Tekan OK untuk membuka", "Press OK to open"));
+            moviePanel.setVisibility(View.VISIBLE);
             return;
         }
         if (movieCardIndex >= movies.size()) movieCardIndex = 0;
         TmdbCatalog.Item m = movies.get(movieCardIndex);
-        String mKey = m.mediaType + ":" + m.id;
+        String mKey = m.sourceName + ":" + m.mediaType + ":" + m.id + ":" + m.title;
         if (!lastMovieSlideKey.isEmpty() && !lastMovieSlideKey.equals(mKey)) {
             animateWidgetSlide(moviePanel);
         }
         lastMovieSlideKey = mKey;
         movieCurrentItem = m;
-        String kicker = (m.kicker == null || m.kicker.isEmpty() ? "KATALOG FILM" : m.kicker) + "  ·  TMDB INDONESIA";
-        movieKicker.setText(kicker);
+        String srcBadge = (m.sourceName == null || m.sourceName.isEmpty()) ? "TMDB" : m.sourceName.toUpperCase(Locale.ROOT);
+        String baseKicker = (m.kicker == null || m.kicker.isEmpty())
+                ? LauncherLocale.pick(this, "KATALOG FILM", "MOVIE CATALOG") : m.kicker;
+        movieKicker.setText(baseKicker + "  ·  " + srcBadge);
         movieWidgetTitle.setText(m.title);
-        String typeLbl = "tv".equals(m.mediaType) ? "Series" : "Film";
+        String typeLbl = "tv".equals(m.mediaType)
+                ? "Series"
+                : LauncherLocale.pick(this, "Film", "Movie");
         StringBuilder meta = new StringBuilder();
         if (!m.ratingText().isEmpty()) meta.append(m.ratingText());
         if (!m.year.isEmpty()) {
@@ -6505,7 +6512,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         movieWidgetMeta.setText(meta.toString());
         String watch = (m.watchLabel != null && !m.watchLabel.isEmpty())
                 ? m.watchLabel
-                : "Tekan OK untuk sinopsis & trailer";
+                : LauncherLocale.pick(this, "Tekan OK untuk sinopsis & trailer", "Press OK for synopsis & trailer");
         movieWidgetWatch.setText(watch);
         if (tmdbCatalog != null && movieWidgetPoster != null) {
             String backdrop = m.backdropUrl();
@@ -6606,39 +6613,42 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (monitorTotal != null) monitorTotal.setTextColor(col);
 
         if (s == null) {
-            monitorKicker.setText("MONITOR TV  ·  PER APLIKASI");
+            monitorKicker.setText(LauncherLocale.pick(this, "MONITOR TV  ·  PER APLIKASI", "TV MONITOR  ·  PER APP"));
             monitorTotal.setText("...");
-            bindMonitorCharts(null, 0L, true, pal, "...", "memindai",
-                    "Memindai Screen Time, Storage & Kuota...");
+            bindMonitorCharts(null, 0L, true, pal, "...", LauncherLocale.pick(this, "memindai", "scanning"),
+                    LauncherLocale.pick(this, "Memindai Screen Time, Storage & Kuota...",
+                            "Scanning Screen Time, Storage & Data..."));
         } else if (monitorSlide == 0) {
-            monitorKicker.setText("SCREEN TIME  ·  HARI INI");
+            monitorKicker.setText(LauncherLocale.pick(this, "SCREEN TIME  ·  HARI INI", "SCREEN TIME  ·  TODAY"));
             String totalStr = s.usageAccessGranted
-                    ? SystemMonitor.formatDuration(s.totalScreenTimeMs) : "Izin";
-            monitorTotal.setText(s.usageAccessGranted ? totalStr : "Aktifkan Izin");
+                    ? SystemMonitor.formatDuration(s.totalScreenTimeMs) : LauncherLocale.pick(this, "Izin", "Permit");
+            monitorTotal.setText(s.usageAccessGranted ? totalStr : LauncherLocale.pick(this, "Aktifkan Izin", "Grant Access"));
             bindMonitorCharts(s.screenTimeApps, s.totalScreenTimeMs, true, pal,
                     s.usageAccessGranted ? totalStr : "!",
-                    s.usageAccessGranted ? "hari ini" : "izin",
-                    s.usageAccessGranted ? "Belum ada aplikasi terpakai hari ini"
-                            : "Tekan OK untuk mengaktifkan Usage Access");
+                    s.usageAccessGranted ? LauncherLocale.pick(this, "hari ini", "today") : LauncherLocale.pick(this, "izin", "permit"),
+                    s.usageAccessGranted ? LauncherLocale.pick(this, "Belum ada aplikasi terpakai hari ini", "No app usage recorded today")
+                            : LauncherLocale.pick(this, "Tekan OK untuk mengaktifkan Usage Access", "Press OK to enable Usage Access"));
         } else if (monitorSlide == 1) {
             long used = Math.max(0L, s.storageTotalBytes - s.storageFreeBytes);
             int pct = s.storageTotalBytes > 0 ? (int) Math.round(used * 100.0 / s.storageTotalBytes) : 0;
-            monitorKicker.setText("STORAGE  ·  PER APLIKASI");
-            monitorTotal.setText("Sisa " + SystemMonitor.formatBytes(s.storageFreeBytes));
+            monitorKicker.setText(LauncherLocale.pick(this, "PENYIMPANAN  ·  PER APLIKASI", "STORAGE  ·  PER APP"));
+            monitorTotal.setText(LauncherLocale.pick(this, "Sisa ", "Free ") + SystemMonitor.formatBytes(s.storageFreeBytes));
             bindMonitorCharts(s.storageApps, used, false, pal,
-                    pct + "%", "terpakai",
-                    "Terpakai " + SystemMonitor.formatBytes(used) + " / " + SystemMonitor.formatBytes(s.storageTotalBytes));
+                    pct + "%", LauncherLocale.pick(this, "terpakai", "used"),
+                    LauncherLocale.pick(this, "Terpakai ", "Used ") + SystemMonitor.formatBytes(used) + " / " + SystemMonitor.formatBytes(s.storageTotalBytes));
         } else {
             boolean useToday = s.quotaTodayBytes > 0L;
-            monitorKicker.setText(useToday ? "KUOTA DATA  ·  HARI INI" : "KUOTA DATA  ·  30 HARI");
+            monitorKicker.setText(useToday
+                    ? LauncherLocale.pick(this, "KUOTA DATA  ·  HARI INI", "DATA USAGE  ·  TODAY")
+                    : LauncherLocale.pick(this, "KUOTA DATA  ·  30 HARI", "DATA USAGE  ·  30 DAYS"));
             long tot = useToday ? s.quotaTodayBytes : s.quota30dBytes;
-            String totStr = s.usageAccessGranted ? SystemMonitor.formatBytes(tot) : "Izin";
-            monitorTotal.setText(s.usageAccessGranted ? totStr : "Aktifkan Izin");
+            String totStr = s.usageAccessGranted ? SystemMonitor.formatBytes(tot) : LauncherLocale.pick(this, "Izin", "Permit");
+            monitorTotal.setText(s.usageAccessGranted ? totStr : LauncherLocale.pick(this, "Aktifkan Izin", "Grant Access"));
             bindMonitorCharts(useToday ? s.quotaTodayApps : s.quota30dApps, tot, false, pal,
                     s.usageAccessGranted ? totStr : "!",
-                    useToday ? "hari ini" : "30 hari",
-                    s.usageAccessGranted ? "Belum ada pemakaian kuota tercatat"
-                            : "Tekan OK untuk detail kuota per app");
+                    useToday ? LauncherLocale.pick(this, "hari ini", "today") : LauncherLocale.pick(this, "30 hari", "30 days"),
+                    s.usageAccessGranted ? LauncherLocale.pick(this, "Belum ada pemakaian kuota tercatat", "No data usage recorded yet")
+                            : LauncherLocale.pick(this, "Tekan OK untuk detail kuota per app", "Press OK for per-app data usage"));
         }
         showMonitorPager(monitorSlide, col);
         monitorPanel.setVisibility(View.VISIBLE);
@@ -8154,17 +8164,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         addSettingsMenuTextRow(rows, popup, LauncherLocale.pick(this,
                 "Bahasa Launcher: " + LauncherLocale.summaryLabel(this),
                 "Launcher Language: " + LauncherLocale.summaryLabel(this)), this::showLauncherLanguageDialog);
-        addSettingsMenuTextRow(rows, popup, "Start on Boot: " + startOnBootSummary(), this::showStartOnBootDialog);
+        addSettingsMenuTextRow(rows, popup, LauncherLocale.pick(this,
+                "Buka Saat Boot: ", "Start on Boot: ") + startOnBootSummary(), this::showStartOnBootDialog);
         addSettingsMenuTextRow(rows, popup, "Wallpaper: " + AutoWallpaperManager.statusLabel(this),
                 () -> AutoWallpaperManager.showSettingsDialog(this, wallpaperPlayer));
-        addSettingsMenuTextRow(rows, popup, "Mode Liquid Glass: " + GlassTheme.label(this), () -> {
+        addSettingsMenuTextRow(rows, popup, LauncherLocale.pick(this,
+                "Mode Liquid Glass: ", "Liquid Glass Mode: ") + GlassTheme.label(this), () -> {
             GlassTheme.toggle(MainActivity.this);
             applyRightContrast();
             LiquidGlassWidgetLayout.refreshTree(root);
             if (grid != null) grid.invalidate();
             if (controlCenter != null) controlCenter.refreshGlassTheme();
         });
-        addSettingsMenuTextRow(rows, popup, "Mode Performa: " + PerfMode.label(this), () -> {
+        addSettingsMenuTextRow(rows, popup, LauncherLocale.pick(this,
+                "Mode Performa: ", "Performance Mode: ") + PerfMode.label(this), () -> {
             boolean lite = PerfMode.toggle(MainActivity.this);
             TopFade.applyLayer(grid);
             LiquidGlassWidgetLayout.refreshTree(root);
@@ -8175,7 +8188,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             if (controlCenter != null) controlCenter.refreshGlassTheme();
             Toast.makeText(MainActivity.this,
-                    lite ? "Mode Lite aktif (rendering ringan untuk STB)" : "Mode Regular aktif (efek Liquid Glass penuh)",
+                    lite ? LauncherLocale.pick(MainActivity.this,
+                            "Mode Lite aktif (rendering ringan untuk STB)",
+                            "Lite Mode active (lightweight STB rendering)")
+                         : LauncherLocale.pick(MainActivity.this,
+                            "Mode Regular aktif (efek Liquid Glass penuh)",
+                            "Regular Mode active (full Liquid Glass effects)"),
                     Toast.LENGTH_SHORT).show();
         });
         // Firmware that ships its own settings app next to the AOSP one (Xiaomi China is one): the
@@ -8369,7 +8387,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         Intent info = SystemSettings.appInfo(this, pkg);
         if (info != null) addSettingsMenuRow(rows, popup, R.string.library_app_info, () -> open(info));
         Intent uninstall = SystemSettings.uninstallApp(this, pkg);
-        if (uninstall != null) addSettingsMenuRow(rows, popup, R.string.library_uninstall_app, () -> open(uninstall));
+        if (uninstall != null) {
+            int uninstallLbl = SystemSettings.isUpdatedSystemApp(this, pkg)
+                    ? R.string.library_uninstall_updates : R.string.library_uninstall_app;
+            addSettingsMenuRow(rows, popup, uninstallLbl, () -> open(uninstall));
+        }
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max((int) (200 * density), panel.getMeasuredWidth()));
         // Dock tiles sit near the bottom of the screen: open the menu above the tile when it would not fit below.

@@ -135,6 +135,15 @@ public class GeminiActivity extends Activity {
     private boolean busy;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
@@ -368,7 +377,7 @@ public class GeminiActivity extends Activity {
         bar.setClipToPadding(false);
         bar.setPadding(dp(4), dp(4), dp(6), dp(4));
 
-        btnVoice = makeActionPill("Bicara", R.drawable.ic_mic, this::launchVoice);
+        btnVoice = makeActionPill(L("Bicara", "Voice"), R.drawable.ic_mic, this::launchVoice);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
         vlp.rightMargin = dp(10);
@@ -398,7 +407,7 @@ public class GeminiActivity extends Activity {
         ilp.rightMargin = dp(10);
         bar.addView(inputBox, ilp);
 
-        btnSend = makeActionPill("Kirim", R.drawable.ic_gemini, this::sendInputText);
+        btnSend = makeActionPill(L("Kirim", "Send"), R.drawable.ic_gemini, this::sendInputText);
         bar.addView(btnSend, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
 
         layout.addView(bar);
@@ -1438,7 +1447,7 @@ public class GeminiActivity extends Activity {
 
     private void showThinking() {
         hideThinking();
-        thinkingView = label("✨ Gemini sedang berpikir…", 13f, 500, 0xFF7DD3FC);
+        thinkingView = label(L("✨ Gemini sedang berpikir…", "✨ Gemini is thinking…"), 13f, 500, 0xFF7DD3FC);
         thinkingView.setPadding(dp(6), dp(4), dp(6), dp(8));
         chatList.addView(thinkingView);
         chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
@@ -1516,11 +1525,11 @@ public class GeminiActivity extends Activity {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(99));
         if (ok) {
-            statusBadge.setText("API SIAP");
+            statusBadge.setText(L("API SIAP", "API READY"));
             statusBadge.setTextColor(0xFF052E16);
             bg.setColor(0xFF4ADE80);
         } else {
-            statusBadge.setText("BELUM ADA API KEY");
+            statusBadge.setText(L("BELUM ADA API KEY", "NO API KEY"));
             statusBadge.setTextColor(0xFF451A03);
             bg.setColor(0xFFFBBF24);
         }

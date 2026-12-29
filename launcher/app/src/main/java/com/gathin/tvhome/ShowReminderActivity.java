@@ -54,6 +54,15 @@ public class ShowReminderActivity extends Activity {
     private TextView tvSubHeader;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(LauncherLocale.wrap(base));
+    }
+
+    private String L(String idText, String enText) {
+        return LauncherLocale.pick(this, idText, enText);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         density = getResources().getDisplayMetrics().density;
@@ -114,7 +123,7 @@ public class ShowReminderActivity extends Activity {
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView tvTitle = label("Pengingat Tayangan TV", 20f, 600, Color.WHITE);
+        TextView tvTitle = label(L("Pengingat Tayangan TV", "TV Show Reminders"), 20f, 600, Color.WHITE);
         titleRow.addView(tvTitle);
 
         countBadge = label("0 AKTIF", 10f, 600, 0xFF082F49);
@@ -148,7 +157,7 @@ public class ShowReminderActivity extends Activity {
         atlp.rightMargin = dp(8);
         header.addView(btnAutoToggle, atlp);
 
-        btnTest = makeActionPill("Tes Popup", R.drawable.ic_bell, this::previewPopup);
+        btnTest = makeActionPill(L("Tes Popup", "Test Popup"), R.drawable.ic_bell, this::previewPopup);
         header.addView(btnTest);
 
         layout.addView(header);
@@ -251,7 +260,7 @@ public class ShowReminderActivity extends Activity {
         bar.setClipToPadding(false);
         bar.setPadding(dp(4), dp(4), dp(6), dp(4));
 
-        btnVoice = makeActionPill("Bicara", R.drawable.ic_mic, this::launchVoice);
+        btnVoice = makeActionPill(L("Bicara", "Voice"), R.drawable.ic_mic, this::launchVoice);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
         vlp.rightMargin = dp(10);
@@ -281,7 +290,7 @@ public class ShowReminderActivity extends Activity {
         elp.rightMargin = dp(10);
         bar.addView(inputBox, elp);
 
-        btnSave = makeActionPill("Simpan", R.drawable.ic_bell, this::saveFromInput);
+        btnSave = makeActionPill(L("Simpan", "Save"), R.drawable.ic_bell, this::saveFromInput);
         bar.addView(btnSave, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
 
         layout.addView(bar);

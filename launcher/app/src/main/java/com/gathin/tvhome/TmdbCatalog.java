@@ -44,9 +44,9 @@ final class TmdbCatalog {
     private static final String TAG = "TvHomeTmdb";
     private static final String PREFS = "tvhome_tmdb";
     private static final String KEY_API = "api_key";
-    private static final String KEY_HIGHLIGHTS_JSON = "highlights_cache_v1";
-    private static final String KEY_HIGHLIGHTS_TS = "highlights_ts_v1";
-    private static final long HIGHLIGHTS_TTL_MS = 3 * 3_600_000L;
+    private static final String KEY_HIGHLIGHTS_JSON = "highlights_cache_v2";
+    private static final String KEY_HIGHLIGHTS_TS = "highlights_ts_v2";
+    private static final long HIGHLIGHTS_TTL_MS = 30 * 60_000L;
     private static final String BASE = "https://api.themoviedb.org/3";
     private static final String IMG_POSTER = "https://image.tmdb.org/t/p/w342";
     private static final String IMG_BACKDROP = "https://image.tmdb.org/t/p/w780";
@@ -55,6 +55,10 @@ final class TmdbCatalog {
     static final String[][] CATEGORIES = {
             {"trending", "Trending ID"},
             {"now_playing_id", "Bioskop ID"},
+            {"ext_imdb", "IMDb Terbaru"},
+            {"ext_appletv", "Apple TV"},
+            {"ext_tvmaze", "TVMaze Live"},
+            {"ext_anilist", "AniList Airing"},
             {"film_id", "Film Indonesia"},
             {"horor_id", "Horor Indonesia"},
             {"komedi_drama_id", "Komedi & Drama ID"},
@@ -75,9 +79,37 @@ final class TmdbCatalog {
             {"app_wetv_iqiyi", "WeTV & iQIYI"}
     };
 
+    static String categoryLabel(Context ctx, String catId) {
+        if (catId == null) return "";
+        switch (catId) {
+            case "trending": return LauncherLocale.pick(ctx, "Trending Hari Ini", "Trending Today");
+            case "now_playing_id": return LauncherLocale.pick(ctx, "Bioskop Terbaru", "Now in Theaters");
+            case "ext_imdb": return LauncherLocale.pick(ctx, "IMDb Terbaru", "IMDb Latest");
+            case "ext_appletv": return "Apple TV";
+            case "ext_tvmaze": return LauncherLocale.pick(ctx, "TVMaze Tayang", "TVMaze Live");
+            case "ext_anilist": return LauncherLocale.pick(ctx, "AniList Airing", "AniList Airing");
+            case "film_id": return LauncherLocale.pick(ctx, "Film Indonesia", "Indonesian Movies");
+            case "horor_id": return LauncherLocale.pick(ctx, "Horor Indonesia", "Indonesian Horror");
+            case "komedi_drama_id": return LauncherLocale.pick(ctx, "Komedi & Drama ID", "ID Comedy & Drama");
+            case "terbaru_id": return LauncherLocale.pick(ctx, "Rilis ID Terbaru", "Latest ID Releases");
+            case "series_id": return LauncherLocale.pick(ctx, "Series Indonesia", "Indonesian Series");
+            case "drakor": return LauncherLocale.pick(ctx, "Drakor", "K-Drama");
+            case "anime": return "Anime";
+            case "aksi_scifi": return LauncherLocale.pick(ctx, "Aksi & Sci-Fi", "Action & Sci-Fi");
+            case "upcoming_id": return LauncherLocale.pick(ctx, "Segera Tayang", "Upcoming");
+            default:
+                for (String[] c : CATEGORIES) if (catId.equals(c[0])) return c[1];
+                return catId;
+        }
+    }
+
     static int appTabColor(String catId) {
         if (catId == null) return 0;
         switch (catId) {
+            case "ext_imdb": return 0xFFF5C518;
+            case "ext_appletv": return 0xFFE2E8F0;
+            case "ext_tvmaze": return 0xFF3C948B;
+            case "ext_anilist": return 0xFF02A9FF;
             case "app_netflix": return 0xFFE50914;
             case "app_vidio": return 0xFFF43F5E;
             case "app_viu": return 0xFFF59E0B;
@@ -101,28 +133,37 @@ final class TmdbCatalog {
         final String posterPath;
         final String backdropPath;
         final String watchLabel; // e.g. "Tonton di Netflix / Vidio" or "Tayang di Bioskop"
-        final String kicker;     // e.g. "TRENDING FILM" / "FILM INDONESIA"
+        final String kicker;     // e.g. "BIOSKOP TERBARU" / "RILIS TERBARU"
+        final String sourceName; // e.g. "TMDB", "IMDb", "Apple TV", "TVMaze", "AniList"
 
         Item(int id, String mediaType, String title, String year, double rating,
              String overview, String posterPath, String backdropPath, String watchLabel, String kicker) {
+            this(id, mediaType, title, year, rating, overview, posterPath, backdropPath, watchLabel, kicker, "TMDB");
+        }
+
+        Item(int id, String mediaType, String title, String year, double rating,
+             String overview, String posterPath, String backdropPath, String watchLabel, String kicker, String sourceName) {
             this.id = id;
-            this.mediaType = mediaType;
-            this.title = title;
-            this.year = year;
+            this.mediaType = mediaType == null ? "movie" : mediaType;
+            this.title = title == null ? "" : title;
+            this.year = year == null ? "" : year;
             this.rating = rating;
-            this.overview = overview;
-            this.posterPath = posterPath;
-            this.backdropPath = backdropPath;
-            this.watchLabel = watchLabel;
-            this.kicker = kicker;
+            this.overview = overview == null ? "" : overview;
+            this.posterPath = posterPath == null ? "" : posterPath;
+            this.backdropPath = backdropPath == null ? "" : backdropPath;
+            this.watchLabel = watchLabel == null ? "" : watchLabel;
+            this.kicker = kicker == null ? "" : kicker;
+            this.sourceName = (sourceName == null || sourceName.isEmpty()) ? "TMDB" : sourceName;
         }
 
         String posterUrl() {
-            return (posterPath == null || posterPath.isEmpty()) ? "" : IMG_POSTER + posterPath;
+            if (posterPath == null || posterPath.isEmpty()) return "";
+            return posterPath.startsWith("http") ? posterPath : (IMG_POSTER + posterPath);
         }
 
         String backdropUrl() {
-            return (backdropPath == null || backdropPath.isEmpty()) ? "" : IMG_BACKDROP + backdropPath;
+            if (backdropPath == null || backdropPath.isEmpty()) return "";
+            return backdropPath.startsWith("http") ? backdropPath : (IMG_BACKDROP + backdropPath);
         }
 
         String ratingText() {
@@ -253,12 +294,11 @@ final class TmdbCatalog {
     }
 
     List<Item> highlightsSnapshot() {
-        if (!hasApiKey(appCtx)) return Collections.emptyList();
         return cachedHighlights;
     }
 
     void refreshHighlightsIfNeeded(Handler main, Runnable onUpdated) {
-        if (!hasApiKey(appCtx) || highlightsLoading) return;
+        if (highlightsLoading) return;
         SharedPreferences p = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long ts = p.getLong(KEY_HIGHLIGHTS_TS, 0L);
         boolean stale = cachedHighlights.isEmpty() || (System.currentTimeMillis() - ts > HIGHLIGHTS_TTL_MS);
@@ -283,31 +323,356 @@ final class TmdbCatalog {
     private List<Item> buildHomeHighlights() throws Exception {
         List<Item> out = new ArrayList<>();
         LinkedHashSet<String> seen = new LinkedHashSet<>();
+        boolean isId = LauncherLocale.isIndonesian(appCtx);
+        // Rotate offset every 30 min so slides always feel fresh instead of repeating the same top 2 items all day
+        int slot = (int) ((System.currentTimeMillis() / (30 * 60_000L)) % 6L);
 
-        List<Item> trending = fetchCategorySync("trending");
-        List<Item> filmId = fetchCategorySync("film_id");
-        List<Item> bioskop = fetchCategorySync("now_playing_id");
+        if (hasApiKey(appCtx)) {
+            try {
+                List<Item> bioskop = fetchCategorySync("now_playing_id");
+                addRotatedUnique(out, seen, bioskop, slot, 2,
+                        isId ? "BIOSKOP TERBARU" : "NOW IN THEATERS", true);
+            } catch (Throwable ignored) {}
+            try {
+                List<Item> terbaru = fetchCategorySync("terbaru_id");
+                addRotatedUnique(out, seen, terbaru, slot, 1,
+                        isId ? "RILIS ID TERBARU" : "LATEST RELEASES", true);
+            } catch (Throwable ignored) {}
+            try {
+                List<Item> trendingDay = fetchTmdbDailyAndOnAirSync();
+                addRotatedUnique(out, seen, trendingDay, slot, 2,
+                        isId ? "TRENDING HARI INI" : "TRENDING TODAY", true);
+            } catch (Throwable ignored) {}
+            try {
+                List<Item> upcoming = fetchCategorySync("upcoming_id");
+                addRotatedUnique(out, seen, upcoming, slot, 1,
+                        isId ? "SEGERA TAYANG" : "COMING SOON", true);
+            } catch (Throwable ignored) {}
+        }
 
-        // Interleave 2 Trending + 2 Film Indonesia + 1 Bioskop ID = 5 rich home cards
-        addUniqueWithProviders(out, seen, trending, 2, "TRENDING FILM");
-        addUniqueWithProviders(out, seen, filmId, 2, "FILM INDONESIA");
-        addUniqueWithProviders(out, seen, bioskop, 1, "BIOSKOP INDONESIA");
+        // External keyless live catalogs (always fresh, work with or without TMDB API key!)
+        try {
+            List<Item> imdb = fetchCinemetaLatestSync();
+            addRotatedUnique(out, seen, imdb, slot, hasApiKey(appCtx) ? 2 : 4,
+                    isId ? "RILIS TERBARU" : "LATEST RELEASES", false);
+        } catch (Throwable ignored) {}
+        try {
+            List<Item> apple = fetchAppleTvMoviesSync();
+            addRotatedUnique(out, seen, apple, slot, hasApiKey(appCtx) ? 1 : 2,
+                    isId ? "TOP FILM" : "TOP MOVIES", false);
+        } catch (Throwable ignored) {}
+        try {
+            List<Item> tvmaze = fetchTvMazeLiveSync();
+            addRotatedUnique(out, seen, tvmaze, slot, hasApiKey(appCtx) ? 1 : 2,
+                    isId ? "TAYANG HARI INI" : "AIRING TODAY", false);
+        } catch (Throwable ignored) {}
+        try {
+            List<Item> anilist = fetchAniListAiringSync();
+            addRotatedUnique(out, seen, anilist, slot, 1,
+                    isId ? "ANIME AIRING" : "AIRING ANIME", false);
+        } catch (Throwable ignored) {}
+
+        // Interleave sources so consecutive slides showcase different catalogs & categories
+        if (out.size() > 3) {
+            Collections.shuffle(out, new java.util.Random(System.currentTimeMillis() / (30 * 60_000L)));
+        }
         return out;
     }
 
-    private void addUniqueWithProviders(List<Item> dest, LinkedHashSet<String> seen,
-                                        List<Item> src, int maxTake, String kicker) {
+    private void addRotatedUnique(List<Item> dest, LinkedHashSet<String> seen,
+                                  List<Item> src, int slotOffset, int maxTake,
+                                  String kicker, boolean lookupTmdbProviders) {
+        if (src == null || src.isEmpty() || maxTake <= 0) return;
+        int n = src.size();
+        int start = n > maxTake ? (slotOffset % Math.min(n, 6)) : 0;
         int added = 0;
-        for (Item it : src) {
-            if (added >= maxTake) break;
-            String uid = it.mediaType + ":" + it.id;
-            if (!seen.add(uid)) continue;
-            if (it.posterPath == null || it.posterPath.isEmpty()) continue;
-            String watch = fetchWatchLabelSync(it.mediaType, it.id, kicker);
+        for (int step = 0; step < n && added < maxTake; step++) {
+            Item it = src.get((start + step) % n);
+            if (it == null || it.title.isEmpty()) continue;
+            if ((it.posterPath == null || it.posterPath.isEmpty())
+                    && (it.backdropPath == null || it.backdropPath.isEmpty())) continue;
+            String normTitle = it.title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+            if (normTitle.isEmpty() || !seen.add(normTitle)) continue;
+            String watch = it.watchLabel;
+            if ((watch == null || watch.isEmpty()) && lookupTmdbProviders && it.id > 0) {
+                watch = fetchWatchLabelSync(it.mediaType, it.id, kicker);
+            }
+            String k = (kicker != null && !kicker.isEmpty()) ? kicker : it.kicker;
             dest.add(new Item(it.id, it.mediaType, it.title, it.year, it.rating,
-                    it.overview, it.posterPath, it.backdropPath, watch, kicker));
+                    it.overview, it.posterPath, it.backdropPath, watch, k, it.sourceName));
             added++;
         }
+    }
+
+    private List<Item> fetchTmdbDailyAndOnAirSync() throws Exception {
+        String lang = LauncherLocale.isIndonesian(appCtx) ? "id-ID" : "en-US";
+        List<Item> out = new ArrayList<>();
+        try {
+            JSONObject d = apiGetWithLang("/trending/all/day", "&page=1", lang);
+            out.addAll(parseItems(d, "movie", LauncherLocale.pick(appCtx, "TRENDING HARI INI", "TRENDING TODAY")));
+        } catch (Throwable ignored) {}
+        try {
+            JSONObject tv = apiGetWithLang("/tv/on_the_air", "&page=1", lang);
+            List<Item> onAir = parseItems(tv, "tv", LauncherLocale.pick(appCtx, "SERIAL TERBARU", "NEW SERIES AIRING"));
+            for (int i = 0; i < Math.min(8, onAir.size()); i++) {
+                out.add(Math.min(out.size(), i * 2 + 1), onAir.get(i));
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private String httpGetRaw(String urlStr, int timeoutMs) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", "CleanYourTV/3.4");
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) return null;
+                conn = (HttpURLConnection) new URL(loc).openConnection();
+                conn.setConnectTimeout(timeoutMs);
+                conn.setReadTimeout(timeoutMs);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("User-Agent", "CleanYourTV/3.4");
+                code = conn.getResponseCode();
+            }
+            if (code != 200) return null;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buf = new char[4096];
+                int n;
+                while ((n = br.read(buf)) >= 0) sb.append(buf, 0, n);
+            }
+            return sb.toString();
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** External Source 1: IMDb / Cinemeta live public catalog (movies + series, newest releases first). */
+    private List<Item> fetchCinemetaLatestSync() {
+        List<Item> movies = parseCinemetaEndpoint("https://v3-cinemeta.strem.io/catalog/movie/top.json", "movie");
+        List<Item> series = parseCinemetaEndpoint("https://v3-cinemeta.strem.io/catalog/series/top.json", "tv");
+        List<Item> merged = new ArrayList<>();
+        int max = Math.max(movies.size(), series.size());
+        for (int i = 0; i < max && merged.size() < 40; i++) {
+            if (i < movies.size()) merged.add(movies.get(i));
+            if (i < series.size()) merged.add(series.get(i));
+        }
+        return merged;
+    }
+
+    private List<Item> parseCinemetaEndpoint(String url, String mediaType) {
+        List<Item> out = new ArrayList<>();
+        try {
+            String raw = httpGetRaw(url, 7000);
+            if (raw == null || raw.isEmpty()) return out;
+            JSONArray metas = new JSONObject(raw).optJSONArray("metas");
+            if (metas == null) return out;
+            String kicker = LauncherLocale.pick(appCtx,
+                    "tv".equals(mediaType) ? "SERIES TERBARU" : "FILM TERBARU",
+                    "tv".equals(mediaType) ? "LATEST SERIES" : "LATEST MOVIES");
+            for (int i = 0; i < metas.length() && out.size() < 24; i++) {
+                JSONObject o = metas.optJSONObject(i);
+                if (o == null) continue;
+                String title = o.optString("name", "").trim();
+                if (title.isEmpty()) continue;
+                String poster = o.optString("poster", "").trim();
+                String bg = o.optString("background", "").trim();
+                if (poster.isEmpty() && bg.isEmpty()) continue;
+                String year = o.optString("releaseInfo", o.optString("year", "")).trim();
+                if (year.length() >= 4) year = year.substring(0, 4);
+                double rating = 0.0;
+                try {
+                    String rs = o.optString("imdbRating", "").trim();
+                    if (!rs.isEmpty()) rating = Double.parseDouble(rs);
+                } catch (Throwable ignored) {}
+                String desc = o.optString("description", "").trim();
+                int tmdbId = o.optInt("moviedb_id", 0);
+                JSONArray gArr = o.optJSONArray("genre");
+                String watch = "";
+                if (gArr != null && gArr.length() > 0) {
+                    watch = gArr.optString(0, "") + (gArr.length() > 1 ? " · " + gArr.optString(1, "") : "");
+                }
+                if (watch.isEmpty()) watch = LauncherLocale.pick(appCtx, "Katalog IMDb / Cinemeta", "IMDb / Cinemeta Catalog");
+                out.add(new Item(tmdbId, mediaType, title, year, rating, desc, poster, bg, watch, kicker, "IMDb"));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "fetchCinemeta error: " + t.getMessage());
+        }
+        return out;
+    }
+
+    /** External Source 2: Apple TV / iTunes Store Top Movies RSS (region-adaptive ID/US). */
+    private List<Item> fetchAppleTvMoviesSync() {
+        List<Item> out = new ArrayList<>();
+        try {
+            String region = LauncherLocale.isIndonesian(appCtx) ? "id" : "us";
+            String raw = httpGetRaw("https://itunes.apple.com/" + region + "/rss/topmovies/limit=25/json", 7000);
+            if (raw == null || raw.isEmpty()) return out;
+            JSONObject feed = new JSONObject(raw).optJSONObject("feed");
+            JSONArray entries = feed != null ? feed.optJSONArray("entry") : null;
+            if (entries == null) return out;
+            String kicker = LauncherLocale.pick(appCtx, "TOP APPLE TV", "APPLE TV TOP");
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject e = entries.optJSONObject(i);
+                if (e == null) continue;
+                JSONObject nameObj = e.optJSONObject("im:name");
+                String title = nameObj != null ? nameObj.optString("label", "").trim() : "";
+                if (title.isEmpty()) continue;
+                String poster = "";
+                JSONArray imgs = e.optJSONArray("im:image");
+                if (imgs != null && imgs.length() > 0) {
+                    JSONObject lastImg = imgs.optJSONObject(imgs.length() - 1);
+                    if (lastImg != null) {
+                        poster = lastImg.optString("label", "").trim()
+                                .replaceAll("/\\d+x\\d+bb\\.", "/600x900bb.");
+                    }
+                }
+                if (poster.isEmpty()) continue;
+                String year = "";
+                JSONObject rel = e.optJSONObject("im:releaseDate");
+                if (rel != null) {
+                    String rl = rel.optString("label", "");
+                    if (rl.length() >= 4) year = rl.substring(0, 4);
+                }
+                String genre = "";
+                JSONObject cat = e.optJSONObject("category");
+                if (cat != null) {
+                    JSONObject attr = cat.optJSONObject("attributes");
+                    if (attr != null) genre = attr.optString("label", "").trim();
+                }
+                JSONObject sumObj = e.optJSONObject("summary");
+                String overview = sumObj != null ? sumObj.optString("label", "").trim() : "";
+                String watch = genre.isEmpty()
+                        ? LauncherLocale.pick(appCtx, "Tersedia di Apple TV", "Available on Apple TV")
+                        : "Apple TV · " + genre;
+                out.add(new Item(0, "movie", title, year, 0.0, overview, poster, "", watch, kicker, "Apple TV"));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "fetchAppleTv error: " + t.getMessage());
+        }
+        return out;
+    }
+
+    /** External Source 3: TVMaze Live Streaming/Web Episodes Airing Today (Netflix, HBO, Disney+, Apple TV+, Prime). */
+    private List<Item> fetchTvMazeLiveSync() {
+        List<Item> out = new ArrayList<>();
+        try {
+            String raw = httpGetRaw("https://api.tvmaze.com/schedule/web", 7000);
+            if (raw == null || raw.isEmpty()) return out;
+            JSONArray arr = new JSONArray(raw);
+            LinkedHashSet<Integer> seenShows = new LinkedHashSet<>();
+            String kicker = LauncherLocale.pick(appCtx, "TAYANG HARI INI", "AIRING TODAY");
+            for (int i = 0; i < arr.length() && out.size() < 24; i++) {
+                JSONObject ep = arr.optJSONObject(i);
+                if (ep == null) continue;
+                JSONObject emb = ep.optJSONObject("_embedded");
+                JSONObject show = emb != null ? emb.optJSONObject("show") : null;
+                if (show == null) continue;
+                int showId = show.optInt("id", 0);
+                if (showId <= 0 || !seenShows.add(showId)) continue;
+                String lang = show.optString("language", "");
+                if (!"English".equalsIgnoreCase(lang) && !"Korean".equalsIgnoreCase(lang)
+                        && !"Japanese".equalsIgnoreCase(lang) && !"Indonesian".equalsIgnoreCase(lang)) {
+                    continue;
+                }
+                JSONObject img = show.optJSONObject("image");
+                String poster = img != null ? img.optString("original", img.optString("medium", "")).trim() : "";
+                if (poster.isEmpty()) continue;
+                String title = show.optString("name", "").trim();
+                if (title.isEmpty()) continue;
+                String premiered = show.optString("premiered", "");
+                String year = premiered.length() >= 4 ? premiered.substring(0, 4) : "";
+                JSONObject rObj = show.optJSONObject("rating");
+                double rating = rObj != null && !rObj.isNull("average") ? rObj.optDouble("average", 0.0) : 0.0;
+                JSONObject wc = show.optJSONObject("webChannel");
+                String netName = wc != null ? wc.optString("name", "").trim() : "";
+                int season = ep.optInt("season", 0);
+                int num = ep.optInt("number", 0);
+                String epTag = (season > 0 && num > 0) ? ("S" + season + "E" + num) : "";
+                String watch = !netName.isEmpty()
+                        ? LauncherLocale.pick(appCtx, "Tayang di ", "Airing on ") + netName + (epTag.isEmpty() ? "" : " · " + epTag)
+                        : (epTag.isEmpty() ? LauncherLocale.pick(appCtx, "Episode Baru Hari Ini", "New Episode Today") : epTag);
+                String summary = show.optString("summary", "").replaceAll("<[^>]+>", "").trim();
+                out.add(new Item(0, "tv", title, year, rating, summary, poster, "", watch, kicker, "TVMaze"));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "fetchTvMaze error: " + t.getMessage());
+        }
+        return out;
+    }
+
+    /** External Source 4: AniList Currently Airing / Releasing Trending Anime (HD cover + 16:9 banner). */
+    private List<Item> fetchAniListAiringSync() {
+        List<Item> out = new ArrayList<>();
+        HttpURLConnection conn = null;
+        try {
+            String query = "{\"query\":\"{ Page(page:1,perPage:20){ media(type:ANIME,status:RELEASING,sort:TRENDING_DESC){ id title{romaji english} coverImage{large} bannerImage averageScore seasonYear genres description(asHtml:false) } } }\"}";
+            conn = (HttpURLConnection) new URL("https://graphql.anilist.co").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(7000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", "CleanYourTV/3.4");
+            try (java.io.OutputStream os = conn.getOutputStream()) {
+                os.write(query.getBytes(StandardCharsets.UTF_8));
+            }
+            if (conn.getResponseCode() != 200) return out;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buf = new char[4096];
+                int n;
+                while ((n = br.read(buf)) >= 0) sb.append(buf, 0, n);
+            }
+            JSONObject data = new JSONObject(sb.toString()).optJSONObject("data");
+            JSONObject page = data != null ? data.optJSONObject("Page") : null;
+            JSONArray arr = page != null ? page.optJSONArray("media") : null;
+            if (arr == null) return out;
+            String kicker = LauncherLocale.pick(appCtx, "ANIME AIRING", "AIRING ANIME");
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject m = arr.optJSONObject(i);
+                if (m == null) continue;
+                JSONObject tObj = m.optJSONObject("title");
+                String title = tObj != null ? tObj.optString("english", "").trim() : "";
+                if (title.isEmpty() || "null".equals(title)) {
+                    title = tObj != null ? tObj.optString("romaji", "").trim() : "";
+                }
+                if (title.isEmpty()) continue;
+                JSONObject cov = m.optJSONObject("coverImage");
+                String poster = cov != null ? cov.optString("large", "").trim() : "";
+                String banner = m.optString("bannerImage", "").trim();
+                if ("null".equals(banner)) banner = "";
+                if (poster.isEmpty() && banner.isEmpty()) continue;
+                int score = m.optInt("averageScore", 0);
+                double rating = score > 0 ? (score / 10.0) : 0.0;
+                int yr = m.optInt("seasonYear", 0);
+                String year = yr > 0 ? String.valueOf(yr) : "";
+                String desc = m.optString("description", "").replaceAll("<[^>]+>", "").trim();
+                JSONArray gArr = m.optJSONArray("genres");
+                String watch = "";
+                if (gArr != null && gArr.length() > 0) {
+                    watch = gArr.optString(0, "") + (gArr.length() > 1 ? " · " + gArr.optString(1, "") : "");
+                }
+                if (watch.isEmpty()) watch = LauncherLocale.pick(appCtx, "Anime Sedang Tayang", "Currently Airing Anime");
+                out.add(new Item(0, "tv", title, year, rating, desc, poster, banner, watch, kicker, "AniList"));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "fetchAniList error: " + t.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return out;
     }
 
     private String fetchWatchLabelSync(String mediaType, int id, String fallbackKicker) {
@@ -459,6 +824,26 @@ final class TmdbCatalog {
         List<Item> cached = catCache.get(cacheKey);
         if (cached != null && !cached.isEmpty()) return cached;
 
+        if ("ext_imdb".equals(catId)) {
+            List<Item> ext = safePage == 1 ? fetchCinemetaLatestSync() : Collections.emptyList();
+            if (!ext.isEmpty()) catCache.put(cacheKey, ext);
+            return ext;
+        }
+        if ("ext_appletv".equals(catId)) {
+            List<Item> ext = safePage == 1 ? fetchAppleTvMoviesSync() : Collections.emptyList();
+            if (!ext.isEmpty()) catCache.put(cacheKey, ext);
+            return ext;
+        }
+        if ("ext_tvmaze".equals(catId)) {
+            List<Item> ext = safePage == 1 ? fetchTvMazeLiveSync() : Collections.emptyList();
+            if (!ext.isEmpty()) catCache.put(cacheKey, ext);
+            return ext;
+        }
+        if ("ext_anilist".equals(catId)) {
+            List<Item> ext = safePage == 1 ? fetchAniListAiringSync() : Collections.emptyList();
+            if (!ext.isEmpty()) catCache.put(cacheKey, ext);
+            return ext;
+        }
         if (catId != null && catId.startsWith("app_")) {
             List<Item> provList = fetchProviderCatalogPage(catId, safePage);
             if (!provList.isEmpty()) catCache.put(cacheKey, provList);
@@ -474,7 +859,7 @@ final class TmdbCatalog {
 
         switch (catId) {
             case "trending":
-                path = "/trending/all/week";
+                path = "/trending/all/day";
                 defaultType = "movie";
                 kicker = "TRENDING ID";
                 break;
@@ -558,9 +943,21 @@ final class TmdbCatalog {
 
     Detail fetchDetailSync(Item item) throws Exception {
         String type = "tv".equals(item.mediaType) ? "tv" : "movie";
-        JSONObject idObj = apiGet("/" + type + "/" + item.id, "&append_to_response=videos,watch/providers,credits");
+        JSONObject idObj = (item.id > 0 && hasApiKey(appCtx))
+                ? apiGet("/" + type + "/" + item.id, "&append_to_response=videos,watch/providers,credits")
+                : null;
         if (idObj == null) {
-            return new Detail(item, "", item.year, item.overview, "", Collections.emptyList(), Collections.emptyList());
+            String syn = item.overview != null ? item.overview.trim() : "";
+            if (!syn.isEmpty() && LauncherLocale.isIndonesian(appCtx) && !"TMDB".equals(item.sourceName)) {
+                syn = translateToIndonesian(syn);
+            }
+            if (syn.isEmpty()) {
+                syn = LauncherLocale.pick(appCtx,
+                        "Sinopsis belum tersedia dari sumber " + item.sourceName + ".",
+                        "Synopsis not available from " + item.sourceName + ".");
+            }
+            String meta = (item.year.isEmpty() ? "" : item.year + "  ·  ") + item.sourceName;
+            return new Detail(item, "", meta, syn, "", Collections.emptyList(), Collections.emptyList());
         }
 
         String title = "tv".equals(type) ? idObj.optString("name", item.title) : idObj.optString("title", item.title);
@@ -644,9 +1041,9 @@ final class TmdbCatalog {
 
         String poster = idObj.optString("poster_path", item.posterPath);
         String backdrop = idObj.optString("backdrop_path", item.backdropPath);
-        String watchLbl = !streamProvs.isEmpty() ? "Tonton di " + streamProvs.get(0)
-                : (!rentBuyProvs.isEmpty() ? "Sewa/Beli di " + rentBuyProvs.get(0) : item.watchLabel);
-        Item enriched = new Item(item.id, type, title, year, rating, synopsis, poster, backdrop, watchLbl, item.kicker);
+        String watchLbl = !streamProvs.isEmpty() ? LauncherLocale.pick(appCtx, "Tonton di ", "Watch on ") + streamProvs.get(0)
+                : (!rentBuyProvs.isEmpty() ? LauncherLocale.pick(appCtx, "Sewa/Beli di ", "Rent/Buy on ") + rentBuyProvs.get(0) : item.watchLabel);
+        Item enriched = new Item(item.id, type, title, year, rating, synopsis, poster, backdrop, watchLbl, item.kicker, item.sourceName);
         return new Detail(enriched, orig, meta.toString(), synopsis, trailerKey, streamProvs, rentBuyProvs, genreList, castList);
     }
 
@@ -917,6 +1314,7 @@ final class TmdbCatalog {
                 o.put("b", it.backdropPath);
                 o.put("w", it.watchLabel);
                 o.put("k", it.kicker);
+                o.put("s", it.sourceName);
                 arr.put(o);
             }
             appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -947,7 +1345,8 @@ final class TmdbCatalog {
                         o.optString("p", ""),
                         o.optString("b", ""),
                         o.optString("w", ""),
-                        o.optString("k", "TRENDING FILM")
+                        o.optString("k", "TRENDING FILM"),
+                        o.optString("s", "TMDB")
                 ));
             }
             if (!out.isEmpty()) cachedHighlights = out;
