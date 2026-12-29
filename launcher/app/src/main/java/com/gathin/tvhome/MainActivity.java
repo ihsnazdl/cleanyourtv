@@ -1934,13 +1934,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 boolean next = !StorageMonitor.isAmbientMusicEnabled(MainActivity.this);
                 StorageMonitor.setAmbientMusicEnabled(MainActivity.this, next);
                 scheduleAmbientMusicCheck();
+                String durLbl = StorageMonitor.formatAmbientSec(MainActivity.this,
+                        StorageMonitor.getAmbientMusicConfiguredSec(MainActivity.this));
                 Toast.makeText(MainActivity.this,
-                        next ? "Mode Ambient Musik Otomatis (60d) aktif" : "Mode Ambient Musik Otomatis dimatikan",
+                        next ? ("Mode Ambient Musik Otomatis (" + durLbl + ") aktif")
+                                : "Mode Ambient Musik Otomatis dimatikan",
                         Toast.LENGTH_SHORT).show();
             }
             @Override public void openPopupDurations() {
                 handler.postDelayed(() -> PopupDurations.showDialog(MainActivity.this, () -> {
                     if (controlCenter != null) controlCenter.refreshDynamicInfo();
+                    scheduleAmbientMusicCheck();
                     movieSlideChangedAtMs = SystemClock.elapsedRealtime();
                     monitorSlideChangedAtMs = SystemClock.elapsedRealtime();
                     prayerSlideChangedAtMs = SystemClock.elapsedRealtime();
@@ -4987,11 +4991,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }, "tvhome-boost").start();
     }
 
-    private static final long AMBIENT_MUSIC_IDLE_MS = 60_000L;
     private final Runnable ambientMusicTask = () -> {
         if (!inFront || stopped) return;
         if (controlCenter != null && controlCenter.isOpen()) return;
-        if (!StorageMonitor.isAmbientMusicEnabled(this)) return;
+        if (StorageMonitor.getAmbientMusicSec(this) <= 0) return;
         if (nowPlaying != null && nowPlaying.isActivelyPlayingMusic()) {
             Intent i = new Intent(this, LyricsActivity.class);
             i.putExtra(LyricsActivity.EXTRA_AMBIENT, true);
@@ -5001,9 +5004,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void scheduleAmbientMusicCheck() {
         handler.removeCallbacks(ambientMusicTask);
-        if (inFront && StorageMonitor.isAmbientMusicEnabled(this)) {
-            handler.postDelayed(ambientMusicTask, AMBIENT_MUSIC_IDLE_MS);
+        int sec = StorageMonitor.getAmbientMusicSec(this);
+        if (inFront && sec > 0) {
+            handler.postDelayed(ambientMusicTask, sec * 1000L);
         }
+    }
+
+    void refreshAmbientTimerFromRemote() {
+        handler.post(() -> {
+            scheduleAmbientMusicCheck();
+            if (controlCenter != null) controlCenter.refreshDynamicInfo();
+        });
     }
 
     void showQrRemoteFromRemote() {
@@ -5022,6 +5033,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (controlCenter != null && controlCenter.isOpen()) controlCenter.close();
             PopupDurations.showDialog(MainActivity.this, () -> {
                 if (controlCenter != null) controlCenter.refreshDynamicInfo();
+                scheduleAmbientMusicCheck();
                 refreshWidgetSlidesFromRemote();
             });
         });

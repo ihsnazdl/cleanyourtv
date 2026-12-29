@@ -78,6 +78,50 @@ public class LyricsActivity extends Activity {
     static final String EXTRA_AMBIENT = "ambient_mode";
     private static final String PREFS_NAME = "lyrics_prefs";
     private static final String PREF_SOURCE = "preferred_source";
+    private static volatile java.lang.ref.WeakReference<LyricsActivity> activeInstance =
+            new java.lang.ref.WeakReference<>(null);
+    private static volatile boolean hubOpenNow;
+    private static volatile String liveTitle = "";
+    private static volatile String liveArtist = "";
+    private static volatile String liveSource = "";
+    private static volatile boolean livePlaying;
+    private static volatile boolean liveMvActive;
+
+    static boolean isHubOpen() {
+        LyricsActivity a = activeInstance.get();
+        return hubOpenNow && a != null && !a.isFinishing() && !a.isDestroyed();
+    }
+
+    static String getLiveTitle() { return liveTitle == null ? "" : liveTitle; }
+    static String getLiveArtist() { return liveArtist == null ? "" : liveArtist; }
+    static String getLiveSource() { return liveSource == null ? "" : liveSource; }
+    static boolean isLivePlaying() { return livePlaying; }
+    static boolean isLiveMvActive() { return liveMvActive; }
+
+    static boolean handleRemoteCommand(String cmd) {
+        LyricsActivity a = activeInstance.get();
+        if (a == null || a.isFinishing() || a.isDestroyed()) return false;
+        a.runOnUiThread(() -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
+            if ("toggle_mv".equals(cmd)) {
+                a.toggleMusicVideoMode();
+                liveMvActive = a.mvMode || a.mvPreferred;
+            } else if ("close_hub".equals(cmd)) {
+                a.finish();
+            } else if ("rew".equals(cmd)) {
+                if (a.btnRew != null) a.btnRew.performClick();
+            } else if ("ff".equals(cmd)) {
+                if (a.btnFf != null) a.btnFf.performClick();
+            } else if ("playpause".equals(cmd)) {
+                if (a.btnPlayPause != null) a.btnPlayPause.performClick();
+            } else if ("prev".equals(cmd)) {
+                if (a.btnPrev != null) a.btnPrev.performClick();
+            } else if ("next".equals(cmd)) {
+                if (a.btnNext != null) a.btnNext.performClick();
+            }
+        });
+        return true;
+    }
     private static final String[] SOURCE_KEYS = {
             "AUTO", "BETTERLYRICS", "BINILYRICS", "LYRICSPLUS", "UNISON",
             "LRC.RED", "NETEASE", "LRCLIB", "QQ", "KUGOU", "LYRICS.OVH"
@@ -268,6 +312,9 @@ public class LyricsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activeInstance = new java.lang.ref.WeakReference<>(this);
+        hubOpenNow = true;
+        liveMvActive = mvMode || mvPreferred;
         TvWebRemoteServer.setActiveActivity(this);
         startSessionWatch();
         if (mvMode) {
@@ -286,6 +333,7 @@ public class LyricsActivity extends Activity {
 
     @Override
     protected void onPause() {
+        hubOpenNow = false;
         TvWebRemoteServer.clearActiveActivity(this);
         main.removeCallbacks(syncTick);
         if (scrollAnim != null) scrollAnim.cancel();
@@ -1127,6 +1175,11 @@ public class LyricsActivity extends Activity {
     private void loadLyricsFor(String title, String artist, String album, long durMs, boolean force) {
         curTitle = title == null ? "" : title;
         curArtist = artist == null ? "" : artist;
+        liveTitle = curTitle;
+        liveArtist = curArtist;
+        liveSource = sourceBadge != null && sourceBadge.getText() != null ? sourceBadge.getText().toString() : "Now Playing Hub";
+        livePlaying = isSongCurrentlyPlaying();
+        liveMvActive = mvMode || mvPreferred;
         curAlbum = album == null ? "" : album;
         curDurMs = durMs;
 
@@ -1858,11 +1911,16 @@ public class LyricsActivity extends Activity {
     }
 
     private boolean isSongCurrentlyPlaying() {
+        boolean pl;
         if (activeController != null) {
             PlaybackState st = activeController.getPlaybackState();
-            return st != null && st.getState() == PlaybackState.STATE_PLAYING;
+            pl = st != null && st.getState() == PlaybackState.STATE_PLAYING;
+        } else {
+            pl = previewMode;
         }
-        return previewMode;
+        livePlaying = pl;
+        liveMvActive = mvMode || mvPreferred;
+        return pl;
     }
 
     /**

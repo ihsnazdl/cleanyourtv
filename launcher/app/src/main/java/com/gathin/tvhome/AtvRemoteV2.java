@@ -480,30 +480,39 @@ final class AtvRemoteV2 {
     }
 
     static boolean sendKey(int keyCode) {
+        return sendKeyAction(keyCode, 2);
+    }
+
+    /** action: 0 = DOWN (press), 1 = UP (release), 2 = TAP (short press+release). */
+    static boolean sendKeyAction(int keyCode, int action) {
         if (!paired || !connected || remoteOut == null) return false;
         if (protoVer == 1) {
             if (keyCode < 0 || keyCode > 255) return false;
             final byte code = (byte) keyCode;
             SEND_EXEC.execute(() -> {
                 try {
-                    synchronized (WRITE_LOCK) {
-                        if (remoteOut == null) return;
-                        int c = v1Counter++;
-                        byte[] press = {1, 2, 0, 16, 0, 0, 0, 0,
-                                (byte) ((c >> 24) & 0xFF), (byte) ((c >> 16) & 0xFF), (byte) ((c >> 8) & 0xFF), (byte) (c & 0xFF),
-                                0, 0, 0, 0, 0, 0, 0, code};
-                        remoteOut.write(press);
-                        remoteOut.flush();
+                    if (action == 0 || action == 2) {
+                        synchronized (WRITE_LOCK) {
+                            if (remoteOut == null) return;
+                            int c = v1Counter++;
+                            byte[] press = {1, 2, 0, 16, 0, 0, 0, 0,
+                                    (byte) ((c >> 24) & 0xFF), (byte) ((c >> 16) & 0xFF), (byte) ((c >> 8) & 0xFF), (byte) (c & 0xFF),
+                                    0, 0, 0, 0, 0, 0, 0, code};
+                            remoteOut.write(press);
+                            remoteOut.flush();
+                        }
                     }
-                    Thread.sleep(45L);
-                    synchronized (WRITE_LOCK) {
-                        if (remoteOut == null) return;
-                        int c = v1Counter++;
-                        byte[] release = {1, 2, 0, 16, 0, 0, 0, 0,
-                                (byte) ((c >> 24) & 0xFF), (byte) ((c >> 16) & 0xFF), (byte) ((c >> 8) & 0xFF), (byte) (c & 0xFF),
-                                0, 0, 0, 1, 0, 0, 0, code};
-                        remoteOut.write(release);
-                        remoteOut.flush();
+                    if (action == 2) Thread.sleep(45L);
+                    if (action == 1 || action == 2) {
+                        synchronized (WRITE_LOCK) {
+                            if (remoteOut == null) return;
+                            int c = v1Counter++;
+                            byte[] release = {1, 2, 0, 16, 0, 0, 0, 0,
+                                    (byte) ((c >> 24) & 0xFF), (byte) ((c >> 16) & 0xFF), (byte) ((c >> 8) & 0xFF), (byte) (c & 0xFF),
+                                    0, 0, 0, 1, 0, 0, 0, code};
+                            remoteOut.write(release);
+                            remoteOut.flush();
+                        }
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "v1 sendKey failed: " + t.getMessage());
@@ -513,8 +522,9 @@ final class AtvRemoteV2 {
             return true;
         }
         try {
+            int dir = (action == 0) ? 1 : ((action == 1) ? 2 : 3);
             byte[] payload = new Proto()
-                    .msg(10, new Proto().varint(1, keyCode).varint(2, 3))
+                    .msg(10, new Proto().varint(1, keyCode).varint(2, dir))
                     .toByteArray();
             SEND_EXEC.execute(() -> {
                 try {

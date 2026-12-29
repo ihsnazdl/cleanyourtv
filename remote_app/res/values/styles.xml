@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="RemoteTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0D1117</item>
+        <item name="android:statusBarColor">#FF0D1117</item>
+        <item name="android:navigationBarColor">#FF0D1117</item>
+        <item name="android:colorAccent">#FFF59E0B</item>
+        <item name="android:textColorPrimary">#FFF3F4F6</item>
+        <item name="android:textColorSecondary">#FF9CA3AF</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.Material.Dialog.Alert</item>
+        <item name="android:dialogTheme">@android:style/Theme.Material.Dialog</item>
+    </style>
+</resources>

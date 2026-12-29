@@ -79,6 +79,18 @@ final class TvWebRemoteServer {
     private final Map<String, byte[]> iconCache = new ConcurrentHashMap<>();
     private final ExecutorService httpPool = Executors.newCachedThreadPool();
     private final ExecutorService keyExec = Executors.newSingleThreadExecutor();
+    private final ExecutorService touchExec = Executors.newSingleThreadExecutor();
+    private final Object screenCapLock = new Object();
+    private final Object capShellLock = new Object();
+    private java.lang.Process capShellProc;
+    private OutputStream capShellIn;
+    private BufferedReader capShellOut;
+    private final Object inputShellLock = new Object();
+    private java.lang.Process inputShellProc;
+    private OutputStream inputShellIn;
+    private BufferedReader inputShellOut;
+    private byte[] lastMirrorJpeg;
+    private long lastMirrorTs;
     private volatile boolean running;
     private ServerSocket server;
 
@@ -253,6 +265,12 @@ final class TvWebRemoteServer {
                 s.setSoTimeout(45_000);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         handleAudioUpload(bis, contentLen, params.get("mime"), "reminder".equals(params.get("mode"))));
+                return;
+            }
+            if ("POST".equals(method) && "/api/cast/frame".equals(path)) {
+                s.setSoTimeout(10_000);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        handleCastFrameUpload(bis, contentLen));
                 return;
             }
 
@@ -589,8 +607,30 @@ final class TvWebRemoteServer {
                 adjustVolume(params.get("dir"));
                 sendResponse(out, 200, "application/json; charset=utf-8", "{\"ok\":true,\"msg\":\"Volume diperbarui\"}");
             } else if ("/api/media".equals(path)) {
-                dispatchMediaKey(params.get("cmd"));
-                sendResponse(out, 200, "application/json; charset=utf-8", "{\"ok\":true,\"msg\":\"Media dikirim\"}");
+                JSONObject r = dispatchMediaKey(params.get("cmd"));
+                sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
+            } else if ("/api/screenshot".equals(path)) {
+                s.setSoTimeout(12_000);
+                handleScreenshot(out, params.get("save"));
+            } else if ("/api/screen/frame".equals(path)) {
+                s.setSoTimeout(10_000);
+                int reqW = parseIntSafe(params.get("w"), 720);
+                int reqQ = parseIntSafe(params.get("q"), 58);
+                handleScreenFrame(out, reqW, reqQ);
+            } else if ("/api/screen/touch".equals(path)) {
+                JSONObject r = handleScreenTouch(params);
+                sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
+            } else if ("/api/cast/start".equals(path)) {
+                ScreenCastActivity.startReceiver(appCtx);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        "{\"ok\":true,\"msg\":\"TV siap menerima Screencast dari HP\"}");
+            } else if ("/api/cast/stop".equals(path)) {
+                ScreenCastActivity.stopReceiver();
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        "{\"ok\":true,\"msg\":\"Screencast HP ke TV dihentikan\"}");
+            } else if ("/api/gamepad".equals(path)) {
+                JSONObject r = handleGamepadKey(params.get("code"), params.get("action"));
+                sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
             } else if ("/api/boost".equals(path)) {
                 TvBooster.Result res = TvBooster.boost(appCtx);
                 boolean startedCache = HomeKeyService.startAllAppsCacheClean(res.freedRamMb, res.killedApps);
@@ -609,9 +649,28 @@ final class TvWebRemoteServer {
             } else if ("/api/ambient_toggle".equals(path)) {
                 boolean next = !StorageMonitor.isAmbientMusicEnabled(appCtx);
                 StorageMonitor.setAmbientMusicEnabled(appCtx, next);
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity) ((MainActivity) act).refreshAmbientTimerFromRemote();
+                int sec = StorageMonitor.getAmbientMusicSec(appCtx);
+                String lbl = StorageMonitor.formatAmbientSec(appCtx, sec);
                 sendResponse(out, 200, "application/json; charset=utf-8",
-                        new JSONObject().put("ok", true).put("enabled", next)
-                                .put("msg", next ? "Ambient Musik Otomatis (60d) aktif" : "Ambient Musik Otomatis nonaktif").toString());
+                        new JSONObject().put("ok", true).put("enabled", next).put("sec", sec)
+                                .put("label", lbl)
+                                .put("msg", next ? ("Ambient Musik Otomatis (" + lbl + ") aktif")
+                                        : "Ambient Musik Otomatis nonaktif").toString());
+            } else if ("/api/ambient_sec".equals(path)) {
+                int sec = parseIntSafe(params.get("sec"), StorageMonitor.DEFAULT_AMBIENT_MUSIC_SEC);
+                StorageMonitor.setAmbientMusicSec(appCtx, sec);
+                Activity act = activeRef.get();
+                if (act instanceof MainActivity) ((MainActivity) act).refreshAmbientTimerFromRemote();
+                int saved = StorageMonitor.getAmbientMusicSec(appCtx);
+                String lbl = StorageMonitor.formatAmbientSec(appCtx, saved);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("enabled", saved > 0).put("sec", saved)
+                                .put("label", lbl)
+                                .put("msg", saved > 0
+                                        ? ("Durasi Ambient Musik Now Playing Hub: " + lbl)
+                                        : "Ambient Musik Otomatis dimatikan").toString());
             } else if ("/api/autoclean_toggle".equals(path)) {
                 boolean next = !StorageMonitor.isWeeklyCleanEnabled(appCtx);
                 StorageMonitor.setWeeklyCleanEnabled(appCtx, next);
@@ -1491,19 +1550,655 @@ final class TvWebRemoteServer {
         }
     }
 
-    private void dispatchMediaKey(String cmd) {
-        if (cmd == null) return;
-        int code;
-        if ("playpause".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
-        else if ("next".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_NEXT;
-        else if ("prev".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
-        else return;
-        if (AtvRemoteV2.sendKey(code)) return;
-        AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
-        if (am == null) return;
-        long now = SystemClock.uptimeMillis();
-        am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
-        am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0));
+    private JSONObject dispatchMediaKey(String cmd) {
+        JSONObject res = new JSONObject();
+        try {
+            if (cmd == null || cmd.isEmpty()) {
+                return res.put("ok", false).put("msg", "Perintah media kosong");
+            }
+            if ("open_hub".equals(cmd)) {
+                boolean ok = launchTarget("_lyrics");
+                return res.put("ok", ok).put("msg", ok ? "Membuka Now Playing Hub..." : "Gagal membuka Now Playing Hub");
+            }
+            if ("close_hub".equals(cmd)) {
+                boolean ok = LyricsActivity.handleRemoteCommand("close_hub");
+                return res.put("ok", ok).put("msg", ok ? "Now Playing Hub ditutup" : "Now Playing Hub sudah tertutup");
+            }
+            if ("toggle_mv".equals(cmd)) {
+                if (LyricsActivity.isHubOpen()) {
+                    LyricsActivity.handleRemoteCommand("toggle_mv");
+                    return res.put("ok", true).put("msg", "Mode MV / Lirik diganti");
+                }
+                return res.put("ok", false).put("msg", "Buka Now Playing Hub dulu untuk mode MV");
+            }
+            if (LyricsActivity.isHubOpen() && ("playpause".equals(cmd) || "prev".equals(cmd)
+                    || "next".equals(cmd) || "rew".equals(cmd) || "ff".equals(cmd))) {
+                LyricsActivity.handleRemoteCommand(cmd);
+                return res.put("ok", true).put("msg", "Kontrol musik dikirim");
+            }
+            // Direct MediaController transport controls if an active MediaSession exists
+            android.media.session.MediaController mc = findActiveMediaController();
+            if (mc != null) {
+                android.media.session.MediaController.TransportControls tc = mc.getTransportControls();
+                if ("playpause".equals(cmd)) {
+                    android.media.session.PlaybackState ps = mc.getPlaybackState();
+                    if (ps != null && ps.getState() == android.media.session.PlaybackState.STATE_PLAYING) tc.pause();
+                    else tc.play();
+                    return res.put("ok", true).put("msg", "Putar / Jeda dikirim");
+                } else if ("next".equals(cmd)) {
+                    tc.skipToNext();
+                    return res.put("ok", true).put("msg", "Lagu berikutnya");
+                } else if ("prev".equals(cmd)) {
+                    tc.skipToPrevious();
+                    return res.put("ok", true).put("msg", "Lagu sebelumnya");
+                } else if ("rew".equals(cmd) || "ff".equals(cmd)) {
+                    android.media.session.PlaybackState ps = mc.getPlaybackState();
+                    if (ps != null) {
+                        long pos = Math.max(0L, ps.getPosition() + ("ff".equals(cmd) ? 10_000L : -10_000L));
+                        tc.seekTo(pos);
+                        return res.put("ok", true).put("msg", "ff".equals(cmd) ? "+10 detik" : "-10 detik");
+                    }
+                }
+            }
+            int code;
+            if ("playpause".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+            else if ("next".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_NEXT;
+            else if ("prev".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+            else if ("rew".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_REWIND;
+            else if ("ff".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
+            else return res.put("ok", false).put("msg", "Perintah tidak dikenal");
+            if (!AtvRemoteV2.sendKey(code)) {
+                AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    long now = SystemClock.uptimeMillis();
+                    am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
+                    am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0));
+                }
+            }
+            return res.put("ok", true).put("msg", "Media dikirim");
+        } catch (Throwable t) {
+            try { res.put("ok", false).put("msg", "Gagal mengirim media"); } catch (Throwable ignored) {}
+            return res;
+        }
+    }
+
+    private android.media.session.MediaController findActiveMediaController() {
+        try {
+            android.media.session.MediaSessionManager msm =
+                    (android.media.session.MediaSessionManager) appCtx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+            if (msm == null) return null;
+            List<android.media.session.MediaController> list = msm.getActiveSessions(
+                    new android.content.ComponentName(appCtx, GuardRevival.class));
+            if (list == null || list.isEmpty()) return null;
+            android.media.session.MediaController best = null;
+            for (android.media.session.MediaController c : list) {
+                if (c == null) continue;
+                android.media.session.PlaybackState st = c.getPlaybackState();
+                int s = st != null ? st.getState() : android.media.session.PlaybackState.STATE_NONE;
+                if (s == android.media.session.PlaybackState.STATE_PLAYING
+                        || s == android.media.session.PlaybackState.STATE_BUFFERING) {
+                    return c;
+                }
+                if (best == null && s == android.media.session.PlaybackState.STATE_PAUSED) {
+                    best = c;
+                }
+            }
+            return best;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void populateNowPlayingStatus(JSONObject o) {
+        try {
+            boolean hubOpen = LyricsActivity.isHubOpen();
+            String title = "";
+            String artist = "";
+            String source = "";
+            boolean playing = false;
+            boolean active = hubOpen;
+            boolean mvActive = hubOpen && LyricsActivity.isLiveMvActive();
+
+            if (hubOpen) {
+                title = LyricsActivity.getLiveTitle();
+                artist = LyricsActivity.getLiveArtist();
+                source = LyricsActivity.getLiveSource();
+                playing = LyricsActivity.isLivePlaying();
+            }
+            android.media.session.MediaController mc = findActiveMediaController();
+            if (mc != null) {
+                android.media.session.PlaybackState st = mc.getPlaybackState();
+                int s = st != null ? st.getState() : android.media.session.PlaybackState.STATE_NONE;
+                boolean isPl = (s == android.media.session.PlaybackState.STATE_PLAYING
+                        || s == android.media.session.PlaybackState.STATE_BUFFERING);
+                boolean isPa = (s == android.media.session.PlaybackState.STATE_PAUSED);
+                if (isPl || isPa) {
+                    android.media.MediaMetadata md = mc.getMetadata();
+                    String mt = md != null ? md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) : null;
+                    String ma = md != null ? md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST) : null;
+                    if (ma == null || ma.isEmpty()) {
+                        ma = md != null ? md.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST) : null;
+                    }
+                    String pkg = mc.getPackageName();
+                    if (title.isEmpty() && mt != null) title = mt.trim();
+                    if (artist.isEmpty() && ma != null) artist = ma.trim();
+                    if (source.isEmpty() && pkg != null && !pkg.isEmpty()) source = appLabelFor(pkg);
+                    playing = playing || isPl;
+                    // Mark active for music/media sessions (even when Hub isn't open yet)
+                    if (!title.isEmpty() || isPl) active = true;
+                }
+            }
+            if (hubOpen && title.isEmpty()) title = "Now Playing Hub";
+            if (source.isEmpty() && active) source = hubOpen ? "Now Playing Hub" : "Media TV";
+            o.put("nowPlayingHubOpen", hubOpen);
+            o.put("nowPlayingActive", active);
+            o.put("npTitle", title);
+            o.put("npArtist", artist);
+            o.put("npSource", source);
+            o.put("npPlaying", playing);
+            o.put("npMvActive", mvActive);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Persistent root shell dedicated to screen capture (isolated from touch/key input!). */
+    private boolean runCapRootCmdSync(String cmd) {
+        synchronized (capShellLock) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    if (capShellProc == null || capShellIn == null || capShellOut == null) {
+                        capShellProc = new ProcessBuilder("su").redirectErrorStream(true).start();
+                        capShellIn = capShellProc.getOutputStream();
+                        capShellOut = new BufferedReader(new InputStreamReader(capShellProc.getInputStream(), StandardCharsets.UTF_8));
+                    }
+                    String marker = "__CYTV_CAP_" + SystemClock.uptimeMillis() + "__";
+                    capShellIn.write((cmd + "; echo " + marker + "\n").getBytes(StandardCharsets.UTF_8));
+                    capShellIn.flush();
+                    long deadline = SystemClock.uptimeMillis() + 4500L;
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        String line = capShellOut.readLine();
+                        if (line == null) throw new IOException("su cap EOF");
+                        if (line.contains(marker)) return true;
+                    }
+                    return true;
+                } catch (Throwable t) {
+                    closeCapShellLocked();
+                }
+            }
+            return false;
+        }
+    }
+
+    private void closeCapShellLocked() {
+        try { if (capShellIn != null) capShellIn.close(); } catch (Throwable ignored) {}
+        try { if (capShellOut != null) capShellOut.close(); } catch (Throwable ignored) {}
+        try { if (capShellProc != null) capShellProc.destroy(); } catch (Throwable ignored) {}
+        capShellIn = null; capShellOut = null; capShellProc = null;
+    }
+
+    /** Dedicated instant root shell for touch/swipe/gamepad input — NEVER blocked by screencap! */
+    private boolean runInputRootCmdSync(String cmd) {
+        synchronized (inputShellLock) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    if (inputShellProc == null || inputShellIn == null || inputShellOut == null) {
+                        inputShellProc = new ProcessBuilder("su").redirectErrorStream(true).start();
+                        inputShellIn = inputShellProc.getOutputStream();
+                        inputShellOut = new BufferedReader(new InputStreamReader(inputShellProc.getInputStream(), StandardCharsets.UTF_8));
+                    }
+                    String marker = "__CYTV_INP_" + SystemClock.uptimeMillis() + "__";
+                    inputShellIn.write((cmd + "; echo " + marker + "\n").getBytes(StandardCharsets.UTF_8));
+                    inputShellIn.flush();
+                    long deadline = SystemClock.uptimeMillis() + 2500L;
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        String line = inputShellOut.readLine();
+                        if (line == null) throw new IOException("su inp EOF");
+                        if (line.contains(marker)) return true;
+                    }
+                    return true;
+                } catch (Throwable t) {
+                    closeInputShellLocked();
+                }
+            }
+            return false;
+        }
+    }
+
+    private void closeInputShellLocked() {
+        try { if (inputShellIn != null) inputShellIn.close(); } catch (Throwable ignored) {}
+        try { if (inputShellOut != null) inputShellOut.close(); } catch (Throwable ignored) {}
+        try { if (inputShellProc != null) inputShellProc.destroy(); } catch (Throwable ignored) {}
+        inputShellIn = null; inputShellOut = null; inputShellProc = null;
+    }
+
+    private byte[] captureScreencapPngRawOnly() {
+        File tmp = new File(appCtx.getCacheDir(), ".cytv_sc.png");
+        String path = tmp.getAbsolutePath();
+        try {
+            if (runCapRootCmdSync("rm -f '" + path + "'; /system/bin/screencap -p '" + path + "' && chmod 644 '" + path + "'")) {
+                if (tmp.exists() && tmp.length() > 64) {
+                    byte[] data = readFileBytes(tmp, 12 * 1024 * 1024);
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                    if (data != null && data.length > 64 && (data[0] & 0xFF) == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') {
+                        return data;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            if (tmp.exists()) tmp.delete();
+        }
+        return null;
+    }
+
+    /**
+     * Ultra-fast raw RGBA framebuffer capture (`/system/bin/screencap` WITHOUT `-p`) that skips
+     * slow ~1.6s CPU zlib PNG compression and streams downsampled rows directly into a compact RGB_565 bitmap.
+     */
+    private Bitmap captureRawScreencapScaled(int targetW) {
+        File tmp = new File(appCtx.getCacheDir(), ".cytv_raw");
+        String path = tmp.getAbsolutePath();
+        try {
+            if (!runCapRootCmdSync("rm -f '" + path + "'; /system/bin/screencap '" + path + "' && chmod 644 '" + path + "'")) {
+                return null;
+            }
+            long flen = tmp.length();
+            if (flen < 1024) return null;
+            try (FileInputStream fis = new FileInputStream(tmp)) {
+                byte[] hdr = new byte[12];
+                if (readFully(fis, hdr, 12) < 12) return null;
+                int w = (hdr[0] & 0xFF) | ((hdr[1] & 0xFF) << 8) | ((hdr[2] & 0xFF) << 16) | ((hdr[3] & 0xFF) << 24);
+                int h = (hdr[4] & 0xFF) | ((hdr[5] & 0xFF) << 8) | ((hdr[6] & 0xFF) << 16) | ((hdr[7] & 0xFF) << 24);
+                int fmt = (hdr[8] & 0xFF) | ((hdr[9] & 0xFF) << 8) | ((hdr[10] & 0xFF) << 16) | ((hdr[11] & 0xFF) << 24);
+                if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || (fmt != 1 && fmt != 2 && fmt != 5)) return null;
+                long pixelBytes = (long) w * (long) h * 4L;
+                long extraHdr = flen - 12L - pixelBytes;
+                if (extraHdr < 0 || extraHdr > 64) return null;
+                if (extraHdr > 0) {
+                    byte[] skip = new byte[(int) extraHdr];
+                    readFully(fis, skip, (int) extraHdr);
+                }
+                int step = Math.max(1, (int) Math.round(w / (double) Math.max(320, targetW)));
+                int outW = Math.max(1, w / step);
+                int outH = Math.max(1, h / step);
+                int[] pixels = new int[outW * outH];
+                int rowBytes = w * 4;
+                byte[] rowBuf = new byte[rowBytes];
+                int outY = 0;
+                for (int y = 0; y < h && outY < outH; y++) {
+                    if (y % step != 0) {
+                        long rem = rowBytes;
+                        while (rem > 0) {
+                            long skipped = fis.skip(rem);
+                            if (skipped <= 0) {
+                                int n = fis.read(rowBuf, 0, (int) Math.min(rem, rowBuf.length));
+                                if (n <= 0) break;
+                                rem -= n;
+                            } else {
+                                rem -= skipped;
+                            }
+                        }
+                        continue;
+                    }
+                    if (readFully(fis, rowBuf, rowBytes) < rowBytes) break;
+                    int dstOff = outY * outW;
+                    int srcX = 0;
+                    for (int ox = 0; ox < outW; ox++, srcX += step) {
+                        int p = srcX << 2;
+                        int r = rowBuf[p] & 0xFF;
+                        int g = rowBuf[p + 1] & 0xFF;
+                        int b = rowBuf[p + 2] & 0xFF;
+                        pixels[dstOff + ox] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                    }
+                    outY++;
+                }
+                Bitmap bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565);
+                bmp.setPixels(pixels, 0, outW, 0, 0, outW, outH);
+                return bmp;
+            }
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            if (tmp.exists()) tmp.delete();
+        }
+    }
+
+    private static int readFully(InputStream in, byte[] buf, int len) throws IOException {
+        int off = 0;
+        while (off < len) {
+            int n = in.read(buf, off, len - off);
+            if (n < 0) break;
+            off += n;
+        }
+        return off;
+    }
+
+    private byte[] captureScreencapPng() {
+        byte[] raw = captureScreencapPngRawOnly();
+        if (raw != null) return raw;
+        // Tier 2: Seamless PixelCopy / Window fallback when a background DRM TvView locks SurfaceFlinger
+        Bitmap winBmp = captureActiveActivityBitmap(1920);
+        if (winBmp != null) {
+            try {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream(256 * 1024);
+                winBmp.compress(Bitmap.CompressFormat.PNG, 95, bos);
+                return bos.toByteArray();
+            } finally {
+                winBmp.recycle();
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readFileBytes(File f, int maxBytes) {
+        if (f == null || !f.exists() || f.length() <= 0 || f.length() > maxBytes) return null;
+        try (FileInputStream fis = new FileInputStream(f);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream((int) f.length())) {
+            byte[] buf = new byte[32 * 1024];
+            int n;
+            while ((n = fis.read(buf)) >= 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private Bitmap captureActiveActivityBitmap(int maxW) {
+        Activity act = activeRef.get();
+        if (act == null || act.isFinishing() || act.isDestroyed()) return null;
+        final Bitmap[] out = new Bitmap[1];
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        MAIN.post(() -> {
+            try {
+                android.view.Window win = act.getWindow();
+                View decor = win != null ? win.getDecorView() : null;
+                if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) {
+                    latch.countDown();
+                    return;
+                }
+                int vw = decor.getWidth();
+                int vh = decor.getHeight();
+                float sc = Math.min(1f, maxW / (float) Math.max(1, vw));
+                int bw = Math.max(1, Math.round(vw * sc));
+                int bh = Math.max(1, Math.round(vh * sc));
+                Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    try {
+                        android.view.PixelCopy.request(win, bmp, copyRes -> {
+                            if (copyRes == android.view.PixelCopy.SUCCESS) {
+                                out[0] = bmp;
+                            } else {
+                                bmp.recycle();
+                                out[0] = drawViewFallback(decor, bw, bh, sc);
+                            }
+                            latch.countDown();
+                        }, MAIN);
+                        return;
+                    } catch (Throwable ignored) {
+                        bmp.recycle();
+                    }
+                }
+                out[0] = drawViewFallback(decor, bw, bh, sc);
+            } catch (Throwable ignored) {
+            }
+            latch.countDown();
+        });
+        try { latch.await(800L, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+        return out[0];
+    }
+
+    private static Bitmap drawViewFallback(View decor, int bw, int bh, float sc) {
+        try {
+            Bitmap b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            c.drawColor(0xFF0A0F1A);
+            if (sc < 0.999f) c.scale(sc, sc);
+            decor.draw(c);
+            return b;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private File screenshotDir() {
+        try {
+            File pub = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_PICTURES), "CleanYourTV");
+            if (pub.exists() || pub.mkdirs()) return pub;
+        } catch (Throwable ignored) {}
+        File fb = new File(appCtx.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "CleanYourTV");
+        if (!fb.exists()) fb.mkdirs();
+        return fb;
+    }
+
+    private void handleScreenshot(OutputStream out, String saveMode) throws Exception {
+        String mode = (saveMode == null || saveMode.trim().isEmpty()) ? "hp" : saveMode.trim().toLowerCase(Locale.ROOT);
+        if (!"hp".equals(mode) && !"both".equals(mode) && !"stb".equals(mode)) mode = "hp";
+        byte[] png = captureScreencapPng();
+        if (png == null || png.length < 64) {
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"msg\":\"Gagal mengambil screenshot TV (layar sedang memutar video terproteksi DRM atau izin root tidak aktif).\"}");
+            return;
+        }
+        String ts = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new java.util.Date());
+        String fname = "CleanYourTV_" + ts + ".png";
+        String savedPath = "";
+        boolean savedStb = false;
+        if ("stb".equals(mode) || "both".equals(mode)) {
+            try {
+                File dir = screenshotDir();
+                File f = new File(dir, fname);
+                try (FileOutputStream fos = new FileOutputStream(f)) {
+                    fos.write(png);
+                    fos.flush();
+                }
+                savedPath = f.getAbsolutePath();
+                savedStb = true;
+                try {
+                    android.media.MediaScannerConnection.scanFile(appCtx, new String[]{savedPath}, new String[]{"image/png"}, null);
+                } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                Log.w(TAG, "Save STB screenshot failed: " + t.getMessage());
+            }
+        }
+        if ("stb".equals(mode)) {
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    new JSONObject()
+                            .put("ok", savedStb)
+                            .put("savedStb", savedStb)
+                            .put("file", fname)
+                            .put("path", savedPath)
+                            .put("msg", savedStb ? ("Screenshot disimpan di STB: Pictures/CleanYourTV/" + fname)
+                                    : "Gagal menyimpan screenshot ke penyimpanan STB")
+                            .toString());
+            return;
+        }
+        Map<String, String> extra = new LinkedHashMap<>();
+        extra.put("Content-Disposition", "attachment; filename=\"" + fname + "\"");
+        extra.put("X-Saved-STB", savedStb ? "1" : "0");
+        extra.put("X-STB-Path", savedPath);
+        extra.put("X-File-Name", fname);
+        extra.put("Access-Control-Expose-Headers", "Content-Disposition, X-Saved-STB, X-STB-Path, X-File-Name");
+        sendBinaryWithHeaders(out, 200, "image/png", png, "no-store", extra);
+    }
+
+    private void handleScreenFrame(OutputStream out, int reqW, int reqQ) throws Exception {
+        int targetW = Math.max(360, Math.min(1280, reqW));
+        int quality = Math.max(38, Math.min(88, reqQ));
+        android.util.DisplayMetrics dm = appCtx.getResources().getDisplayMetrics();
+        int tvW = Math.max(dm.widthPixels, dm.heightPixels);
+        int tvH = Math.min(dm.widthPixels, dm.heightPixels);
+        byte[] jpg;
+        synchronized (screenCapLock) {
+            long now = SystemClock.uptimeMillis();
+            if (lastMirrorJpeg != null && (now - lastMirrorTs) < 40L) {
+                jpg = lastMirrorJpeg;
+            } else {
+                Bitmap bmp = null;
+                // Path A (Ultra-Fast ~30ms GPU PixelCopy): When CleanYourTV Launcher / Hub / ControlCenter is foreground!
+                if (activeRef.get() != null) {
+                    bmp = captureActiveActivityBitmap(targetW);
+                }
+                // Path B (Fast Raw RGBA screencap ~450-600ms, 3-4x faster than PNG): For ANY 3rd-party TV app!
+                if (bmp == null) {
+                    bmp = captureRawScreencapScaled(targetW);
+                }
+                // Path C (PNG fallback): If raw pixel format isn't RGBA_8888
+                if (bmp == null) {
+                    byte[] png = captureScreencapPngRawOnly();
+                    if (png != null && png.length > 64) {
+                        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                        o.inSampleSize = 2;
+                        o.inPreferredConfig = Bitmap.Config.RGB_565;
+                        bmp = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length, o);
+                    }
+                }
+                if (bmp == null) {
+                    sendResponse(out, 503, "application/json; charset=utf-8",
+                            "{\"ok\":false,\"msg\":\"Layar TV sedang menampilkan video terproteksi DRM\"}");
+                    return;
+                }
+                Bitmap scaled = bmp;
+                if (bmp.getWidth() > targetW) {
+                    int targetH = Math.max(1, Math.round(bmp.getHeight() * (targetW / (float) bmp.getWidth())));
+                    scaled = Bitmap.createScaledBitmap(bmp, targetW, targetH, true);
+                    if (scaled != bmp) bmp.recycle();
+                }
+                ByteArrayOutputStream bos = new ByteArrayOutputStream(64 * 1024);
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, bos);
+                scaled.recycle();
+                jpg = bos.toByteArray();
+                lastMirrorJpeg = jpg;
+                lastMirrorTs = SystemClock.uptimeMillis();
+            }
+        }
+        Map<String, String> extra = new LinkedHashMap<>();
+        extra.put("X-TV-Width", String.valueOf(tvW));
+        extra.put("X-TV-Height", String.valueOf(tvH));
+        extra.put("Access-Control-Expose-Headers", "X-TV-Width, X-TV-Height");
+        sendBinaryWithHeaders(out, 200, "image/jpeg", jpg, "no-store", extra);
+    }
+
+    private JSONObject handleScreenTouch(Map<String, String> params) {
+        JSONObject res = new JSONObject();
+        try {
+            String type = params.get("type");
+            if (type == null || type.isEmpty()) type = "tap";
+            float nx = Math.max(0f, Math.min(1f, parseFloatSafe(params.get("nx"), 0.5f)));
+            float ny = Math.max(0f, Math.min(1f, parseFloatSafe(params.get("ny"), 0.5f)));
+            android.util.DisplayMetrics dm = appCtx.getResources().getDisplayMetrics();
+            int tvW = Math.max(dm.widthPixels, dm.heightPixels);
+            int tvH = Math.min(dm.widthPixels, dm.heightPixels);
+            final int x1 = Math.max(0, Math.min(tvW - 1, Math.round(nx * tvW)));
+            final int y1 = Math.max(0, Math.min(tvH - 1, Math.round(ny * tvH)));
+            final String fType = type;
+            final int x2 = Math.max(0, Math.min(tvW - 1, Math.round(
+                    Math.max(0f, Math.min(1f, parseFloatSafe(params.get("nx2"), nx))) * tvW)));
+            final int y2 = Math.max(0, Math.min(tvH - 1, Math.round(
+                    Math.max(0f, Math.min(1f, parseFloatSafe(params.get("ny2"), ny))) * tvH)));
+            final int dur = Math.max(80, Math.min(900, parseIntSafe(params.get("dur"), 260)));
+
+            touchExec.execute(() -> {
+                String cmd;
+                if ("swipe".equals(fType)) {
+                    cmd = "input swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + dur;
+                } else if ("longpress".equals(fType)) {
+                    cmd = "input swipe " + x1 + " " + y1 + " " + x1 + " " + y1 + " 650";
+                } else {
+                    cmd = "input tap " + x1 + " " + y1;
+                }
+                runInputRootCmdSync(cmd);
+            });
+            return res.put("ok", true).put("x", x1).put("y", y1).put("msg", "OK");
+        } catch (Throwable t) {
+            try { res.put("ok", false).put("msg", "Touch gagal"); } catch (Throwable ignored) {}
+            return res;
+        }
+    }
+
+    private String handleCastFrameUpload(InputStream in, long contentLen) {
+        try {
+            if (contentLen <= 0 || contentLen > 4 * 1024 * 1024) {
+                return "{\"ok\":false,\"msg\":\"Ukuran frame tidak valid\"}";
+            }
+            byte[] data = new byte[(int) contentLen];
+            int read = 0;
+            while (read < data.length) {
+                int n = in.read(data, read, data.length - read);
+                if (n < 0) break;
+                read += n;
+            }
+            if (read < 32) return "{\"ok\":false,\"msg\":\"Frame kosong\"}";
+            if (read != data.length) data = Arrays.copyOf(data, read);
+            ScreenCastActivity.pushFrame(appCtx, data);
+            return "{\"ok\":true}";
+        } catch (Throwable t) {
+            return "{\"ok\":false,\"msg\":\"Gagal menerima frame\"}";
+        }
+    }
+
+    private JSONObject handleGamepadKey(String codeStr, String actionStr) {
+        JSONObject res = new JSONObject();
+        try {
+            int kc = mapGamepadKeyCode(codeStr);
+            if (kc == KeyEvent.KEYCODE_UNKNOWN) {
+                return res.put("ok", false).put("msg", "Tombol gamepad tidak dikenal: " + codeStr);
+            }
+            String act = actionStr == null ? "tap" : actionStr.trim().toLowerCase(Locale.ROOT);
+            int actionInt = "down".equals(act) ? 0 : ("up".equals(act) ? 1 : 2);
+
+            if (AtvRemoteV2.sendKeyAction(kc, actionInt)) {
+                return res.put("ok", true).put("msg", "OK");
+            }
+            // Fallback on rooted STB: inject standard Android keyevent via dedicated input root shell
+            if (actionInt == 2 || actionInt == 0) {
+                final int fkc = kc;
+                keyExec.execute(() -> runInputRootCmdSync("input keyevent " + fkc));
+            }
+            return res.put("ok", true).put("msg", "OK");
+        } catch (Throwable t) {
+            try { res.put("ok", false).put("msg", "Gagal mengirim tombol gamepad"); } catch (Throwable ignored) {}
+            return res;
+        }
+    }
+
+    private static int mapGamepadKeyCode(String s) {
+        if (s == null || s.trim().isEmpty()) return KeyEvent.KEYCODE_UNKNOWN;
+        String u = s.trim().toUpperCase(Locale.ROOT);
+        try {
+            int n = Integer.parseInt(u);
+            if (n > 0 && n < 300) return n;
+        } catch (Throwable ignored) {}
+        switch (u) {
+            case "A": case "BUTTON_A": return KeyEvent.KEYCODE_BUTTON_A;
+            case "B": case "BUTTON_B": return KeyEvent.KEYCODE_BUTTON_B;
+            case "X": case "BUTTON_X": return KeyEvent.KEYCODE_BUTTON_X;
+            case "Y": case "BUTTON_Y": return KeyEvent.KEYCODE_BUTTON_Y;
+            case "L1": case "BUTTON_L1": return KeyEvent.KEYCODE_BUTTON_L1;
+            case "R1": case "BUTTON_R1": return KeyEvent.KEYCODE_BUTTON_R1;
+            case "L2": case "BUTTON_L2": return KeyEvent.KEYCODE_BUTTON_L2;
+            case "R2": case "BUTTON_R2": return KeyEvent.KEYCODE_BUTTON_R2;
+            case "THUMBL": case "L3": return KeyEvent.KEYCODE_BUTTON_THUMBL;
+            case "THUMBR": case "R3": return KeyEvent.KEYCODE_BUTTON_THUMBR;
+            case "START": case "BUTTON_START": return KeyEvent.KEYCODE_BUTTON_START;
+            case "SELECT": case "BUTTON_SELECT": return KeyEvent.KEYCODE_BUTTON_SELECT;
+            case "MODE": return KeyEvent.KEYCODE_BUTTON_MODE;
+            case "UP": case "DPAD_UP": return KeyEvent.KEYCODE_DPAD_UP;
+            case "DOWN": case "DPAD_DOWN": return KeyEvent.KEYCODE_DPAD_DOWN;
+            case "LEFT": case "DPAD_LEFT": return KeyEvent.KEYCODE_DPAD_LEFT;
+            case "RIGHT": case "DPAD_RIGHT": return KeyEvent.KEYCODE_DPAD_RIGHT;
+            case "CENTER": case "OK": return KeyEvent.KEYCODE_DPAD_CENTER;
+            case "BACK": return KeyEvent.KEYCODE_BACK;
+            case "HOME": return KeyEvent.KEYCODE_HOME;
+            default: return KeyEvent.KEYCODE_UNKNOWN;
+        }
+    }
+
+    private static int parseIntSafe(String s, int def) {
+        if (s == null || s.trim().isEmpty()) return def;
+        try { return Integer.parseInt(s.trim()); } catch (Throwable ignored) { return def; }
     }
 
     private boolean injectTextIntoActiveActivity(String text, boolean submit) {
@@ -1547,6 +2242,9 @@ final class TvWebRemoteServer {
             o.put("freeStorageMb", StorageMonitor.freeStorageMb());
             o.put("liveScore", LiveScoreService.isEnabled(appCtx));
             o.put("ambientMusic", StorageMonitor.isAmbientMusicEnabled(appCtx));
+            int ambSec = StorageMonitor.getAmbientMusicSec(appCtx);
+            o.put("ambientMusicSec", ambSec);
+            o.put("ambientMusicLabel", StorageMonitor.formatAmbientSec(appCtx, ambSec));
             o.put("weeklyClean", StorageMonitor.isWeeklyCleanEnabled(appCtx));
             o.put("darkGlass", GlassTheme.isDark(appCtx));
             o.put("glassLabel", GlassTheme.label(appCtx));
@@ -1588,6 +2286,8 @@ final class TvWebRemoteServer {
                         .put("channel", it.channel));
             }
             o.put("reminders", rem);
+            o.put("castActive", ScreenCastActivity.isActive());
+            populateNowPlayingStatus(o);
             return o.toString();
         } catch (Throwable e) {
             return "{}";
@@ -1888,12 +2588,22 @@ final class TvWebRemoteServer {
     }
 
     private static void sendBinary(OutputStream out, int code, String contentType, byte[] bytes, String cacheCtrl) throws Exception {
+        sendBinaryWithHeaders(out, code, contentType, bytes, cacheCtrl, null);
+    }
+
+    private static void sendBinaryWithHeaders(OutputStream out, int code, String contentType, byte[] bytes,
+                                              String cacheCtrl, Map<String, String> extraHeaders) throws Exception {
         StringBuilder h = new StringBuilder();
         h.append("HTTP/1.1 ").append(code).append(code == 200 ? " OK" : " Error").append("\r\n")
                 .append("Content-Type: ").append(contentType).append("\r\n")
                 .append("Content-Length: ").append(bytes.length).append("\r\n")
                 .append("Access-Control-Allow-Origin: *\r\n");
         if (cacheCtrl != null) h.append("Cache-Control: ").append(cacheCtrl).append("\r\n");
+        if (extraHeaders != null) {
+            for (Map.Entry<String, String> e : extraHeaders.entrySet()) {
+                h.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
+            }
+        }
         h.append("Connection: close\r\n\r\n");
         out.write(h.toString().getBytes(StandardCharsets.UTF_8));
         out.write(bytes);
@@ -1938,12 +2648,12 @@ final class TvWebRemoteServer {
     private static String webUiHtmlCache;
     private static String getWebUiHtml() {
         if (webUiHtmlCache == null) {
-            webUiHtmlCache = new StringBuilder(WEB_UI_BODY.length() + WEB_UI_JS.length())
-                    .append(WEB_UI_BODY).append(WEB_UI_JS).toString();
+            webUiHtmlCache = new StringBuilder(WEB_UI_BODY_1.length() + WEB_UI_BODY_2.length() + WEB_UI_JS.length())
+                    .append(WEB_UI_BODY_1).append(WEB_UI_BODY_2).append(WEB_UI_JS).toString();
         }
         return webUiHtmlCache;
     }
-    private static final String WEB_UI_BODY = """
+    private static final String WEB_UI_BODY_1 = """
 <!doctype html>
 <html lang="id">
 <head>
@@ -1988,8 +2698,8 @@ button{font-family:inherit;color:inherit}
 .status-chip.live .dot{background:var(--ok)}
 .status-chip.err{border-color:var(--danger);color:var(--danger-ink)}
 .status-chip.err .dot{background:var(--danger)}
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:16px}
-.tab{min-height:44px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:var(--r-ctrl);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .12s,color .12s,border-color .12s}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:16px}
+.tab{min-height:44px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:var(--r-ctrl);font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 4px;transition:background .12s,color .12s,border-color .12s}
 .tab:hover{background:var(--key);color:var(--ink)}
 .tab.active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .layout{display:block}
@@ -2170,13 +2880,77 @@ input::placeholder{color:var(--muted);opacity:.85}
 @media (min-width:760px){
   body{padding:24px 24px 48px}
   .app{max-width:960px}
-  .tabs{max-width:340px;grid-template-columns:repeat(2,1fr)}
+  .tabs{max-width:460px;grid-template-columns:repeat(3,1fr)}
   #t1{display:none}
   .layout{display:grid;grid-template-columns:360px minmax(0,1fr);gap:24px;align-items:start}
   #p1{display:block!important;position:sticky;top:24px}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important}
+}
+/* Dynamic Now Playing Music Control Card */
+.np-card{display:none;margin:0 0 12px;padding:12px;border-radius:14px;background:linear-gradient(135deg,rgba(29,185,84,.16),rgba(56,189,248,.10));border:1px solid rgba(29,185,84,.42)}
+.np-card.open{display:block}
+.np-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.np-info{min-width:0;flex:1}
+.np-title{font-size:13.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.np-pill{font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(29,185,84,.2);color:#4ADE80;border:1px solid rgba(74,222,128,.35);flex-shrink:0}
+.np-ctrls{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.np-btn{min-height:40px;border-radius:10px;border:1px solid var(--line);background:rgba(15,23,42,.72);color:var(--ink);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.np-btn.play{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.np-extra{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.np-btn.sm{min-height:34px;font-size:11.5px}
+.np-btn.on{border-color:#38BDF8;color:#7DD3FC;background:rgba(56,189,248,.18)}
+/* Quick Action Strip (Screenshot + Gamepad) */
+.quick-util{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.util-btn{min-height:42px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 10px}
+.util-btn:hover{border-color:var(--accent);color:var(--accent)}
+.util-btn.gp{border-color:rgba(99,102,241,.55);background:rgba(99,102,241,.16);color:#A5B4FC}
+.ss-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.ss-modes .btn{min-height:36px;font-size:11.5px;padding:0 6px}
+/* Fullscreen Ergonomic Gamepad Overlay */
+.gp-overlay{position:fixed;inset:0;z-index:200;background:#080B12;color:var(--ink);display:none;flex-direction:column;justify-content:space-between;padding:10px 14px 12px;touch-action:none;user-select:none;-webkit-user-select:none}
+.gp-overlay.open{display:flex}
+.gp-top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px}
+.gp-shoulders{display:flex;gap:8px}
+.gp-shoulders.right{justify-content:flex-end}
+.gp-sh{min-width:68px;min-height:44px;border-radius:14px;border:1px solid #2A3548;background:#151C2C;color:#E2E8F0;font-size:13px;font-weight:800;letter-spacing:.04em;touch-action:none}
+.gp-sh.pressed,.gp-key.pressed,.gp-abxy.pressed,.gp-mid.pressed{transform:scale(.94);filter:brightness(1.28);border-color:var(--accent)!important;box-shadow:0 0 18px rgba(245,158,11,.35)}
+.gp-bar{display:flex;align-items:center;gap:6px}
+.gp-bar button{min-height:36px;padding:0 10px;border-radius:10px;border:1px solid #2A3548;background:#111827;color:#CBD5E1;font-size:11.5px;font-weight:700}
+.gp-bar button.exit{border-color:rgba(239,68,68,.55);color:#FCA5A5}
+.gp-main{flex:1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;min-height:0;padding:8px 0}
+.gp-left,.gp-right{display:flex;align-items:center;justify-content:center}
+.gp-dpad{position:relative;width:196px;height:196px;border-radius:50%;background:radial-gradient(circle,#172033 0%,#0E1422 72%);border:1px solid #243047}
+.gp-key{position:absolute;border:1px solid #2A3548;background:#1A2438;color:#F8FAFC;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;border-radius:14px;touch-action:none}
+.gp-up{top:8px;left:50%;transform:translateX(-50%);width:62px;height:62px}
+.gp-dn{bottom:8px;left:50%;transform:translateX(-50%);width:62px;height:62px}
+.gp-lt{left:8px;top:50%;transform:translateY(-50%);width:62px;height:62px}
+.gp-rt{right:8px;top:50%;transform:translateY(-50%);width:62px;height:62px}
+.gp-up.pressed{transform:translateX(-50%) scale(.94)}
+.gp-dn.pressed{transform:translateX(-50%) scale(.94)}
+.gp-lt.pressed{transform:translateY(-50%) scale(.94)}
+.gp-rt.pressed{transform:translateY(-50%) scale(.94)}
+.gp-stick-wrap{display:none;position:relative;width:186px;height:186px;border-radius:50%;background:radial-gradient(circle,#172033 0%,#0E1422 72%);border:2px solid #2D3B56;touch-action:none}
+.gp-stick-knob{position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#475569,#1E293B);border:2px solid #64748B;box-shadow:0 6px 20px rgba(0,0,0,.5);pointer-events:none}
+.gp-center{display:flex;flex-direction:column;align-items:center;gap:10px}
+.gp-center-row{display:flex;gap:8px}
+.gp-mid{min-width:68px;min-height:40px;padding:0 12px;border-radius:999px;border:1px solid #2A3548;background:#141C2B;color:#CBD5E1;font-size:11px;font-weight:800;letter-spacing:.04em;touch-action:none}
+.gp-diamond{position:relative;width:196px;height:196px;border-radius:50%;background:radial-gradient(circle,#172033 0%,#0E1422 72%);border:1px solid #243047}
+.gp-abxy{position:absolute;width:62px;height:62px;border-radius:50%;border:2px solid transparent;font-size:19px;font-weight:900;display:flex;align-items:center;justify-content:center;touch-action:none}
+.gp-y{top:8px;left:50%;transform:translateX(-50%);background:rgba(245,158,11,.2);border-color:#F59E0B;color:#FCD34D}
+.gp-a{bottom:8px;left:50%;transform:translateX(-50%);background:rgba(34,197,94,.2);border-color:#22C55E;color:#86EFAC}
+.gp-x{left:8px;top:50%;transform:translateY(-50%);background:rgba(59,130,246,.2);border-color:#3B82F6;color:#93C5FD}
+.gp-b{right:8px;top:50%;transform:translateY(-50%);background:rgba(239,68,68,.2);border-color:#EF4444;color:#FCA5A5}
+.gp-y.pressed,.gp-a.pressed{transform:translateX(-50%) scale(.93)}
+.gp-x.pressed,.gp-b.pressed{transform:translateY(-50%) scale(.93)}
+.gp-hint{text-align:center;font-size:11px;color:#64748B}
+@media (orientation:portrait) and (max-width:600px){
+  .gp-main{grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr}
+  .gp-center{grid-column:1/-1;flex-direction:row;justify-content:center}
+  .gp-dpad,.gp-diamond{width:154px;height:154px}
+  .gp-key,.gp-abxy{width:50px;height:50px;font-size:16px}
 }
 </style>
 </head>
@@ -2197,6 +2971,7 @@ input::placeholder{color:var(--muted);opacity:.85}
     <button type="button" role="tab" class="tab active" id="t1" aria-selected="true" aria-controls="p1" onclick="sw(1)">Remote</button>
     <button type="button" role="tab" class="tab" id="t3" aria-selected="false" aria-controls="p3" onclick="sw(3)">Touchpad</button>
     <button type="button" role="tab" class="tab" id="t2" aria-selected="false" aria-controls="p2" onclick="sw(2)">Alat &amp; File</button>
+    <button type="button" class="tab" id="t4" onclick="openGamepad()">Gamepad</button>
   </nav>
 
   <main class="layout">
@@ -2245,6 +3020,32 @@ input::placeholder{color:var(--muted);opacity:.85}
           <button type="button" class="mbtn" aria-label="Track berikutnya" onclick="med('next')">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
           </button>
+        </div>
+
+        <div class="quick-util" role="group" aria-label="Screenshot dan Gamepad">
+          <button type="button" class="util-btn" id="ssQuickBtn" onclick="takeScreenshot()">&#128247; Screenshot TV</button>
+          <button type="button" class="util-btn gp" onclick="openGamepad()">&#127918; Gamepad</button>
+        </div>
+
+        <div class="np-card" id="npCard" aria-live="polite">
+          <div class="np-top">
+            <div class="np-info">
+              <div class="np-title" id="npTitle">Now Playing Hub</div>
+              <div class="np-sub" id="npSub">Musik aktif di TV</div>
+            </div>
+            <span class="np-pill" id="npBadge">MUSIK</span>
+          </div>
+          <div class="np-ctrls">
+            <button type="button" class="np-btn" aria-label="Lagu sebelumnya" onclick="med('prev')">&#9198;</button>
+            <button type="button" class="np-btn" aria-label="Mundur 10 detik" onclick="med('rew')">-10d</button>
+            <button type="button" class="np-btn play" id="npPlayBtn" aria-label="Putar atau jeda" onclick="med('playpause')">&#9199;</button>
+            <button type="button" class="np-btn" aria-label="Maju 10 detik" onclick="med('ff')">+10d</button>
+            <button type="button" class="np-btn" aria-label="Lagu berikutnya" onclick="med('next')">&#9197;</button>
+          </div>
+          <div class="np-extra">
+            <button type="button" class="np-btn sm" id="npMvBtn" onclick="med('toggle_mv')">Mode MV / Lirik</button>
+            <button type="button" class="np-btn sm" id="npHubBtn" onclick="toggleNpHub()">Tutup Hub</button>
+          </div>
         </div>
 
         <div class="dpad-area" role="group" aria-label="Navigasi arah TV">
@@ -2352,8 +3153,28 @@ input::placeholder{color:var(--muted);opacity:.85}
         </div>
       </section>
 
+""";
+    private static final String WEB_UI_BODY_2 = """
       <!-- PANEL 2: TOOLS, FILES, APPS & INPUTS -->
       <section class="pane" id="p2" role="tabpanel" aria-labelledby="t2">
+        <div class="section">
+          <div class="sec-head">
+            <h2>Screenshot TV &amp; Gamepad</h2>
+            <span class="sec-meta" id="ssModeBadge">Simpan: HP</span>
+          </div>
+          <p class="sec-desc">Ambil tangkapan layar TV langsung ke HP, barengan di STB &amp; HP, atau simpan di STB saja.</p>
+          <div class="grid2">
+            <button type="button" class="btn primary" onclick="takeScreenshot()">Ambil Screenshot TV</button>
+            <button type="button" class="btn" onclick="openGamepad()">Buka Gamepad (Fullscreen)</button>
+          </div>
+          <p class="subhead" style="margin-top:10px">Opsi Penyimpanan Screenshot</p>
+          <div class="ss-modes" role="group" aria-label="Lokasi simpan screenshot">
+            <button type="button" class="btn active-state" id="ssOptHp" onclick="setSsMode('hp')">HP Saja</button>
+            <button type="button" class="btn" id="ssOptBoth" onclick="setSsMode('both')">HP + STB</button>
+            <button type="button" class="btn" id="ssOptStb" onclick="setSsMode('stb')">STB Saja</button>
+          </div>
+        </div>
+
         <div class="section">
           <div class="sec-head">
             <h2>Kirim File &amp; Wallpaper</h2>
@@ -2489,6 +3310,18 @@ input::placeholder{color:var(--muted);opacity:.85}
               <option value="15">H-15 Menit</option>
               <option value="30">H-30 Menit</option>
               <option value="60">H-60 Menit</option>
+            </select>
+            <select id="ambSecSel" aria-label="Durasi Ambient Musik Now Playing Hub" style="grid-column:1/-1" onchange="saveAmbSec()">
+              <option value="0">Ambient Musik Now Playing Hub: Mati</option>
+              <option value="15">Ambient Musik Now Playing Hub: 15 Detik</option>
+              <option value="30">Ambient Musik Now Playing Hub: 30 Detik</option>
+              <option value="45">Ambient Musik Now Playing Hub: 45 Detik</option>
+              <option value="60">Ambient Musik Now Playing Hub: 60 Detik</option>
+              <option value="90">Ambient Musik Now Playing Hub: 90 Detik</option>
+              <option value="120">Ambient Musik Now Playing Hub: 2 Menit</option>
+              <option value="180">Ambient Musik Now Playing Hub: 3 Menit</option>
+              <option value="300">Ambient Musik Now Playing Hub: 5 Menit</option>
+              <option value="600">Ambient Musik Now Playing Hub: 10 Menit</option>
             </select>
           </div>
           <p class="subhead">Sakelar Otomatis</p>
@@ -2700,6 +3533,55 @@ input::placeholder{color:var(--muted);opacity:.85}
         <button type="button" class="btn" style="flex:1" onclick="closeKb()">Tutup</button>
       </div>
     </form>
+  </div>
+</div>
+<div class="gp-overlay" id="gpOverlay" role="dialog" aria-modal="true" aria-label="Gamepad TV Fullscreen">
+  <div class="gp-top">
+    <div class="gp-shoulders">
+      <button type="button" class="gp-sh" data-gp="L2">L2</button>
+      <button type="button" class="gp-sh" data-gp="L1">L1</button>
+    </div>
+    <div class="gp-bar">
+      <button type="button" id="gpStickToggle" onclick="toggleGpStick()">Mode: D-Pad</button>
+      <button type="button" onclick="reqGpFullscreen()">&#9974; Fullscreen</button>
+      <button type="button" class="exit" onclick="closeGamepad()">&#10005; Tutup</button>
+    </div>
+    <div class="gp-shoulders right">
+      <button type="button" class="gp-sh" data-gp="R1">R1</button>
+      <button type="button" class="gp-sh" data-gp="R2">R2</button>
+    </div>
+  </div>
+  <div class="gp-main">
+    <div class="gp-left">
+      <div class="gp-dpad" id="gpDpadBox">
+        <button type="button" class="gp-key gp-up" data-gp="UP">&#9650;</button>
+        <button type="button" class="gp-key gp-dn" data-gp="DOWN">&#9660;</button>
+        <button type="button" class="gp-key gp-lt" data-gp="LEFT">&#9664;</button>
+        <button type="button" class="gp-key gp-rt" data-gp="RIGHT">&#9654;</button>
+      </div>
+      <div class="gp-stick-wrap" id="gpStickBox">
+        <div class="gp-stick-knob" id="gpStickKnob"></div>
+      </div>
+    </div>
+    <div class="gp-center">
+      <div class="gp-center-row">
+        <button type="button" class="gp-mid" data-gp="SELECT">SELECT</button>
+        <button type="button" class="gp-mid" data-gp="START">START</button>
+      </div>
+      <div class="gp-center-row">
+        <button type="button" class="gp-mid" data-gp="BACK">BACK</button>
+        <button type="button" class="gp-mid" data-gp="HOME">HOME</button>
+      </div>
+      <div class="gp-hint" id="gpStatusTxt">Multi-touch &amp; Gamepad Bluetooth aktif</div>
+    </div>
+    <div class="gp-right">
+      <div class="gp-diamond">
+        <button type="button" class="gp-abxy gp-y" data-gp="Y">Y</button>
+        <button type="button" class="gp-abxy gp-x" data-gp="X">X</button>
+        <button type="button" class="gp-abxy gp-b" data-gp="B">B</button>
+        <button type="button" class="gp-abxy gp-a" data-gp="A">A</button>
+      </div>
+    </div>
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -2931,6 +3813,7 @@ function toggleMic(){
 }
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){
+    if(_gpOpen)closeGamepad();
     if(document.getElementById('cmdBg').classList.contains('open'))closeCmd();
     if(document.getElementById('pairBg').classList.contains('open'))closePair();
     if(document.getElementById('kbBg').classList.contains('open'))closeKb();
@@ -3078,7 +3961,158 @@ syncAutoKbBtn();
 if(_autoKbOn)setTimeout(pollInputFocus,600);
 function go(p){post('/api/launch','pkg='+encodeURIComponent(p));}
 function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
-function med(c){post('/api/media','cmd='+encodeURIComponent(c),true);}
+function med(c){post('/api/media','cmd='+encodeURIComponent(c),c!=='toggle_mv'&&c!=='close_hub'&&c!=='open_hub');}
+var _npHubOpen=false;
+function toggleNpHub(){med(_npHubOpen?'close_hub':'open_hub');}
+function syncNowPlaying(j){
+  var card=document.getElementById('npCard');if(!card)return;
+  var open=!!(j&&j.nowPlayingHubOpen),act=!!(j&&(j.nowPlayingHubOpen||j.nowPlayingActive));
+  _npHubOpen=open;
+  card.classList.toggle('open',act);
+  if(!act)return;
+  var tt=document.getElementById('npTitle'),sb=document.getElementById('npSub'),bg=document.getElementById('npBadge'),
+      pb=document.getElementById('npPlayBtn'),mv=document.getElementById('npMvBtn'),hb=document.getElementById('npHubBtn');
+  if(tt)tt.textContent=(j.npTitle&&j.npTitle.trim())?j.npTitle:'Now Playing Hub';
+  var subParts=[];
+  if(j.npArtist)subParts.push(j.npArtist);
+  if(j.npSource)subParts.push(j.npSource);
+  if(sb)sb.textContent=subParts.length?subParts.join(' · '):(open?'Lirik & Musik aktif di TV':'Media aktif di TV');
+  if(bg)bg.textContent=j.npPlaying?'DIPUTAR':'JEDA';
+  if(pb)pb.innerHTML=j.npPlaying?'&#9208;':'&#9654;';
+  if(mv){mv.style.display=open?'inline-flex':'none';mv.classList.toggle('on',!!j.npMvActive);mv.textContent=j.npMvActive?'Lihat Lirik':'Mode MV';}
+  if(hb){hb.textContent=open?'Tutup Hub':'Buka Now Playing Hub';hb.style.gridColumn=open?'':'1/-1';}
+}
+var _ssMode=(function(){try{var v=localStorage.getItem('tv_ss_mode');return (v==='both'||v==='stb')?v:'hp';}catch(e){return 'hp';}})();
+function setSsMode(m){
+  _ssMode=(m==='both'||m==='stb')?m:'hp';
+  try{localStorage.setItem('tv_ss_mode',_ssMode);}catch(e){}
+  var m1=document.getElementById('ssOptHp'),m2=document.getElementById('ssOptBoth'),m3=document.getElementById('ssOptStb'),bd=document.getElementById('ssModeBadge');
+  if(m1)m1.classList.toggle('active-state',_ssMode==='hp');
+  if(m2)m2.classList.toggle('active-state',_ssMode==='both');
+  if(m3)m3.classList.toggle('active-state',_ssMode==='stb');
+  if(bd)bd.textContent='Simpan: '+(_ssMode==='both'?'HP + STB':(_ssMode==='stb'?'STB Saja':'HP'));
+}
+setSsMode(_ssMode);
+async function takeScreenshot(){
+  pulse();
+  tip('Mengambil screenshot layar TV...');
+  try{
+    var r=await fetch('/api/screenshot?save='+encodeURIComponent(_ssMode),{cache:'no-store'});
+    var ct=(r.headers.get('content-type')||'').toLowerCase();
+    if(ct.indexOf('image/png')>=0){
+      var blob=await r.blob();
+      var fn=r.headers.get('x-file-name')||('CleanYourTV_'+Date.now()+'.png');
+      var savedStb=r.headers.get('x-saved-stb')==='1';
+      var u=URL.createObjectURL(blob);
+      var a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();
+      setTimeout(function(){document.body.removeChild(a);URL.revokeObjectURL(u);},1500);
+      tip(savedStb?'Screenshot tersimpan di HP & STB!':'Screenshot tersimpan di HP ('+fn+')');
+    }else{
+      var j=await r.json();
+      tip(j.msg||'Gagal mengambil screenshot',j.ok===false);
+    }
+  }catch(e){tip('Gagal mengambil screenshot TV.',true);}
+}
+var _gpOpen=false,_gpStickMode=false,_gpRaf=null,_gpPrevBtns={},_gpStickDir=null;
+function reqGpFullscreen(){
+  try{
+    var el=document.documentElement;
+    var fn=el.requestFullscreen||el.webkitRequestFullscreen||el.msRequestFullscreen;
+    if(fn){var pr=fn.call(el);if(pr&&pr.catch)pr.catch(function(){});}
+    if(screen.orientation&&screen.orientation.lock){screen.orientation.lock('landscape').catch(function(){});}
+  }catch(e){}
+}
+function openGamepad(){
+  reqGpFullscreen();
+  var ov=document.getElementById('gpOverlay');if(!ov)return;
+  ov.classList.add('open');_gpOpen=true;
+  startHwGamepadPoll();
+}
+function closeGamepad(){
+  var ov=document.getElementById('gpOverlay');if(ov)ov.classList.remove('open');
+  _gpOpen=false;
+  if(_gpRaf){cancelAnimationFrame(_gpRaf);_gpRaf=null;}
+  try{
+    if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});
+    else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();
+    if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock();
+  }catch(e){}
+}
+function toggleGpStick(){
+  _gpStickMode=!_gpStickMode;
+  var d=document.getElementById('gpDpadBox'),s=document.getElementById('gpStickBox'),b=document.getElementById('gpStickToggle');
+  if(d)d.style.display=_gpStickMode?'none':'block';
+  if(s)s.style.display=_gpStickMode?'block':'none';
+  if(b)b.textContent=_gpStickMode?'Mode: Analog':'Mode: D-Pad';
+}
+function sendGp(code,act){
+  if(_gpOpen&&!document.fullscreenElement&&!document.webkitFullscreenElement)reqGpFullscreen();
+  if(act==='down'&&navigator.vibrate)navigator.vibrate(10);
+  fetch('/api/gamepad',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(code)+'&action='+encodeURIComponent(act)}).catch(function(){});
+}
+(function(){
+  var ov=document.getElementById('gpOverlay');if(!ov)return;
+  var activePtrs={};
+  ov.querySelectorAll('[data-gp]').forEach(function(btn){
+    var code=btn.dataset.gp;
+    btn.addEventListener('pointerdown',function(e){
+      e.preventDefault();
+      try{btn.setPointerCapture(e.pointerId);}catch(err){}
+      activePtrs[e.pointerId]={btn:btn,code:code};
+      btn.classList.add('pressed');
+      sendGp(code,'down');
+    });
+    function rel(e){
+      var rec=activePtrs[e.pointerId];if(!rec)return;
+      delete activePtrs[e.pointerId];
+      rec.btn.classList.remove('pressed');
+      sendGp(rec.code,'up');
+    }
+    btn.addEventListener('pointerup',rel);
+    btn.addEventListener('pointercancel',rel);
+  });
+  var sb=document.getElementById('gpStickBox'),kn=document.getElementById('gpStickKnob');
+  if(sb&&kn){
+    var sPid=null;
+    function updStick(cx,cy){
+      var rc=sb.getBoundingClientRect(),mx=rc.left+rc.width/2,my=rc.top+rc.height/2;
+      var dx=cx-mx,dy=cy-my,dist=Math.hypot(dx,dy),maxR=rc.width*0.32;
+      if(dist>maxR){dx=dx*maxR/dist;dy=dy*maxR/dist;}
+      kn.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)';
+      var dir=null;
+      if(dist>18){dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'RIGHT':'LEFT'):(dy>0?'DOWN':'UP');}
+      if(dir!==_gpStickDir){
+        if(_gpStickDir)sendGp(_gpStickDir,'up');
+        _gpStickDir=dir;
+        if(dir)sendGp(dir,'down');
+      }
+    }
+    sb.addEventListener('pointerdown',function(e){e.preventDefault();sPid=e.pointerId;try{sb.setPointerCapture(sPid);}catch(err){}updStick(e.clientX,e.clientY);});
+    sb.addEventListener('pointermove',function(e){if(e.pointerId!==sPid)return;e.preventDefault();updStick(e.clientX,e.clientY);});
+    function endStick(e){if(e.pointerId!==sPid)return;sPid=null;kn.style.transform='translate(0,0)';if(_gpStickDir){sendGp(_gpStickDir,'up');_gpStickDir=null;}}
+    sb.addEventListener('pointerup',endStick);sb.addEventListener('pointercancel',endStick);
+  }
+})();
+function startHwGamepadPoll(){
+  if(!navigator.getGamepads||_gpRaf)return;
+  var map={0:'A',1:'B',2:'X',3:'Y',4:'L1',5:'R1',6:'L2',7:'R2',8:'SELECT',9:'START',12:'UP',13:'DOWN',14:'LEFT',15:'RIGHT',16:'HOME'};
+  function tick(){
+    if(!_gpOpen){_gpRaf=null;return;}
+    var pads=navigator.getGamepads();
+    for(var i=0;i<pads.length;i++){
+      var p=pads[i];if(!p)continue;
+      var st=document.getElementById('gpStatusTxt');
+      if(st)st.textContent='Gamepad Fisik: '+p.id.slice(0,26);
+      Object.keys(map).forEach(function(idx){
+        var b=p.buttons[idx];if(!b)return;
+        var k=i+':'+idx,on=!!b.pressed;
+        if(on!==!!_gpPrevBtns[k]){_gpPrevBtns[k]=on;sendGp(map[idx],on?'down':'up');}
+      });
+    }
+    _gpRaf=requestAnimationFrame(tick);
+  }
+  _gpRaf=requestAnimationFrame(tick);
+}
 function sendYt(){var el=document.getElementById('yt'),v=el.value.trim();if(!v){tip('Masukkan judul atau link YouTube dulu.',true);return;}post('/api/youtube','q='+encodeURIComponent(v));el.value='';}
 function openWebUrl(){var el=document.getElementById('webUrl');if(!el)return;var v=el.value.trim();if(!v){tip('Masukkan link website dulu.',true);return;}post('/api/open_url','url='+encodeURIComponent(v));el.value='';}
 async function pasteUrl(){try{if(navigator.clipboard&&navigator.clipboard.readText){var t=(await navigator.clipboard.readText()||'').trim();if(t){document.getElementById('webUrl').value=t;openWebUrl();return;}}}catch(e){}var el=document.getElementById('webUrl');if(el){el.focus();tip('Tahan kolom input lalu pilih Tempel.');}}
@@ -3129,6 +4163,10 @@ function saveWidgetSlides(){
 function savePreMin(){
   var p=document.getElementById('preMinSel');
   if(p)post('/api/reminder_pre_min','min='+encodeURIComponent(p.value));
+}
+function saveAmbSec(){
+  var a=document.getElementById('ambSecSel');
+  if(a)post('/api/ambient_sec','sec='+encodeURIComponent(a.value));
 }
 async function sendFiles(list){
   if(!list||!list.length)return;
@@ -3263,7 +4301,10 @@ async function load(){
     meta.textContent='Terhubung ke '+(j.url||'TV lokal');
     setToggle('lsBtn','Live Score',!!j.liveScore);
     setToggle('bmkgBtn','BMKG',!!j.bmkg);
-    setToggle('ambBtn','Ambient',!!j.ambientMusic);
+    var ambLbl=(j.ambientMusic&&j.ambientMusicSec>0)?('Ambient ('+(j.ambientMusicSec>=60&&j.ambientMusicSec%60===0?(j.ambientMusicSec/60)+'m':j.ambientMusicSec+'d')+')'):'Ambient';
+    setToggle('ambBtn',ambLbl,!!j.ambientMusic);
+    var asSel=document.getElementById('ambSecSel');
+    if(asSel&&typeof j.ambientMusicSec==='number')asSel.value=String(j.ambientMusicSec);
     setToggle('acBtn','AutoClean',!!j.weeklyClean);
     var gb=document.getElementById('glassBtn');
     if(gb){var dg=!!j.darkGlass;gb.textContent='Glass: '+(j.glassLabel||(dg?'Dark Glass':'Light Glass'));gb.classList.toggle('active-state',dg);gb.setAttribute('aria-pressed',dg?'true':'false');}
@@ -3305,6 +4346,7 @@ async function load(){
     if(spSel&&typeof j.slidePrayerSec==='number')spSel.value=String(j.slidePrayerSec);
     var pmSel=document.getElementById('preMinSel');
     if(pmSel&&typeof j.preReminderMin==='number')pmSel.value=String(j.preReminderMin);
+    syncNowPlaying(j);
     syncBootSelect();
     var arr=j.reminders||[];
     if(!arr.length){rems.innerHTML='<div class="state-msg">Belum ada pengingat tayangan. Tambahkan lewat kolom di atas.</div>';}
@@ -3323,7 +4365,7 @@ async function load(){
   }
 }
 if(isWide())sw(3);
-load();loadApps();setInterval(load,15000);
+load();loadApps();setInterval(load,4500);
 </script>
 </body>
 </html>
