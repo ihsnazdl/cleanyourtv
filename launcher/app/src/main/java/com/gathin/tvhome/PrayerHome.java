@@ -157,6 +157,343 @@ final class PrayerHome {
     private volatile String lastSyncedAddonSig = "";
     private boolean observing;
 
+    /** One Asmaul Husna entry (live from MyQuran v2 + AlAdhan 99 Names API). */
+    static final class HusnaItem {
+        final int number;
+        final String arabic;
+        final String latin;
+        final String meaningId;
+        final String meaningEn;
+
+        HusnaItem(int number, String arabic, String latin, String meaningId, String meaningEn) {
+            this.number = number;
+            this.arabic = arabic == null ? "" : arabic;
+            this.latin = latin == null ? "" : latin;
+            this.meaningId = meaningId == null ? "" : meaningId;
+            this.meaningEn = meaningEn == null ? "" : meaningEn;
+        }
+    }
+
+    /** One Daily Islamic Quote entry: category is "HADIS", "SAHABAT", or "ULAMA". */
+    static final class QuoteItem {
+        final String category; // "HADIS", "SAHABAT", "ULAMA"
+        final String textId;
+        final String textEn;
+        final String sourceId;
+        final String sourceEn;
+
+        QuoteItem(String category, String textId, String textEn, String sourceId, String sourceEn) {
+            this.category = category;
+            this.textId = textId;
+            this.textEn = textEn;
+            this.sourceId = sourceId;
+            this.sourceEn = sourceEn;
+        }
+    }
+
+    private static final HusnaItem[] HUSNA_SEED = {
+            new HusnaItem(1, "الرَّحْمَنُ", "Ar-Rahmaan",
+                    "Yang Maha Pengasih — pemberi kenikmatan yang agung dan pengasih di dunia.",
+                    "The Most Merciful — Giver of boundless grace and blessings in this world."),
+            new HusnaItem(2, "الرَّحِيمُ", "Ar-Rahiim",
+                    "Yang Maha Penyayang — melimpahkan kasih sayang khusus bagi orang beriman.",
+                    "The Especially Merciful — Bestower of eternal mercy upon the believers."),
+            new HusnaItem(3, "الْمَلِكُ", "Al-Malik",
+                    "Yang Maha Merajai — Penguasa mutlak langit, bumi, dan seluruh alam semesta.",
+                    "The Sovereign Lord — Absolute King over the heavens and the earth."),
+            new HusnaItem(4, "الْقُدُّوسُ", "Al-Qudduus",
+                    "Yang Maha Suci — bersih dari segala sifat kekurangan dan cela.",
+                    "The Most Sacred — Pure and free from every imperfection."),
+            new HusnaItem(5, "السَّلَامُ", "As-Salaam",
+                    "Yang Maha Memberi Kesejahteraan — sumber kedamaian dan keselamatan.",
+                    "The Giver of Peace — Source of tranquility and safety for creation."),
+            new HusnaItem(14, "الْغَفَّارُ", "Al-Ghaffaar",
+                    "Yang Maha Pengampun — senantiasa mengampuni dosa hamba yang bertaubat.",
+                    "The Ever-Forgiving — Continually forgiving those who turn in repentance."),
+            new HusnaItem(17, "الرَّزَّاقُ", "Ar-Razzaaq",
+                    "Yang Maha Pemberi Rezeki — menjamin rezeki bagi seluruh makhluk-Nya.",
+                    "The Provider — Sustainer of every living creature."),
+            new HusnaItem(47, "الْوَدُودُ", "Al-Waduud",
+                    "Yang Maha Mengasihi — mencintai hamba-hamba-Nya yang berbuat kebaikan.",
+                    "The Most Loving — Overflowing with love for His righteous servants."),
+            new HusnaItem(52, "الْوَكِيلُ", "Al-Wakiil",
+                    "Yang Maha Memelihara — sebaik-baik tempat berserah diri dan bertawakal.",
+                    "The Trustee — Best Disposer of all affairs for those who rely on Him.")
+    };
+
+    private static final QuoteItem[] QUOTE_SEED = {
+            new QuoteItem("HADIS",
+                    "“Sesungguhnya setiap amalan tergantung pada niatnya.”",
+                    "“Actions are judged strictly by their intentions.”",
+                    "HR. Bukhari no. 1 & Muslim no. 1907",
+                    "Sahih Bukhari #1 & Muslim #1907"),
+            new QuoteItem("SAHABAT",
+                    "“Kami adalah kaum yang dimuliakan Allah dengan Islam; jika kami mencari kemuliaan dengan selainnya, Allah akan menghinakan kami.”",
+                    "“We are a people whom Allah honored through Islam; if we seek honor elsewhere, Allah will humiliate us.”",
+                    "Umar bin Khattab r.a.",
+                    "Umar ibn al-Khattab (RA)"),
+            new QuoteItem("ULAMA",
+                    "“Kisah para ulama dan duduk bersama mereka lebih aku sukai daripada banyak masalah fikih, karena di dalamnya ada adab kaum tersebut.”",
+                    "“The stories of the scholars and sitting with them are dearer to me than much jurisprudence, for within them lies noble etiquette.”",
+                    "Imam Abu Hanifah",
+                    "Imam Abu Hanifah"),
+            new QuoteItem("HADIS",
+                    "“Sebaik-baik manusia adalah yang paling bermanfaat bagi manusia lainnya.”",
+                    "“The best of people are those who are most beneficial to others.”",
+                    "HR. Ahmad & Thabrani",
+                    "Narrated by Ahmad & Tabarani"),
+            new QuoteItem("SAHABAT",
+                    "“Bukanlah kesabaran jika masih mempunyai batas, dan bukanlah keikhlasan jika masih merasakan sakit.”",
+                    "“Patience is steadfastness in trial, and sincerity seeks only the pleasure of Allah.”",
+                    "Ali bin Abi Thalib r.a.",
+                    "Ali ibn Abi Talib (RA)"),
+            new QuoteItem("ULAMA",
+                    "“Ilmu itu bukan yang dihafal, melainkan yang memberi manfaat.”",
+                    "“True knowledge is not merely what is memorized, but what brings benefit.”",
+                    "Imam Asy-Syafi'i",
+                    "Imam al-Shafi'i"),
+            new QuoteItem("HADIS",
+                    "“Senyummu di hadapan saudaramu adalah sedekah bagimu.”",
+                    "“Your smile in the face of your brother is an act of charity.”",
+                    "HR. Tirmidzi no. 1956",
+                    "Jami' at-Tirmidhi #1956"),
+            new QuoteItem("SAHABAT",
+                    "“Kejujuran adalah amanah, sedangkan kedustaan adalah pengkhianatan.”",
+                    "“Truthfulness is a trust, while falsehood is a betrayal.”",
+                    "Abu Bakar ash-Shiddiq r.a.",
+                    "Abu Bakr al-Siddiq (RA)"),
+            new QuoteItem("ULAMA",
+                    "“Wahai anak Adam, engkau hanyalah kumpulan hari; setiap kali satu hari berlalu, hilanglah sebagian darimu.”",
+                    "“O son of Adam, you are merely a collection of days; whenever a day passes, a part of you departs.”",
+                    "Imam Hasan Al-Bashri",
+                    "Hasan al-Basri"),
+            new QuoteItem("HADIS",
+                    "“Barangsiapa menempuh jalan untuk mencari ilmu, maka Allah akan mudahkan baginya jalan menuju surga.”",
+                    "“Whoever treads a path seeking knowledge, Allah will make easy for him a path to Paradise.”",
+                    "HR. Muslim no. 2699",
+                    "Sahih Muslim #2699"),
+            new QuoteItem("SAHABAT",
+                    "“Jika hati kalian bersih, niscaya kalian tidak akan pernah kenyang dari firman Rabb kalian.”",
+                    "“If our hearts were truly pure, we would never have enough of the words of our Lord.”",
+                    "Utsman bin Affan r.a.",
+                    "Uthman ibn Affan (RA)"),
+            new QuoteItem("ULAMA",
+                    "“Pelajarilah adab sebelum engkau mempelajari ilmu.”",
+                    "“Learn good manners and character before you seek knowledge.”",
+                    "Imam Malik bin Anas",
+                    "Imam Malik ibn Anas"),
+            new QuoteItem("HADIS",
+                    "“Tidak beriman salah seorang di antara kalian hingga ia mencintai untuk saudaranya apa yang ia cintai untuk dirinya sendiri.”",
+                    "“None of you truly believes until he loves for his brother what he loves for himself.”",
+                    "HR. Bukhari & Muslim (Arba'in #13)",
+                    "Bukhari & Muslim (Nawawi #13)"),
+            new QuoteItem("ULAMA",
+                    "“Hati yang bersyukur akan selalu menemukan ketenangan dalam setiap takdir Allah.”",
+                    "“A grateful heart always finds peace in every decree of Allah.”",
+                    "Ibnul Qayyim al-Jauziyyah",
+                    "Ibn al-Qayyim"),
+            new QuoteItem("SAHABAT",
+                    "“Tiada sesuatu yang lebih berhak dipenjarakan dalam waktu lama selain lisan.”",
+                    "“Nothing on earth deserves longer imprisonment than the tongue.”",
+                    "Abdullah bin Mas'ud r.a.",
+                    "Abdullah ibn Mas'ud (RA)")
+    };
+
+    private static final CopyOnWriteArrayList<HusnaItem> HUSNA_POOL = new CopyOnWriteArrayList<>(Arrays.asList(HUSNA_SEED));
+    private static final CopyOnWriteArrayList<QuoteItem> QUOTE_POOL = new CopyOnWriteArrayList<>(Arrays.asList(QUOTE_SEED));
+    private static volatile long lastHusnaFetchMs = 0L;
+    private static volatile boolean husnaFetching = false;
+    private static volatile long lastQuoteFetchMs = 0L;
+    private static volatile boolean quoteFetching = false;
+
+    static int husnaCount() {
+        return HUSNA_POOL.size();
+    }
+
+    static HusnaItem husnaAt(int idx) {
+        int n = HUSNA_POOL.size();
+        if (n <= 0) return HUSNA_SEED[0];
+        return HUSNA_POOL.get(((idx % n) + n) % n);
+    }
+
+    static int quoteCount() {
+        return QUOTE_POOL.size();
+    }
+
+    static QuoteItem quoteAt(int idx) {
+        int n = QUOTE_POOL.size();
+        if (n <= 0) return QUOTE_SEED[0];
+        return QUOTE_POOL.get(((idx % n) + n) % n);
+    }
+
+    void fetchAsmaulHusnaIfNeeded(boolean force) {
+        if (io.isShutdown() || husnaFetching) return;
+        long now = System.currentTimeMillis();
+        if (!force && lastHusnaFetchMs > 0 && (now - lastHusnaFetchMs) < 24 * 3_600_000L && HUSNA_POOL.size() >= 90) {
+            return;
+        }
+        husnaFetching = true;
+        io.execute(() -> {
+            try {
+                // 1. Official MyQuran v2 API: all 99 Asmaul Husna (Arabic + Latin + Indonesian)
+                java.util.LinkedHashMap<Integer, HusnaItem> map = new java.util.LinkedHashMap<>();
+                String idRaw = httpGet("https://api.myquran.com/v2/husna/semua");
+                if (idRaw != null) {
+                    JSONArray arr = new JSONObject(idRaw).optJSONArray("data");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.optJSONObject(i);
+                            if (o == null) continue;
+                            int no = o.optInt("id", i + 1);
+                            String ar = o.optString("arab", "").trim();
+                            String lat = o.optString("latin", "").trim();
+                            String indo = o.optString("indo", "").trim();
+                            if (no > 0 && !ar.isEmpty() && !lat.isEmpty()) {
+                                map.put(no, new HusnaItem(no, ar, lat, indo, ""));
+                            }
+                        }
+                    }
+                }
+                // 2. Official AlAdhan API: all 99 Names English meanings (merges cleanly with MyQuran!)
+                String enRaw = httpGet("https://api.aladhan.com/v1/asmaAlHusna");
+                if (enRaw != null) {
+                    JSONArray arr = new JSONObject(enRaw).optJSONArray("data");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.optJSONObject(i);
+                            if (o == null) continue;
+                            int no = o.optInt("number", i + 1);
+                            String ar = o.optString("name", "").trim();
+                            String lat = o.optString("transliteration", "").trim();
+                            JSONObject enObj = o.optJSONObject("en");
+                            String enM = enObj != null ? enObj.optString("meaning", "").trim() : "";
+                            HusnaItem prev = map.get(no);
+                            if (prev != null) {
+                                map.put(no, new HusnaItem(no, prev.arabic, prev.latin, prev.meaningId, enM));
+                            } else if (no > 0 && !ar.isEmpty() && !lat.isEmpty()) {
+                                map.put(no, new HusnaItem(no, ar, lat, enM, enM));
+                            }
+                        }
+                    }
+                }
+                if (map.size() >= 30) {
+                    List<HusnaItem> fresh = new ArrayList<>(map.values());
+                    HUSNA_POOL.clear();
+                    HUSNA_POOL.addAll(fresh);
+                    lastHusnaFetchMs = System.currentTimeMillis();
+                    Log.i(TAG, "Loaded " + fresh.size() + " live Asmaul Husna (MyQuran + AlAdhan)");
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Asmaul Husna live fetch skipped: " + t.getMessage());
+            } finally {
+                husnaFetching = false;
+            }
+        });
+    }
+
+    void fetchIslamicQuotesIfNeeded(boolean force) {
+        if (io.isShutdown() || quoteFetching) return;
+        long now = System.currentTimeMillis();
+        if (!force && lastQuoteFetchMs > 0 && (now - lastQuoteFetchMs) < 6 * 3_600_000L && QUOTE_POOL.size() > QUOTE_SEED.length + 5) {
+            return;
+        }
+        quoteFetching = true;
+        io.execute(() -> {
+            try {
+                List<QuoteItem> liveHadiths = new ArrayList<>();
+                // Live Indonesian Hadis Arba'in Nawawi (42 authentic hadiths) from official MyQuran v2
+                String rawId = httpGet("https://api.myquran.com/v2/hadits/arbain/semua");
+                // Live English 40 Hadith Nawawi from jsDelivr CDN
+                java.util.HashMap<Integer, String> enMap = new java.util.HashMap<>();
+                try {
+                    String rawEn = httpGet("https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-nawawi.min.json");
+                    if (rawEn != null) {
+                        JSONArray hArr = new JSONObject(rawEn).optJSONArray("hadiths");
+                        if (hArr != null) {
+                            for (int i = 0; i < hArr.length(); i++) {
+                                JSONObject h = hArr.optJSONObject(i);
+                                if (h == null) continue;
+                                int num = h.optInt("hadithnumber", 0);
+                                String txt = h.optString("text", "").trim();
+                                if (num > 0 && !txt.isEmpty()) enMap.put(num, extractConciseQuote(txt));
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+
+                if (rawId != null) {
+                    JSONArray arr = new JSONObject(rawId).optJSONArray("data");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.optJSONObject(i);
+                            if (o == null) continue;
+                            int no = 0;
+                            try { no = Integer.parseInt(o.optString("no", "0").trim()); } catch (Throwable ignored) {}
+                            String judul = o.optString("judul", "").trim();
+                            String indo = o.optString("indo", "").trim();
+                            String snippetId = extractConciseQuote(indo);
+                            if (snippetId.length() < 24) continue;
+                            String snippetEn = enMap.get(no);
+                            if (snippetEn == null || snippetEn.length() < 20) snippetEn = snippetId;
+                            String srcId = "Hadis Arba'in #" + no + (judul.isEmpty() ? "" : " · " + judul);
+                            String srcEn = "Hadith Nawawi #" + no;
+                            liveHadiths.add(new QuoteItem("HADIS",
+                                    "“" + snippetId + "”", "“" + snippetEn + "”", srcId, srcEn));
+                        }
+                    }
+                }
+                if (!liveHadiths.isEmpty()) {
+                    Collections.shuffle(liveHadiths, AYAH_RNG);
+                    // Interleave curated Sahabat + Ulama + Hadis with fresh live Arba'in Hadis so every category shines!
+                    List<QuoteItem> merged = new ArrayList<>();
+                    int liveIdx = 0;
+                    for (QuoteItem q : QUOTE_SEED) {
+                        merged.add(q);
+                        if (!"HADIS".equals(q.category) && liveIdx < liveHadiths.size() && liveIdx < 20) {
+                            merged.add(liveHadiths.get(liveIdx++));
+                        }
+                    }
+                    QUOTE_POOL.clear();
+                    QUOTE_POOL.addAll(merged);
+                    lastQuoteFetchMs = System.currentTimeMillis();
+                    Log.i(TAG, "Loaded " + liveHadiths.size() + " live Hadis Arba'in quotes (pool=" + QUOTE_POOL.size() + ")");
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Islamic quotes live fetch skipped: " + t.getMessage());
+            } finally {
+                quoteFetching = false;
+            }
+        });
+    }
+
+    private static String extractConciseQuote(String raw) {
+        if (raw == null) return "";
+        String s = raw.replace('\n', ' ').replace('\r', ' ').replaceAll("\\s+", " ").trim();
+        // Prefer quoted matn (direct speech of the Prophet SAW) if present
+        int q1 = s.indexOf('“');
+        if (q1 < 0) q1 = s.indexOf('"');
+        if (q1 < 0) q1 = s.indexOf('‘');
+        if (q1 >= 0 && q1 < s.length() - 25) {
+            String after = s.substring(q1 + 1).trim();
+            int q2 = after.indexOf('”');
+            if (q2 < 0) q2 = after.indexOf('"');
+            if (q2 < 0) q2 = after.indexOf('’');
+            if (q2 >= 24) s = after.substring(0, q2).trim();
+            else s = after;
+        }
+        s = s.replaceAll("^[“\"'‘]+|[”\"'’]+$", "").trim();
+        if (s.length() > 142) {
+            int dot = s.indexOf(". ", 45);
+            if (dot > 0 && dot <= 140) {
+                s = s.substring(0, dot + 1).trim();
+            } else {
+                int sp = s.lastIndexOf(' ', 138);
+                s = (sp > 40 ? s.substring(0, sp) : s.substring(0, 138)).trim() + "…";
+            }
+        }
+        return s;
+    }
+
     // Live expanding pool of Qur'anic verses (Kemenag RI via equran.id API v2 across all 114 Surahs),
     // pre-seeded with the 20 offline curated verses so it works instantly even without internet.
     private static final CopyOnWriteArrayList<String[]> AYAH_POOL = new CopyOnWriteArrayList<>(Arrays.asList(AYAH_SLIDES));
@@ -324,6 +661,8 @@ final class PrayerHome {
             cached = kemenag != null ? kemenag : addon;
             mainHandler.post(onChange);
             fetchMoreAyahsIfNeeded(false);
+            fetchAsmaulHusnaIfNeeded(false);
+            fetchIslamicQuotesIfNeeded(false);
         });
     }
 

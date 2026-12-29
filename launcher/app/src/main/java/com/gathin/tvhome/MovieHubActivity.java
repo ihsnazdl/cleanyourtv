@@ -130,9 +130,8 @@ public class MovieHubActivity extends Activity {
         catalog = TmdbCatalog.get(this);
         buildUi();
 
-        boolean hasTmdb = TmdbCatalog.hasApiKey(this);
-        // If TMDB key isn't set, start directly on IMDb Latest (tab 2) which requires zero API key!
-        selectTab(hasTmdb ? 0 : 2, true);
+        // Start directly on Tab 0 ("Terbaru · Semua" / "Latest · All") which merges all 5 live sources (TMDB + IMDb + Apple TV + TVMaze + AniList)!
+        selectTab(0, true);
         int openId = getIntent().getIntExtra(EXTRA_MEDIA_ID, 0);
         String openTitle = getIntent().getStringExtra(EXTRA_TITLE);
         if (openId > 0 || (openTitle != null && !openTitle.isEmpty())) {
@@ -423,7 +422,7 @@ public class MovieHubActivity extends Activity {
                 List<TmdbCatalog.Item> p1 = catalog.fetchCategoryPageSync(catId, 1);
                 if (seq != loadSeq || isFinishing()) return;
                 List<TmdbCatalog.Item> combined = new ArrayList<>(p1);
-                boolean moreAvailable = !catId.startsWith("ext_");
+                boolean moreAvailable = !catId.startsWith("ext_") && !"latest_all".equals(catId);
                 if (moreAvailable && p1.size() >= 15) {
                     try {
                         List<TmdbCatalog.Item> p2 = catalog.fetchCategoryPageSync(catId, 2);

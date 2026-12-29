@@ -280,28 +280,38 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private GameDay gameDay;
     private View raceBar;
     private LinearLayout racePager;
-    private View prayerPanel, prayerBar, prayerAyahBar;
-    private View prayerScheduleGroup, prayerAyahGroup;
+    private View prayerPanel, prayerBar, prayerAyahBar, prayerHusnaBar, prayerQuoteBar;
+    private View prayerScheduleGroup, prayerAyahGroup, prayerHusnaGroup, prayerQuoteGroup;
     private TextView prayerKicker, prayerHeadline, prayerCountdown;
     private LinearLayout prayerPillsRow;
     private final LinearLayout[] prayerPillViews = new LinearLayout[5];
     private final TextView[] prayerPillLabels = new TextView[5];
     private final TextView[] prayerPillTimes = new TextView[5];
     private TextView prayerAyahKicker, prayerAyahArabic, prayerAyahTranslation, prayerHint;
+    private TextView prayerHusnaKicker, prayerHusnaTitle, prayerHusnaMeaning, prayerHusnaArabic;
+    private TextView prayerQuoteKicker, prayerQuoteBadge, prayerQuoteText, prayerQuoteSource;
     private LinearLayout prayerPager;
-    private int prayerSlide = 0; // 0=Jadwal Sholat (+ Arab), 1=Potongan Ayat Pilihan
+    private int prayerSlide = 0; // 0=Jadwal Sholat, 1=Ayat Pilihan, 2=Asmaul Husna, 3=Kutipan Hari Ini
     private int prayerAyahIndex = (int) ((System.currentTimeMillis() / 3_600_000L) % Math.max(1, PrayerHome.ayahCount()));
+    private int prayerHusnaIndex = (int) ((System.currentTimeMillis() / 3_600_000L) % Math.max(1, PrayerHome.husnaCount()));
+    private int prayerQuoteIndex = (int) ((System.currentTimeMillis() / 3_600_000L) % Math.max(1, PrayerHome.quoteCount()));
     private final Runnable prayerRotateTick = () -> {
         if (!this.stopped) {
-            if (prayerSlide == 0) {
-                prayerSlide = 1;
+            prayerSlide = (prayerSlide + 1) % 4;
+            if (prayerSlide == 1) {
                 int cnt = Math.max(1, PrayerHome.ayahCount());
                 prayerAyahIndex = (prayerAyahIndex + 1) % cnt;
                 if (prayerAyahIndex == 0 && this.prayerHome != null) {
                     this.prayerHome.fetchMoreAyahsIfNeeded(true);
                 }
-            } else {
-                prayerSlide = 0;
+            } else if (prayerSlide == 2) {
+                int cnt = Math.max(1, PrayerHome.husnaCount());
+                prayerHusnaIndex = (prayerHusnaIndex + 1) % cnt;
+                if (this.prayerHome != null) this.prayerHome.fetchAsmaulHusnaIfNeeded(false);
+            } else if (prayerSlide == 3) {
+                int cnt = Math.max(1, PrayerHome.quoteCount());
+                prayerQuoteIndex = (prayerQuoteIndex + 1) % cnt;
+                if (this.prayerHome != null) this.prayerHome.fetchIslamicQuotesIfNeeded(false);
             }
             prayerSlideChangedAtMs = SystemClock.elapsedRealtime();
             updatePrayerPanel();
@@ -1229,8 +1239,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         prayerScheduleGroup = findViewById(R.id.prayerScheduleGroup);
         prayerAyahGroup = findViewById(R.id.prayerAyahGroup);
+        prayerHusnaGroup = findViewById(R.id.prayerHusnaGroup);
+        prayerQuoteGroup = findViewById(R.id.prayerQuoteGroup);
         prayerBar = findViewById(R.id.prayerBar);
         prayerAyahBar = findViewById(R.id.prayerAyahBar);
+        prayerHusnaBar = findViewById(R.id.prayerHusnaBar);
+        prayerQuoteBar = findViewById(R.id.prayerQuoteBar);
         prayerKicker = findViewById(R.id.prayerKicker);
         prayerHeadline = findViewById(R.id.prayerHeadline);
         prayerCountdown = findViewById(R.id.prayerCountdown);
@@ -1238,6 +1252,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         prayerAyahKicker = findViewById(R.id.prayerAyahKicker);
         prayerAyahArabic = findViewById(R.id.prayerAyahArabic);
         prayerAyahTranslation = findViewById(R.id.prayerAyahTranslation);
+        prayerHusnaKicker = findViewById(R.id.prayerHusnaKicker);
+        prayerHusnaTitle = findViewById(R.id.prayerHusnaTitle);
+        prayerHusnaMeaning = findViewById(R.id.prayerHusnaMeaning);
+        prayerHusnaArabic = findViewById(R.id.prayerHusnaArabic);
+        prayerQuoteKicker = findViewById(R.id.prayerQuoteKicker);
+        prayerQuoteBadge = findViewById(R.id.prayerQuoteBadge);
+        prayerQuoteText = findViewById(R.id.prayerQuoteText);
+        prayerQuoteSource = findViewById(R.id.prayerQuoteSource);
         prayerPager = findViewById(R.id.prayerPager);
         prayerHint = findViewById(R.id.prayerHint);
         prayerHome = new PrayerHome(this, handler, this::updatePrayerPanel);
@@ -6170,19 +6192,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * each team's next game takes a turn there, and the theme's F1 weekend is one more turn drawn as today.
      */
     private void stepPrayerSlide(int delta) {
-        int cnt = Math.max(1, PrayerHome.ayahCount());
-        if (delta >= 0) {
-            if (prayerSlide == 0) {
-                prayerSlide = 1;
-            } else {
-                prayerSlide = 0;
-                prayerAyahIndex = (prayerAyahIndex + 1) % cnt;
-                if (prayerAyahIndex == 0 && this.prayerHome != null) {
-                    this.prayerHome.fetchMoreAyahsIfNeeded(true);
-                }
+        int step = delta >= 0 ? 1 : -1;
+        prayerSlide = ((prayerSlide + step) % 4 + 4) % 4;
+        if (prayerSlide == 1) {
+            int cnt = Math.max(1, PrayerHome.ayahCount());
+            prayerAyahIndex = ((prayerAyahIndex + step) % cnt + cnt) % cnt;
+            if (prayerAyahIndex == 0 && this.prayerHome != null) {
+                this.prayerHome.fetchMoreAyahsIfNeeded(true);
             }
-        } else {
-            prayerSlide = (prayerSlide + 1) % 2;
+        } else if (prayerSlide == 2) {
+            int cnt = Math.max(1, PrayerHome.husnaCount());
+            prayerHusnaIndex = ((prayerHusnaIndex + step) % cnt + cnt) % cnt;
+        } else if (prayerSlide == 3) {
+            int cnt = Math.max(1, PrayerHome.quoteCount());
+            prayerQuoteIndex = ((prayerQuoteIndex + step) % cnt + cnt) % cnt;
         }
         prayerSlideChangedAtMs = SystemClock.elapsedRealtime();
         updatePrayerPanel();
@@ -6195,9 +6218,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void showPrayerPager(int on, int col) {
         if (prayerPager == null) return;
         int size = Math.round(5 * density);
-        if (prayerPager.getChildCount() != 2) {
+        if (prayerPager.getChildCount() != 4) {
             prayerPager.removeAllViews();
-            for (int k = 0; k < 2; k++) {
+            for (int k = 0; k < 4; k++) {
                 View dot = new View(this);
                 GradientDrawable d = new GradientDrawable();
                 d.setShape(GradientDrawable.OVAL);
@@ -6208,7 +6231,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 prayerPager.addView(dot, lp);
             }
         }
-        for (int k = 0; k < 2; k++) {
+        for (int k = 0; k < 4; k++) {
             View dot = prayerPager.getChildAt(k);
             if (dot.getBackground() instanceof GradientDrawable) {
                 ((GradientDrawable) dot.getBackground()).setColor(col);
@@ -6385,13 +6408,96 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
 
+        // Slide 3 data (Asmaul Husna — live MyQuran v2 + AlAdhan 99 Names)
+        int pagerAccent = accent;
+        if (prayerHusnaGroup != null && PrayerHome.husnaCount() > 0) {
+            PrayerHome.HusnaItem h = PrayerHome.husnaAt(prayerHusnaIndex);
+            int husnaCol = 0xFFFBBF24;
+            if (prayerSlide == 2) pagerAccent = husnaCol;
+            if (prayerHusnaBar != null) {
+                GradientDrawable hb = new GradientDrawable();
+                hb.setCornerRadius(1.5f * density);
+                hb.setColor(husnaCol);
+                prayerHusnaBar.setBackground(hb);
+            }
+            if (prayerHusnaKicker != null) {
+                prayerHusnaKicker.setText("ASMAUL HUSNA  ·  " + h.number + " / 99");
+            }
+            if (prayerHusnaTitle != null) {
+                prayerHusnaTitle.setText(h.number + ". " + h.latin);
+            }
+            if (prayerHusnaMeaning != null) {
+                String mTxt = LauncherLocale.isIndonesian(this)
+                        ? (!h.meaningId.isEmpty() ? h.meaningId : h.meaningEn)
+                        : (!h.meaningEn.isEmpty() ? h.meaningEn : h.meaningId);
+                prayerHusnaMeaning.setText(mTxt);
+            }
+            if (prayerHusnaArabic != null) {
+                prayerHusnaArabic.setText(h.arabic);
+                GradientDrawable abg = new GradientDrawable();
+                abg.setCornerRadius(10f * density);
+                abg.setColor(0x24FFFFFF);
+                abg.setStroke(Math.max(1, Math.round(density)), 0x44FDE68A);
+                prayerHusnaArabic.setBackground(abg);
+            }
+        }
+
+        // Slide 4 data (Kutipan Hari Ini: HADIS / SAHABAT / ULAMA — live MyQuran Arba'in + curated pool)
+        if (prayerQuoteGroup != null && PrayerHome.quoteCount() > 0) {
+            PrayerHome.QuoteItem q = PrayerHome.quoteAt(prayerQuoteIndex);
+            int qCol;
+            String qBadge;
+            if ("SAHABAT".equals(q.category)) {
+                qCol = 0xFFC084FC; // Soft purple (like screenshot)
+                qBadge = LauncherLocale.pick(this, "SAHABAT", "COMPANION");
+            } else if ("ULAMA".equals(q.category)) {
+                qCol = 0xFFFBBF24; // Warm amber (like screenshot)
+                qBadge = LauncherLocale.pick(this, "ULAMA", "SCHOLAR");
+            } else {
+                qCol = 0xFF38BDF8; // Sky blue (like screenshot)
+                qBadge = LauncherLocale.pick(this, "HADIS", "HADITH");
+            }
+            if (prayerSlide == 3) pagerAccent = qCol;
+            if (prayerQuoteBar != null) {
+                GradientDrawable qb = new GradientDrawable();
+                qb.setCornerRadius(1.5f * density);
+                qb.setColor(qCol);
+                prayerQuoteBar.setBackground(qb);
+            }
+            if (prayerQuoteKicker != null) {
+                prayerQuoteKicker.setText(LauncherLocale.pick(this, "KUTIPAN HARI INI", "DAILY QUOTE"));
+            }
+            if (prayerQuoteBadge != null) {
+                prayerQuoteBadge.setText(qBadge);
+                prayerQuoteBadge.setTextColor(0xFF0A0D14);
+                GradientDrawable bbg = new GradientDrawable();
+                bbg.setCornerRadius(99f * density);
+                bbg.setColor(qCol);
+                prayerQuoteBadge.setBackground(bbg);
+            }
+            if (prayerQuoteText != null) {
+                prayerQuoteText.setText(LauncherLocale.isIndonesian(this) ? q.textId : q.textEn);
+            }
+            if (prayerQuoteSource != null) {
+                prayerQuoteSource.setTextColor(qCol);
+                prayerQuoteSource.setText(LauncherLocale.isIndonesian(this) ? q.sourceId : q.sourceEn);
+                Marquee.apply(prayerQuoteSource);
+            }
+        }
+
         if (prayerScheduleGroup != null) {
             prayerScheduleGroup.setVisibility(prayerSlide == 0 ? View.VISIBLE : View.GONE);
         }
         if (prayerAyahGroup != null) {
             prayerAyahGroup.setVisibility(prayerSlide == 1 ? View.VISIBLE : View.GONE);
         }
-        showPrayerPager(prayerSlide, accent);
+        if (prayerHusnaGroup != null) {
+            prayerHusnaGroup.setVisibility(prayerSlide == 2 ? View.VISIBLE : View.GONE);
+        }
+        if (prayerQuoteGroup != null) {
+            prayerQuoteGroup.setVisibility(prayerSlide == 3 ? View.VISIBLE : View.GONE);
+        }
+        showPrayerPager(prayerSlide, pagerAccent);
         prayerPanel.setVisibility(View.VISIBLE);
         if (prayerSlideChanged) {
             animateWidgetSlide(prayerPanel);

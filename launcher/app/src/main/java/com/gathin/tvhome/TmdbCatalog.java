@@ -53,6 +53,7 @@ final class TmdbCatalog {
     private static final String IMG_PROFILE = "https://image.tmdb.org/t/p/w185";
 
     static final String[][] CATEGORIES = {
+            {"latest_all", "Terbaru"},
             {"trending", "Trending ID"},
             {"now_playing_id", "Bioskop ID"},
             {"ext_imdb", "IMDb Terbaru"},
@@ -82,6 +83,7 @@ final class TmdbCatalog {
     static String categoryLabel(Context ctx, String catId) {
         if (catId == null) return "";
         switch (catId) {
+            case "latest_all": return LauncherLocale.pick(ctx, "Terbaru · Semua", "Latest · All");
             case "trending": return LauncherLocale.pick(ctx, "Trending Hari Ini", "Trending Today");
             case "now_playing_id": return LauncherLocale.pick(ctx, "Bioskop Terbaru", "Now in Theaters");
             case "ext_imdb": return LauncherLocale.pick(ctx, "IMDb Terbaru", "IMDb Latest");
@@ -106,6 +108,7 @@ final class TmdbCatalog {
     static int appTabColor(String catId) {
         if (catId == null) return 0;
         switch (catId) {
+            case "latest_all": return 0xFF38BDF8;
             case "ext_imdb": return 0xFFF5C518;
             case "ext_appletv": return 0xFFE2E8F0;
             case "ext_tvmaze": return 0xFF3C948B;
@@ -256,6 +259,7 @@ final class TmdbCatalog {
                 .apply();
         if (shared != null) {
             shared.catCache.clear();
+            shared.catCacheTs.clear();
             shared.cachedHighlights = Collections.emptyList();
         }
     }
@@ -279,6 +283,8 @@ final class TmdbCatalog {
         }
     };
     private final Map<String, List<Item>> catCache = new ConcurrentHashMap<>();
+    private final Map<String, Long> catCacheTs = new ConcurrentHashMap<>();
+    private static final long CAT_CACHE_TTL_MS = 30 * 60_000L;
     private final Map<String, String> translationCache = new ConcurrentHashMap<>();
     private final Map<String, String> resolvedMovieProviderIds = new ConcurrentHashMap<>();
     private final Map<String, String> resolvedTvProviderIds = new ConcurrentHashMap<>();
@@ -818,35 +824,95 @@ final class TmdbCatalog {
         return merged;
     }
 
+    /** Unified Latest Multi-Source feed for MovieHub Tab 0 (TMDB daily/theaters/on-air + IMDb + Apple TV + TVMaze + AniList). */
+    private List<Item> fetchUnifiedLatestSync() {
+        List<List<Item>> buckets = new ArrayList<>();
+        if (hasApiKey(appCtx)) {
+            try { buckets.add(fetchCategoryPageSync("now_playing_id", 1)); } catch (Throwable ignored) {}
+            try { buckets.add(fetchTmdbDailyAndOnAirSync()); } catch (Throwable ignored) {}
+            try { buckets.add(fetchCategoryPageSync("terbaru_id", 1)); } catch (Throwable ignored) {}
+            try { buckets.add(fetchCategoryPageSync("upcoming_id", 1)); } catch (Throwable ignored) {}
+        }
+        try { buckets.add(fetchCinemetaLatestSync()); } catch (Throwable ignored) {}
+        try { buckets.add(fetchAppleTvMoviesSync()); } catch (Throwable ignored) {}
+        try { buckets.add(fetchTvMazeLiveSync()); } catch (Throwable ignored) {}
+        try { buckets.add(fetchAniListAiringSync()); } catch (Throwable ignored) {}
+
+        List<Item> merged = new ArrayList<>();
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        int maxLen = 0;
+        for (List<Item> b : buckets) if (b != null && b.size() > maxLen) maxLen = b.size();
+        for (int idx = 0; idx < maxLen && merged.size() < 60; idx++) {
+            for (List<Item> b : buckets) {
+                if (b == null || idx >= b.size()) continue;
+                Item it = b.get(idx);
+                if (it == null || it.title.isEmpty()) continue;
+                if (it.posterUrl().isEmpty() && it.backdropUrl().isEmpty()) continue;
+                String norm = it.title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                if (norm.isEmpty() || !seen.add(norm)) continue;
+                merged.add(it);
+                if (merged.size() >= 60) break;
+            }
+        }
+        return merged;
+    }
+
     List<Item> fetchCategoryPageSync(String catId, int page) throws Exception {
         int safePage = Math.max(1, page);
         String cacheKey = catId + ":p" + safePage;
         List<Item> cached = catCache.get(cacheKey);
-        if (cached != null && !cached.isEmpty()) return cached;
+        Long ts = catCacheTs.get(cacheKey);
+        if (cached != null && !cached.isEmpty() && ts != null
+                && (System.currentTimeMillis() - ts) < CAT_CACHE_TTL_MS) {
+            return cached;
+        }
 
+        if ("latest_all".equals(catId)) {
+            List<Item> all = safePage == 1 ? fetchUnifiedLatestSync() : Collections.emptyList();
+            if (!all.isEmpty()) {
+                catCache.put(cacheKey, all);
+                catCacheTs.put(cacheKey, System.currentTimeMillis());
+            }
+            return all;
+        }
         if ("ext_imdb".equals(catId)) {
             List<Item> ext = safePage == 1 ? fetchCinemetaLatestSync() : Collections.emptyList();
-            if (!ext.isEmpty()) catCache.put(cacheKey, ext);
+            if (!ext.isEmpty()) {
+                catCache.put(cacheKey, ext);
+                catCacheTs.put(cacheKey, System.currentTimeMillis());
+            }
             return ext;
         }
         if ("ext_appletv".equals(catId)) {
             List<Item> ext = safePage == 1 ? fetchAppleTvMoviesSync() : Collections.emptyList();
-            if (!ext.isEmpty()) catCache.put(cacheKey, ext);
+            if (!ext.isEmpty()) {
+                catCache.put(cacheKey, ext);
+                catCacheTs.put(cacheKey, System.currentTimeMillis());
+            }
             return ext;
         }
         if ("ext_tvmaze".equals(catId)) {
             List<Item> ext = safePage == 1 ? fetchTvMazeLiveSync() : Collections.emptyList();
-            if (!ext.isEmpty()) catCache.put(cacheKey, ext);
+            if (!ext.isEmpty()) {
+                catCache.put(cacheKey, ext);
+                catCacheTs.put(cacheKey, System.currentTimeMillis());
+            }
             return ext;
         }
         if ("ext_anilist".equals(catId)) {
             List<Item> ext = safePage == 1 ? fetchAniListAiringSync() : Collections.emptyList();
-            if (!ext.isEmpty()) catCache.put(cacheKey, ext);
+            if (!ext.isEmpty()) {
+                catCache.put(cacheKey, ext);
+                catCacheTs.put(cacheKey, System.currentTimeMillis());
+            }
             return ext;
         }
         if (catId != null && catId.startsWith("app_")) {
             List<Item> provList = fetchProviderCatalogPage(catId, safePage);
-            if (!provList.isEmpty()) catCache.put(cacheKey, provList);
+            if (!provList.isEmpty()) {
+                catCache.put(cacheKey, provList);
+                catCacheTs.put(cacheKey, System.currentTimeMillis());
+            }
             return provList;
         }
 
@@ -925,7 +991,10 @@ final class TmdbCatalog {
         String lang = ("drakor".equals(catId) || "anime".equals(catId)) ? "en-US" : "id-ID";
         JSONObject root = apiGetWithLang(path, extra + "&page=" + safePage, lang);
         List<Item> list = parseItems(root, defaultType, kicker);
-        if (!list.isEmpty()) catCache.put(cacheKey, list);
+        if (!list.isEmpty()) {
+            catCache.put(cacheKey, list);
+            catCacheTs.put(cacheKey, System.currentTimeMillis());
+        }
         return list;
     }
 
@@ -936,9 +1005,56 @@ final class TmdbCatalog {
     List<Item> searchPageSync(String query, int page) throws Exception {
         if (query == null || query.trim().isEmpty()) return Collections.emptyList();
         int safePage = Math.max(1, page);
-        String enc = URLEncoder.encode(query.trim(), "UTF-8");
-        JSONObject root = apiGet("/search/multi", "&include_adult=false&page=" + safePage + "&query=" + enc);
-        return parseItems(root, "movie", "HASIL PENCARIAN");
+        String qTrim = query.trim();
+        List<Item> out = new ArrayList<>();
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+
+        if (hasApiKey(appCtx)) {
+            String enc = URLEncoder.encode(qTrim, "UTF-8");
+            JSONObject root = apiGet("/search/multi", "&include_adult=false&page=" + safePage + "&query=" + enc);
+            for (Item it : parseItems(root, "movie", LauncherLocale.pick(appCtx, "HASIL PENCARIAN", "SEARCH RESULT"))) {
+                String norm = it.title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                if (!norm.isEmpty() && seen.add(norm)) out.add(it);
+            }
+        }
+        // On page 1 also search live across TVMaze & IMDb/Apple TV/AniList so results span all sources!
+        if (safePage == 1) {
+            try {
+                String raw = httpGetRaw("https://api.tvmaze.com/search/shows?q=" + URLEncoder.encode(qTrim, "UTF-8"), 6000);
+                if (raw != null && !raw.isEmpty()) {
+                    JSONArray arr = new JSONArray(raw);
+                    for (int i = 0; i < arr.length() && i < 12; i++) {
+                        JSONObject row = arr.optJSONObject(i);
+                        JSONObject show = row != null ? row.optJSONObject("show") : null;
+                        if (show == null) continue;
+                        String title = show.optString("name", "").trim();
+                        JSONObject img = show.optJSONObject("image");
+                        String poster = img != null ? img.optString("original", img.optString("medium", "")).trim() : "";
+                        if (title.isEmpty() || poster.isEmpty()) continue;
+                        String norm = title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                        if (norm.isEmpty() || !seen.add(norm)) continue;
+                        String prem = show.optString("premiered", "");
+                        String yr = prem.length() >= 4 ? prem.substring(0, 4) : "";
+                        JSONObject rObj = show.optJSONObject("rating");
+                        double rating = rObj != null && !rObj.isNull("average") ? rObj.optDouble("average", 0.0) : 0.0;
+                        String sum = show.optString("summary", "").replaceAll("<[^>]+>", "").trim();
+                        out.add(new Item(0, "tv", title, yr, rating, sum, poster, "", "TVMaze", "TVMAZE", "TVMaze"));
+                    }
+                }
+            } catch (Throwable ignored) {}
+            String qLow = qTrim.toLowerCase(Locale.ROOT);
+            for (String cat : new String[]{"ext_imdb", "ext_appletv", "ext_anilist"}) {
+                try {
+                    for (Item it : fetchCategoryPageSync(cat, 1)) {
+                        if (it != null && it.title.toLowerCase(Locale.ROOT).contains(qLow)) {
+                            String norm = it.title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                            if (!norm.isEmpty() && seen.add(norm)) out.add(it);
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        return out;
     }
 
     Detail fetchDetailSync(Item item) throws Exception {

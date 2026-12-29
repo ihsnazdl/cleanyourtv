@@ -773,6 +773,197 @@
                 android:fontFamily="@string/font_regular" />
         </LinearLayout>
 
+        <!-- Slide 3: Asmaul Husna (99 Names of Allah — Arabic + Latin + Meaning) -->
+        <LinearLayout
+            android:id="@+id/prayerHusnaGroup"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <View
+                    android:id="@+id/prayerHusnaBar"
+                    android:layout_width="3dp"
+                    android:layout_height="11dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="#FFFBBF24" />
+
+                <TextView
+                    android:id="@+id/prayerHusnaKicker"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="#E6FDE68A"
+                    android:shadowColor="#C0000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="4.5"
+                    android:textSize="9.5sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.11"
+                    android:textAllCaps="true" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="10dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/prayerHusnaTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:ellipsize="end"
+                        android:textColor="#FFFFFFFF"
+                        android:shadowColor="#CC000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="4"
+                        android:textSize="14.5sp"
+                        android:fontFamily="@string/font_medium"
+                        android:includeFontPadding="false" />
+
+                    <TextView
+                        android:id="@+id/prayerHusnaMeaning"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:maxLines="2"
+                        android:ellipsize="end"
+                        android:lineSpacingExtra="1dp"
+                        android:textColor="#D9FFFFFF"
+                        android:shadowColor="#C0000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="4.5"
+                        android:textSize="10.5sp"
+                        android:fontFamily="@string/font_regular" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/prayerHusnaArabic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="88dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:paddingTop="6dp"
+                    android:paddingBottom="6dp"
+                    android:gravity="center"
+                    android:textDirection="rtl"
+                    android:singleLine="true"
+                    android:textColor="#FFFFFFFF"
+                    android:shadowColor="#CC000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="4"
+                    android:textSize="21sp"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Slide 4: Daily Islamic Quote (HADIS / SAHABAT / ULAMA) -->
+        <LinearLayout
+            android:id="@+id/prayerQuoteGroup"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <View
+                    android:id="@+id/prayerQuoteBar"
+                    android:layout_width="3dp"
+                    android:layout_height="11dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="#FF38BDF8" />
+
+                <TextView
+                    android:id="@+id/prayerQuoteKicker"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:textColor="#D9FFFFFF"
+                    android:shadowColor="#C0000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="4.5"
+                    android:textSize="9.5sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.11"
+                    android:textAllCaps="true" />
+
+                <TextView
+                    android:id="@+id/prayerQuoteBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
+                    android:singleLine="true"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="8.5sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.08"
+                    android:textAllCaps="true" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/prayerQuoteText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:lineSpacingExtra="1.5dp"
+                android:textColor="#FFFFFFFF"
+                android:shadowColor="#CC000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textSize="11.5sp"
+                android:fontFamily="@string/font_medium" />
+
+            <TextView
+                android:id="@+id/prayerQuoteSource"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:singleLine="true"
+                android:ellipsize="marquee"
+                android:marqueeRepeatLimit="marquee_forever"
+                android:scrollHorizontally="true"
+                android:textColor="#B8FFFFFF"
+                android:shadowColor="#C0000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textSize="10sp"
+                android:fontFamily="@string/font_regular" />
+        </LinearLayout>
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
