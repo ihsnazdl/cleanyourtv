@@ -255,9 +255,18 @@ public class SportsHubActivity extends Activity {
         leftCard.addView(tableHeaderHost);
 
         FrameLayout stWrap = new FrameLayout(this);
+        stWrap.setClipChildren(true);
+        stWrap.setClipToPadding(true);
+        stWrap.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        stWrap.setClipToOutline(true);
         ScrollView stScroll = new ScrollView(this);
         stScrollRef = stScroll;
         stScroll.setVerticalScrollBarEnabled(false);
+        stScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        stScroll.setClipChildren(true);
+        stScroll.setClipToPadding(true);
+        stScroll.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        stScroll.setClipToOutline(true);
         stScroll.setFocusable(true);
         stScroll.setOnFocusChangeListener((v, f) -> {
             if (f) lastFocusedPane = 0;
@@ -302,9 +311,18 @@ public class SportsHubActivity extends Activity {
         rightCard.addView(scoresTitle);
 
         FrameLayout scWrap = new FrameLayout(this);
+        scWrap.setClipChildren(true);
+        scWrap.setClipToPadding(true);
+        scWrap.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        scWrap.setClipToOutline(true);
         ScrollView scScroll = new ScrollView(this);
         scScrollRef = scScroll;
         scScroll.setVerticalScrollBarEnabled(false);
+        scScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scScroll.setClipChildren(true);
+        scScroll.setClipToPadding(true);
+        scScroll.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        scScroll.setClipToOutline(true);
         scScroll.setFocusable(true);
         scScroll.setOnFocusChangeListener((v, f) -> {
             if (f) lastFocusedPane = 1;

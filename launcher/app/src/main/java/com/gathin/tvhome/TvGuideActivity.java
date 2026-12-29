@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -115,8 +116,8 @@ public class TvGuideActivity extends Activity {
         LiquidGlassWidgetLayout leftCard = new LiquidGlassWidgetLayout(this);
         leftCard.setLiquidAccent(0x1C38BDF8, 0x0A818CF8, 0.22f);
         leftCard.setOrientation(LinearLayout.VERTICAL);
-        leftCard.setClipChildren(false);
-        leftCard.setClipToPadding(false);
+        leftCard.setClipChildren(true);
+        leftCard.setClipToPadding(true);
         leftCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         chHdrLabel = label(L("DAFTAR CHANNEL", "CHANNELS"), 10f, 600, 0xB8FFFFFF);
         chHdrLabel.setLetterSpacing(0.12f);
@@ -124,16 +125,24 @@ public class TvGuideActivity extends Activity {
         leftCard.addView(chHdrLabel);
 
         FrameLayout chWrap = new FrameLayout(this);
-        chWrap.setClipChildren(false);
-        chWrap.setClipToPadding(false);
+        chWrap.setClipChildren(true);
+        chWrap.setClipToPadding(true);
+        chWrap.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        chWrap.setClipToOutline(true);
         chScroll = new ScrollView(this);
         chScroll.setVerticalScrollBarEnabled(false);
+        chScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        chScroll.setFocusable(false);
         chScroll.setClipChildren(true);
         chScroll.setClipToPadding(true);
+        chScroll.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        chScroll.setClipToOutline(true);
+        chScroll.setVerticalFadingEdgeEnabled(true);
+        chScroll.setFadingEdgeLength(dp(18));
         channelList = new LinearLayout(this);
         channelList.setOrientation(LinearLayout.VERTICAL);
-        channelList.setClipChildren(false);
-        channelList.setClipToPadding(false);
+        channelList.setClipChildren(true);
+        channelList.setClipToPadding(true);
         channelList.setPadding(dp(4), dp(6), dp(10), dp(8));
         chScroll.addView(channelList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -151,8 +160,8 @@ public class TvGuideActivity extends Activity {
         LiquidGlassWidgetLayout rightCard = new LiquidGlassWidgetLayout(this);
         rightCard.setLiquidAccent(0x184ADE80, 0x0A38BDF8, 0.80f);
         rightCard.setOrientation(LinearLayout.VERTICAL);
-        rightCard.setClipChildren(false);
-        rightCard.setClipToPadding(false);
+        rightCard.setClipChildren(true);
+        rightCard.setClipToPadding(true);
         rightCard.setPadding(dp(22), dp(16), dp(22), dp(16));
 
         selectedChannelHeader = label(L("Pilih Channel", "Select Channel"), 19f, 600, Color.WHITE);
@@ -162,16 +171,24 @@ public class TvGuideActivity extends Activity {
         rightCard.addView(selectedChannelSub);
 
         FrameLayout showWrap = new FrameLayout(this);
-        showWrap.setClipChildren(false);
-        showWrap.setClipToPadding(false);
+        showWrap.setClipChildren(true);
+        showWrap.setClipToPadding(true);
+        showWrap.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        showWrap.setClipToOutline(true);
         showScroll = new ScrollView(this);
         showScroll.setVerticalScrollBarEnabled(false);
+        showScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        showScroll.setFocusable(false);
         showScroll.setClipChildren(true);
         showScroll.setClipToPadding(true);
+        showScroll.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        showScroll.setClipToOutline(true);
+        showScroll.setVerticalFadingEdgeEnabled(true);
+        showScroll.setFadingEdgeLength(dp(18));
         showList = new LinearLayout(this);
         showList.setOrientation(LinearLayout.VERTICAL);
-        showList.setClipChildren(false);
-        showList.setClipToPadding(false);
+        showList.setClipChildren(true);
+        showList.setClipToPadding(true);
         showList.setPadding(dp(4), dp(6), dp(10), dp(8));
         showScroll.addView(showList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -199,8 +216,9 @@ public class TvGuideActivity extends Activity {
         channelRows.clear();
 
         if (guides.isEmpty()) {
-            selectedChannelHeader.setText("Jadwal TV sedang dimuat");
-            selectedChannelSub.setText("Tunggu sebentar di Beranda hingga EPG selesai diunduh, lalu buka lagi.");
+            selectedChannelHeader.setText(L("Jadwal TV sedang dimuat", "Loading TV schedule"));
+            selectedChannelSub.setText(L("Tunggu sebentar di Beranda hingga EPG selesai diunduh, lalu buka lagi.",
+                    "Wait briefly on Home until EPG finishes downloading, then reopen."));
             return;
         }
 
@@ -228,7 +246,10 @@ public class TvGuideActivity extends Activity {
             row.addView(sub);
 
             row.setOnFocusChangeListener((v, f) -> {
-                if (f && idx != selectedIdx) selectChannel(idx);
+                if (f) {
+                    if (idx != selectedIdx) selectChannel(idx);
+                    ensureRowVisible(chScroll, v);
+                }
                 updateChannelRowStyles();
             });
             row.setOnClickListener(v -> selectChannel(idx));
@@ -282,7 +303,8 @@ public class TvGuideActivity extends Activity {
         updateChannelRowStyles();
         LiveEpg.ChannelGuide cg = guides.get(idx);
         selectedChannelHeader.setText(cg.displayName);
-        selectedChannelSub.setText(cg.shows.size() + " tayangan hari ini · Tekan Kanan untuk pilih acara");
+        selectedChannelSub.setText(cg.shows.size() + L(" tayangan hari ini · Tekan Kanan untuk pilih acara",
+                " shows today · Press Right to pick a show"));
 
         showList.removeAllViews();
         showRows.clear();
@@ -311,13 +333,15 @@ public class TvGuideActivity extends Activity {
             Marquee.apply(title);
             title.setTag("title");
             info.addView(title);
-            TextView hint = label(s.isLive ? "SEDANG TAYANG · OK untuk tonton di Sparkle TV"
-                    : "Akan tayang · OK untuk pasang pengingat", 10.5f, 400, s.isLive ? 0xFF86EFAC : 0x99FFFFFF);
+            TextView hint = label(s.isLive
+                    ? L("SEDANG TAYANG · OK untuk tonton di Sparkle TV", "ON AIR · Press OK to watch on Sparkle TV")
+                    : L("Akan tayang · OK untuk pasang pengingat", "Upcoming · Press OK to set reminder"),
+                    10.5f, 400, s.isLive ? 0xFF86EFAC : 0x99FFFFFF);
             hint.setTag("sub");
             info.addView(hint);
             card.addView(info);
 
-            TextView badge = label(s.isLive ? "LIVE" : "+ INGATKAN", 10f, 700,
+            TextView badge = label(s.isLive ? "LIVE" : L("+ INGATKAN", "+ REMIND"), 10f, 700,
                     s.isLive ? 0xFF052E16 : Color.WHITE);
             badge.setPadding(dp(9), dp(4), dp(9), dp(4));
             GradientDrawable bbg = new GradientDrawable();
@@ -327,8 +351,9 @@ public class TvGuideActivity extends Activity {
             card.addView(badge);
 
             card.setOnFocusChangeListener((v, f) -> {
-                if (f && selectedIdx >= 0) {
-                    lastShowIdxByChannel.put(selectedIdx, showIdx);
+                if (f) {
+                    if (selectedIdx >= 0) lastShowIdxByChannel.put(selectedIdx, showIdx);
+                    ensureRowVisible(showScroll, v);
                 }
                 styleShowCard(card, f, s.isLive);
             });
@@ -356,7 +381,7 @@ public class TvGuideActivity extends Activity {
                     openSparkleTv();
                 } else {
                     ShowReminders.addExact(this, s.title, cg.displayName, s.startMs);
-                    Toast.makeText(this, "Pengingat disetel: " + s.timeLabel + " · " + s.title + " (" + cg.displayName + ")",
+                    Toast.makeText(this, L("Pengingat disetel: ", "Reminder set: ") + s.timeLabel + " · " + s.title + " (" + cg.displayName + ")",
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -367,6 +392,23 @@ public class TvGuideActivity extends Activity {
             showList.addView(card, clp);
             showRows.add(card);
         }
+    }
+
+    private void ensureRowVisible(ScrollView sv, View row) {
+        if (sv == null || row == null) return;
+        sv.post(() -> {
+            int pad = dp(10);
+            int top = row.getTop() - pad;
+            int bottom = row.getBottom() + pad;
+            int curY = sv.getScrollY();
+            int vh = sv.getHeight();
+            if (vh <= 0) return;
+            if (top < curY) {
+                sv.smoothScrollTo(0, Math.max(0, top));
+            } else if (bottom > curY + vh) {
+                sv.smoothScrollTo(0, Math.max(0, bottom - vh));
+            }
+        });
     }
 
     private void openSparkleTv() {

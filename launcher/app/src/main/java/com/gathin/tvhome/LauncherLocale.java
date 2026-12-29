@@ -248,6 +248,13 @@ final class LauncherLocale {
             {"Currently Airing Anime", "Anime Sedang Disiarkan", "أنمي يُعرض حالياً", "現在放送中のアニメ", "현재 방영 중인 애니", "正在连载动漫", "Anime đang phát sóng"},
             {"IMDb / Cinemeta Catalog", "Katalog IMDb / Cinemeta", "دليل IMDb / Cinemeta", "IMDb / Cinemeta カタログ", "IMDb / Cinemeta 카탈로그", "IMDb / Cinemeta 片库", "Danh mục IMDb / Cinemeta"},
             {"New Episode Today", "Episod Baharu Hari Ini", "حلقة جديدة اليوم", "本日新エピソード", "오늘 새 에피소드", "今日更新剧集", "Tập mới hôm nay"},
+            {"Loading TV schedule", "Memuatkan jadual TV", "جارٍ تحميل جدول التلفاز", "テレビ番組表を読み込み中", "TV 편성표 불러오는 중", "正在加载电视节目表", "Đang tải lịch phát sóng TV"},
+            {"Wait briefly on Home until EPG finishes downloading, then reopen.", "Tunggu sebentar di Utama sehingga EPG selesai dimuat turun, kemudian buka semula.", "انتظر قليلاً في الرئيسية حتى يكتمل تنزيل الدليل ثم أعد الفتح.", "ホーム画面で番組表の取得が完了するまでお待ちください。", "홈에서 EPG 다운로드가 완료될 때까지 잠시 후 다시 열어주세요.", "请在主页稍候片刻待节目表下载完成后重新打开。", "Vui lòng đợi ở Màn hình chính tải xong EPG rồi mở lại."},
+            {" shows today · Press Right to pick a show", " rancangan hari ini · Tekan Kanan untuk pilih", " برامج اليوم · اضغط يمين للاختيار", " 件の番組 · 右キーで番組を選択", "개 방송 · 오른쪽 키로 선택", " 个节目 · 按右键选择节目", " chương trình hôm nay · Nhấn Phải để chọn"},
+            {"ON AIR · Press OK to watch on Sparkle TV", "SEDANG BERSIARAN · OK untuk tonton di Sparkle TV", "يُبث الآن · موافق للمشاهدة في Sparkle TV", "放送中 · OK で Sparkle TV を開く", "방송 중 · OK로 Sparkle TV 시청", "正在播出 · 按确认在 Sparkle TV 观看", "ĐANG PHÁT · Nhấn OK để xem trên Sparkle TV"},
+            {"Upcoming · Press OK to set reminder", "Akan datang · OK untuk pasang peringatan", "قادم · موافق لضبط التذكير", "放送予定 · OK でリマインダー設定", "방송 예정 · OK로 알림 설정", "即将播出 · 按确认设置提醒", "Sắp chiếu · Nhấn OK để đặt lời nhắc"},
+            {"+ REMIND", "+ INGATKAN", "+ تذكير", "+ 通知", "+ 알림", "+ 提醒", "+ NHẮC"},
+            {"Reminder set: ", "Peringatan ditetapkan: ", "تم ضبط التذكير: ", "リマインダー設定: ", "알림 설정됨: ", "已设置提醒: ", "Đã đặt lời nhắc: "},
             {"s", "s", "ث", "秒", "초", "秒", "g"}
     };
 

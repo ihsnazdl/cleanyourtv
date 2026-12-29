@@ -324,17 +324,24 @@ public final class SystemMonitorActivity extends Activity {
 
         // 4. Ranked App List (Scrollable Liquid Glass Cards)
         FrameLayout listWrap = new FrameLayout(this);
-        listWrap.setClipChildren(false);
-        listWrap.setClipToPadding(false);
+        listWrap.setClipChildren(true);
+        listWrap.setClipToPadding(true);
+        listWrap.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        listWrap.setClipToOutline(true);
         listScroll = new ScrollView(this);
         listScroll.setVerticalScrollBarEnabled(false);
+        listScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        listScroll.setClipChildren(true);
+        listScroll.setClipToPadding(true);
+        listScroll.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        listScroll.setClipToOutline(true);
         listScroll.setVerticalFadingEdgeEnabled(true);
         listScroll.setFadingEdgeLength(dp(36));
         listScroll.setFocusable(false);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setClipChildren(false);
-        listBox.setClipToPadding(false);
+        listBox.setClipChildren(true);
+        listBox.setClipToPadding(true);
         listBox.setPadding(dp(6), dp(6), dp(14), dp(22));
         listScroll.addView(listBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
