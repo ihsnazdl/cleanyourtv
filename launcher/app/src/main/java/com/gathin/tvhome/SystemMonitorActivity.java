@@ -45,15 +45,6 @@ public final class SystemMonitorActivity extends Activity {
     private final Map<String, Drawable> iconCache = new HashMap<>();
     private float density;
     private int activeTab = 0;
-    // Screen Time range: 0=Hari Ini, 1=7 Hari, 2=14 Hari, 3=30 Hari, 4=Rentang Manual
-    private int screenRangeMode = 0;
-    private long customScreenStartMs = 0L;
-    private long customScreenEndMs = 0L;
-    private int customScreenStartDaysAgo = 7;
-    private int customScreenEndDaysAgo = 0;
-    private SystemMonitor.ScreenTimeResult customScreenResult;
-    private boolean screenQueryBusy;
-    private int screenQuerySeq = 0;
 
     // Quota range: 0=Hari Ini, 1=7 Hari, 2=14 Hari, 3=30 Hari, 4=Rentang Manual (customStartMs..customEndMs)
     private int quotaRangeMode = 3;
@@ -165,9 +156,7 @@ public final class SystemMonitorActivity extends Activity {
         btnRefresh = makePill(L("↻ Muat Ulang", "↻ Refresh"), () -> {
             statusTv.setText(L("Memperbarui...", "Refreshing..."));
             SystemMonitor.get(this).refreshIfNeeded(main, () -> {
-                if (activeTab == 0 && screenRangeMode != 0) {
-                    loadCustomScreenTimeRange();
-                } else if (activeTab == 2 && quotaRangeMode != 0 && quotaRangeMode != 3) {
+                if (activeTab == 2 && quotaRangeMode != 0 && quotaRangeMode != 3) {
                     loadCustomQuotaRange();
                 } else {
                     renderCurrent(false);
@@ -290,9 +279,9 @@ public final class SystemMonitorActivity extends Activity {
         View spacer = new View(this);
         tabRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        btnQuotaWindow = makePill("Periode: Hari Ini ▾", () -> showPeriodDialog(activeTab == 0));
+        btnQuotaWindow = makePill("Periode: 30 Hari ▾", this::showPeriodDialog);
         btnQuotaWindow.setId(View.generateViewId());
-        btnQuotaWindow.setVisibility(View.VISIBLE);
+        btnQuotaWindow.setVisibility(View.GONE);
         btnQuotaWindow.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
@@ -426,10 +415,10 @@ public final class SystemMonitorActivity extends Activity {
             styleTab(tabBtns[i], i == activeTab, tabBtns[i].hasFocus());
         }
         if (btnQuotaWindow != null) {
-            boolean showPeriod = (activeTab == 0 || activeTab == 2);
+            boolean showPeriod = (activeTab == 2);
             btnQuotaWindow.setVisibility(showPeriod ? View.VISIBLE : View.GONE);
             if (showPeriod) {
-                btnQuotaWindow.setText(activeTab == 0 ? screenRangeButtonLabel() : quotaRangeButtonLabel());
+                btnQuotaWindow.setText(quotaRangeButtonLabel());
             }
         }
         if (heroCard != null) {
@@ -465,38 +454,13 @@ public final class SystemMonitorActivity extends Activity {
         int accentCol;
         if (activeTab == 0) {
             accentCol = 0xFF38BDF8;
-            long totalSt;
-            int spanDays;
-            long earliestRec = s.earliestScreenRecordMs;
-            long reqStartMs = dayStartMs(0);
-            if (screenRangeMode == 0) {
-                totalSt = s.totalScreenTimeMs;
-                items = s.screenTimeApps;
-                spanDays = 1;
-                heroKicker.setText(L("WAKTU LAYAR · HARI INI", "SCREEN TIME · TODAY"));
-            } else if (customScreenResult != null) {
-                totalSt = customScreenResult.totalMs;
-                items = customScreenResult.apps;
-                spanDays = screenRangeSpanDays();
-                if (customScreenResult.earliestRecordMs > 0L) earliestRec = customScreenResult.earliestRecordMs;
-                reqStartMs = customScreenResult.startMs;
-                heroKicker.setText("WAKTU LAYAR · " + rangeHeaderLabel(screenRangeMode, customScreenStartMs, customScreenEndMs));
-            } else {
-                totalSt = 0L;
-                items = java.util.Collections.emptyList();
-                spanDays = screenRangeSpanDays();
-                heroKicker.setText("WAKTU LAYAR · " + rangeHeaderLabel(screenRangeMode, customScreenStartMs, customScreenEndMs));
-                if (!screenQueryBusy) loadCustomScreenTimeRange();
-            }
+            long totalSt = s.totalScreenTimeMs;
+            items = s.screenTimeApps;
+            heroKicker.setText(L("WAKTU LAYAR · HARI INI", "SCREEN TIME · TODAY"));
             heroKicker.setTextColor(accentCol);
-            heroMain.setText(screenQueryBusy && screenRangeMode != 0
-                    ? L("Memuat...", "Loading...") : SystemMonitor.formatDuration(totalSt));
-            String sinceNote = (screenRangeMode != 0 && earliestRec > 0L && earliestRec > reqStartMs + 3_600_000L)
-                    ? ("  ·  " + L("Riwayat STB sejak ", "STB log since ") + formatShortDateTime(earliestRec)
-                    + L(" (reset saat reboot · arsip lokal aktif)", " (resets on reboot · local log on)")) : "";
-            heroSub.setText(items.size() + L(" aplikasi aktif", " active apps") + sinceNote
-                    + L("  ·  OK Info App  ·  ◀ Periode", "  ·  OK App Info  ·  ◀ Period"));
-            setHeroProgress(Math.min(1f, totalSt / (float) (Math.max(1, spanDays) * 6L * 3_600_000L)), accentCol);
+            heroMain.setText(SystemMonitor.formatDuration(totalSt));
+            heroSub.setText(items.size() + L(" aplikasi aktif  ·  OK Info App", " active apps  ·  OK App Info"));
+            setHeroProgress(Math.min(1f, totalSt / (float) (6L * 3_600_000L)), accentCol);
             if (!items.isEmpty()) maxVal = Math.max(1L, items.get(0).primaryValue);
         } else if (activeTab == 1) {
             accentCol = 0xFFA855F7;
@@ -553,7 +517,7 @@ public final class SystemMonitorActivity extends Activity {
                 qNote = "  ·  " + L("Wi-Fi saja (LAN butuh root/Android 11+)", "Wi-Fi only (LAN needs root/Android 11+)");
             }
             heroSub.setText(items.size() + L(" aplikasi memakai internet", " apps using data") + qNote
-                    + L("  ·  OK Detail  ·  ◀ Periode", "  ·  OK Detail  ·  ◀ Period"));
+                    + L("  ·  OK Detail  ·  ▶ Periode", "  ·  OK Detail  ·  ▶ Period"));
             setHeroProgress(Math.min(1f, totalQ / (float) (20L * 1024L * 1024L * 1024L)), accentCol);
             if (!items.isEmpty()) maxVal = Math.max(1L, items.get(0).primaryValue);
         }
@@ -642,7 +606,11 @@ public final class SystemMonitorActivity extends Activity {
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (activeTab < 2) switchTab(activeTab + 1, true);
+                if (activeTab < 2) {
+                    switchTab(activeTab + 1, true);
+                } else if (btnQuotaWindow != null && btnQuotaWindow.getVisibility() == View.VISIBLE) {
+                    btnQuotaWindow.requestFocus();
+                }
                 return true;
             }
             return false;
@@ -720,10 +688,6 @@ public final class SystemMonitorActivity extends Activity {
         return row;
     }
 
-    private String screenRangeButtonLabel() {
-        return rangeButtonLabel(screenRangeMode, customScreenStartMs, customScreenEndMs);
-    }
-
     private String quotaRangeButtonLabel() {
         return rangeButtonLabel(quotaRangeMode, customQuotaStartMs, customQuotaEndMs);
     }
@@ -752,24 +716,9 @@ public final class SystemMonitorActivity extends Activity {
         }
     }
 
-    private int screenRangeSpanDays() {
-        switch (screenRangeMode) {
-            case 0: return 1;
-            case 1: return 7;
-            case 2: return 14;
-            case 3: return 30;
-            default: return Math.max(1, (customScreenStartDaysAgo - customScreenEndDaysAgo) + 1);
-        }
-    }
-
     private static String formatShortDate(long ms) {
         if (ms <= 0L) return "-";
         return new java.text.SimpleDateFormat("d MMM", new Locale("id", "ID")).format(new java.util.Date(ms));
-    }
-
-    private static String formatShortDateTime(long ms) {
-        if (ms <= 0L) return "-";
-        return new java.text.SimpleDateFormat("d MMM HH:mm", new Locale("id", "ID")).format(new java.util.Date(ms));
     }
 
     private static long dayStartMs(int daysAgo) {
@@ -791,53 +740,6 @@ public final class SystemMonitorActivity extends Activity {
         cal.set(java.util.Calendar.MILLISECOND, 999);
         cal.add(java.util.Calendar.DAY_OF_YEAR, -daysAgo);
         return cal.getTimeInMillis();
-    }
-
-    private void applyScreenRange(int mode, int startDaysAgo, int endDaysAgo) {
-        screenRangeMode = mode;
-        if (mode == 4) {
-            int s = Math.max(0, Math.min(90, Math.max(startDaysAgo, endDaysAgo)));
-            int e = Math.max(0, Math.min(s, Math.min(startDaysAgo, endDaysAgo)));
-            customScreenStartDaysAgo = s;
-            customScreenEndDaysAgo = e;
-            customScreenStartMs = dayStartMs(s);
-            customScreenEndMs = dayEndMs(e);
-        }
-        customScreenResult = null;
-        if (btnQuotaWindow != null && activeTab == 0) btnQuotaWindow.setText(screenRangeButtonLabel());
-        if (mode == 0) {
-            screenQueryBusy = false;
-            renderCurrent(true);
-        } else {
-            loadCustomScreenTimeRange();
-        }
-    }
-
-    private void loadCustomScreenTimeRange() {
-        long now = System.currentTimeMillis();
-        long start, end;
-        if (screenRangeMode == 1) {
-            start = dayStartMs(6);
-            end = now;
-        } else if (screenRangeMode == 2) {
-            start = dayStartMs(13);
-            end = now;
-        } else if (screenRangeMode == 3) {
-            start = dayStartMs(29);
-            end = now;
-        } else {
-            start = customScreenStartMs > 0L ? customScreenStartMs : dayStartMs(customScreenStartDaysAgo);
-            end = customScreenEndMs > 0L ? customScreenEndMs : dayEndMs(customScreenEndDaysAgo);
-        }
-        screenQueryBusy = true;
-        final int seq = ++screenQuerySeq;
-        renderCurrent(false);
-        SystemMonitor.get(this).queryScreenTimeRangeAsync(start, end, main, res -> {
-            if (isFinishing() || seq != screenQuerySeq) return;
-            screenQueryBusy = false;
-            customScreenResult = res;
-            renderCurrent(true);
-        });
     }
 
     private void applyQuotaRange(int mode, int startDaysAgo, int endDaysAgo) {
@@ -884,12 +786,12 @@ public final class SystemMonitorActivity extends Activity {
         });
     }
 
-    private void showPeriodDialog(boolean isScreen) {
-        final int curMode = isScreen ? screenRangeMode : quotaRangeMode;
-        final int accentCol = isScreen ? 0xFF38BDF8 : 0xFF4ADE80;
-        final int selTextCol = isScreen ? 0xFF7DD3FC : 0xFF86EFAC;
-        final int selBgCol = isScreen ? 0x2A38BDF8 : 0x2A34D399;
-        final int selStrokeCol = isScreen ? 0x8038BDF8 : 0x804ADE80;
+    private void showPeriodDialog() {
+        final int curMode = quotaRangeMode;
+        final int accentCol = 0xFF4ADE80;
+        final int selTextCol = 0xFF86EFAC;
+        final int selBgCol = 0x2A34D399;
+        final int selStrokeCol = 0x804ADE80;
 
         android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
@@ -915,10 +817,10 @@ public final class SystemMonitorActivity extends Activity {
         bg.setStroke(dp(1), 0x48FFFFFF);
         box.setBackground(bg);
 
-        TextView k = tv(isScreen ? "WAKTU LAYAR · RENTANG PERIODE" : "MONITOR KUOTA · RENTANG PERIODE", 10f, 600, accentCol);
+        TextView k = tv("MONITOR KUOTA · RENTANG PERIODE", 10f, 600, accentCol);
         k.setLetterSpacing(0.14f);
         box.addView(k);
-        TextView h = tv(isScreen ? "Pilih Periode Waktu Layar" : "Pilih Periode Pemakaian Data", 18.5f, 700, Color.WHITE);
+        TextView h = tv("Pilih Periode Pemakaian Data", 18.5f, 700, Color.WHITE);
         h.setPadding(0, dp(3), 0, dp(14));
         box.addView(h);
 
@@ -954,9 +856,7 @@ public final class SystemMonitorActivity extends Activity {
             b.setOnClickListener(v -> {
                 dlg.dismiss();
                 if (m == 4) {
-                    showManualRangeDialog(isScreen);
-                } else if (isScreen) {
-                    applyScreenRange(m, 0, 0);
+                    showManualRangeDialog();
                 } else {
                     applyQuotaRange(m, 0, 0);
                 }
@@ -981,16 +881,16 @@ public final class SystemMonitorActivity extends Activity {
         btns[focusIdx].post(btns[focusIdx]::requestFocus);
     }
 
-    private void showManualRangeDialog(boolean isScreen) {
-        final int accentCol = isScreen ? 0xFF38BDF8 : 0xFF4ADE80;
+    private void showManualRangeDialog() {
+        final int accentCol = 0xFF4ADE80;
         android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xD4040810));
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
-        int initStart = isScreen ? customScreenStartDaysAgo : customStartDaysAgo;
-        int initEnd = isScreen ? customScreenEndDaysAgo : customEndDaysAgo;
+        int initStart = customStartDaysAgo;
+        int initEnd = customEndDaysAgo;
         final int[] startAgo = {Math.max(1, initStart)};
         final int[] endAgo = {Math.max(0, Math.min(startAgo[0], initEnd))};
 
@@ -1012,7 +912,7 @@ public final class SystemMonitorActivity extends Activity {
         bg.setStroke(dp(1), 0x48FFFFFF);
         box.setBackground(bg);
 
-        TextView k = tv(isScreen ? "RENTANG MANUAL WAKTU LAYAR" : "RENTANG MANUAL KUOTA DATA", 10f, 600, accentCol);
+        TextView k = tv("RENTANG MANUAL KUOTA DATA", 10f, 600, accentCol);
         k.setLetterSpacing(0.14f);
         box.addView(k);
         TextView h = tv("Atur Tanggal Mulai & Akhir", 18.5f, 700, Color.WHITE);
@@ -1152,8 +1052,7 @@ public final class SystemMonitorActivity extends Activity {
         addMarginBtn(foot, bCancel, 10);
         TextView bApply = makePill("Terapkan Rentang", () -> {
             dlg.dismiss();
-            if (isScreen) applyScreenRange(4, startAgo[0], endAgo[0]);
-            else applyQuotaRange(4, startAgo[0], endAgo[0]);
+            applyQuotaRange(4, startAgo[0], endAgo[0]);
         });
         bApply.setId(View.generateViewId());
         foot.addView(bApply);

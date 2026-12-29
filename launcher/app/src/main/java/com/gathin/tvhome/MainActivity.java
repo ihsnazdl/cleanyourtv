@@ -3283,11 +3283,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         glassCardRect.set(r);
         glassTargetX = x;
         glassTargetY = y;
-        // Cinematic shelf: the highlight glows in the dock app's colour, plain white in the grid (and on the dock with
-        // cinematic_white_focus). app_glow: every tile. In a single row every tile is the dock's kind.
-        boolean coloured = (appGlow || cinematic && !cinematicWhiteFocus && (singleRow || position < COLUMNS)) && !festive;
-        int accent = coloured ? adapter.ambientColorAt(position) : 0;
-        if ((cinematic || appGlow) && !festive && accent != glassAccent) {
+        // Always tint the soft blurred gradient bloom with the focused app's own adaptive color
+        // (unless a festive theme overrides it).
+        int accent = festive ? festival.accentColor() : adapter.ambientColorAt(position);
+        if (accent != glassAccent) {
             glassAccent = accent;
             glass.setAccent(accent);
         }
@@ -3328,8 +3327,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Below the dock (or in a plain grid) the glow follows the tile without the big name; letting it
             // fade out left the grid on plain black.
             showGlowOnly(position);
-            // Scroll just enough so the whole glass (not only the tile) is visible.
-            revealRect.set(0, -(int) pad * 2, item.getWidth(), item.getHeight() + (int) pad);
+            // Scroll just enough so the tile and its soft edge remain visible without overshooting.
+            int revealPad = Math.min((int) pad, Math.round(18 * density));
+            revealRect.set(0, -revealPad * 2, item.getWidth(), item.getHeight() + revealPad);
             grid.requestChildRectangleOnScreen(item, revealRect, reducedMotion);
         }
     }
@@ -4447,10 +4447,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         glassCardW = card.getWidth();
         glassTargetX = x;
         glassTargetY = y;
-        int accent = channelIndex == -1 ? 0xFF38BDF8 : 0xFF60A5FA;
+        int accent = festive ? festival.accentColor() : resolveChannelGlowColor(card, channelIndex);
         if (accent != glassAccent) {
             glassAccent = accent;
             glass.setAccent(accent);
+        }
+        if (ambientGlow && accent != 0 && accent != ambientColor) {
+            if (advancedEffects) transitionAmbient(accent);
+            else {
+                ambient.animate().cancel();
+                setAmbient(accent);
+                ambient.setAlpha(1f);
+            }
         }
         if (!glassShown) {
             springX.cancel();
@@ -4493,6 +4501,59 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         glass.setTranslationY(y);
         glassTargetX = x;
         glassTargetY = y;
+        // Re-check adaptive color in case an async channel logo/poster just finished binding
+        if (!festive) {
+            int accent = resolveChannelGlowColor(activeChannelCard, activeChannelIndex);
+            if (accent != glassAccent) {
+                glassAccent = accent;
+                glass.setAccent(accent);
+            }
+        }
+    }
+
+    private final android.util.LruCache<String, Integer> channelGlowCache = new android.util.LruCache<>(96);
+
+    /** Samples an adaptive glow color from the focused channel's poster, live TV logo, or brand fallback. */
+    private int resolveChannelGlowColor(View card, int channelIndex) {
+        if (card == null) return 0xFF60A5FA;
+        TvChannels.Program p = null;
+        Object tag = card.getTag(R.id.programCard);
+        if (tag instanceof TvChannels.Program) p = (TvChannels.Program) tag;
+
+        ImageView poster = card.findViewById(R.id.programPoster);
+        Drawable posterDr = (poster != null && poster.getVisibility() == View.VISIBLE) ? poster.getDrawable() : null;
+        ImageView logo = card.findViewById(R.id.programChannelLogo);
+        Drawable logoDr = (logo != null && logo.getVisibility() == View.VISIBLE) ? logo.getDrawable() : null;
+
+        boolean hasBitmap = (posterDr != null || logoDr != null);
+        String cacheKey = (p != null ? (p.pkg + "|" + p.title + "|" + p.posterUri) : ("v:" + card.hashCode()))
+                + (hasBitmap ? "|img" : "|fb");
+        Integer cached = channelGlowCache.get(cacheKey);
+        if (cached != null) return cached;
+
+        int color = 0;
+        if (posterDr != null) {
+            color = AppAdapter.sampleGlowColor(posterDr);
+        } else if (logoDr != null) {
+            color = AppAdapter.sampleGlowColor(logoDr);
+        }
+        if (color == 0) {
+            // Brand / channel-name fallback until logo finishes loading
+            String pkg = p != null && p.pkg != null ? p.pkg : "";
+            String title = p != null && p.title != null ? p.title.toLowerCase(Locale.ROOT) : "";
+            if (pkg.contains("youtube")) color = 0xFFFF3B30;
+            else if (pkg.contains("netflix")) color = 0xFFE50914;
+            else if (pkg.contains("vidio")) color = 0xFFFB2C5A;
+            else if (pkg.contains("visionplus")) color = 0xFF22D3EE;
+            else if (pkg.contains("spotify")) color = 0xFF22C55E;
+            else if (title.contains("cnn") || title.contains("tvone") || title.contains("inews") || title.contains("rcti")) color = 0xFFEF4444;
+            else if (title.contains("kompas") || title.contains("metro") || title.contains("sctv") || title.contains("indosiar")) color = 0xFF3B82F6;
+            else if (title.contains("rtv") || title.contains("gtv") || title.contains("mnctv")) color = 0xFF8B5CF6;
+            else if (title.contains("trans") || title.contains("net") || title.contains("antv")) color = 0xFF14B8A6;
+            else color = channelIndex == -1 ? 0xFF38BDF8 : 0xFF60A5FA;
+        }
+        channelGlowCache.put(cacheKey, color);
+        return color;
     }
 
     private void animateWidgetSlide(View panel) {

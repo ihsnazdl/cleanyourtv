@@ -815,12 +815,99 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** A vivid colour sampled from the app's banner (or icon), cached per entry; a card's accent when it set one. */
     int ambientColorAt(int position) {
-        if (position < 0 || position >= items.size()) return 0xFF444444;
+        if (position < 0 || position >= items.size()) return 0xFF60A5FA;
         Entry e = items.get(position);
         if (e.ambient == 0) {
-            e.ambient = uniformTiles && e.banner == null ? dominantColor(e.icon) : vividColor(e.banner != null ? e.banner : e.icon);
+            Drawable src = e.banner != null ? e.banner : e.icon;
+            e.ambient = sampleGlowColor(src);
         }
         return e.ambient;
+    }
+
+    /**
+     * Extracts a rich, representative glow color from an app banner, icon, or TV channel logo/poster.
+     * Uses hue-bucketed saturation weighting so white/dark card plates never drown out a colored brand mark
+     * (e.g. Sparkle TV violet, YouTube/Netflix red, Vidio crimson, Vision+ cyan, CNN red, Kompas blue).
+     */
+    static int sampleGlowColor(Drawable live) {
+        if (live == null) return 0xFF60A5FA;
+        Bitmap bmp = null;
+        boolean ownsBmp = false;
+        try {
+            if (live instanceof android.graphics.drawable.BitmapDrawable) {
+                Bitmap b = ((android.graphics.drawable.BitmapDrawable) live).getBitmap();
+                if (b != null && !b.isRecycled() && b.getWidth() > 0 && b.getHeight() > 0) {
+                    bmp = Bitmap.createScaledBitmap(b, 28, 28, true);
+                    ownsBmp = (bmp != b);
+                }
+            }
+            if (bmp == null) {
+                Drawable d = live.getConstantState() != null ? live.getConstantState().newDrawable().mutate() : live;
+                Rect saved = new Rect(d.getBounds());
+                bmp = Bitmap.createBitmap(28, 28, Bitmap.Config.ARGB_8888);
+                ownsBmp = true;
+                Canvas c = new Canvas(bmp);
+                d.setBounds(0, 0, 28, 28);
+                d.draw(c);
+                d.setBounds(saved);
+            }
+            int w = bmp.getWidth();
+            int h = bmp.getHeight();
+            int[] px = new int[w * h];
+            bmp.getPixels(px, 0, w, 0, 0, w, h);
+
+            float[] binWeight = new float[12];
+            float[][] binRgb = new float[12][3];
+            float[] hsv = new float[3];
+            float totalWeight = 0f;
+            int bestPixel = 0;
+            float bestPixelScore = 0f;
+            for (int p : px) {
+                if (Color.alpha(p) < 120) continue;
+                Color.colorToHSV(p, hsv);
+                // Ignore neutral white, grey, and near-black background plates
+                if (hsv[1] < 0.14f || hsv[2] < 0.16f) continue;
+                int bin = ((int) (hsv[0] / 30f)) % 12;
+                float weight = hsv[1] * hsv[1] * Math.min(1f, hsv[2] * 1.25f);
+                binWeight[bin] += weight;
+                totalWeight += weight;
+                binRgb[bin][0] += Color.red(p) * weight;
+                binRgb[bin][1] += Color.green(p) * weight;
+                binRgb[bin][2] += Color.blue(p) * weight;
+                if (weight > bestPixelScore) {
+                    bestPixelScore = weight;
+                    bestPixel = p;
+                }
+            }
+            int picked;
+            if (totalWeight > 0.45f) {
+                int bestBin = 0;
+                for (int i = 1; i < 12; i++) {
+                    if (binWeight[i] > binWeight[bestBin]) bestBin = i;
+                }
+                float bw = binWeight[bestBin];
+                picked = Color.rgb(
+                        Math.round(binRgb[bestBin][0] / bw),
+                        Math.round(binRgb[bestBin][1] / bw),
+                        Math.round(binRgb[bestBin][2] / bw));
+            } else if (bestPixelScore > 0.04f) {
+                picked = bestPixel;
+            } else {
+                // Truly monochrome logo (pure white/black/grey): soft cool-silver ambient glow
+                return 0xFF94A3B8;
+            }
+            Color.colorToHSV(picked, hsv);
+            // Keep hue authentic while lifting saturation & luminance for a silky atmospheric bloom
+            hsv[1] = Math.max(0.48f, Math.min(0.94f, hsv[1] * 1.18f));
+            hsv[2] = Math.max(0.76f, Math.min(1.0f, hsv[2] * 1.15f));
+            return Color.HSVToColor(hsv);
+        } catch (Throwable ignored) {
+            return 0xFF60A5FA;
+        } finally {
+            if (ownsBmp && bmp != null && !bmp.isRecycled()) {
+                bmp.recycle();
+            }
+        }
     }
 
     /** Share of the tile height the icon takes in uniform_tiles mode (onCreateViewHolder). */
