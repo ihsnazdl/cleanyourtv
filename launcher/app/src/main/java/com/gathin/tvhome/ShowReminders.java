@@ -50,18 +50,25 @@ final class ShowReminders {
         final long triggerMs;
         final String timeLabel;
         final boolean autoSwitch;
+        /** Per-reminder pre-alert minutes before showtime: -1 = follow global, 0 = on-time only, 1..120 = manual. */
+        final int preMinutes;
 
         Item(int id, String title, String channel, long triggerMs, String timeLabel) {
-            this(id, title, channel, triggerMs, timeLabel, true);
+            this(id, title, channel, triggerMs, timeLabel, true, -1);
         }
 
         Item(int id, String title, String channel, long triggerMs, String timeLabel, boolean autoSwitch) {
+            this(id, title, channel, triggerMs, timeLabel, autoSwitch, -1);
+        }
+
+        Item(int id, String title, String channel, long triggerMs, String timeLabel, boolean autoSwitch, int preMinutes) {
             this.id = id;
             this.title = title;
             this.channel = channel;
             this.triggerMs = triggerMs;
             this.timeLabel = timeLabel;
             this.autoSwitch = autoSwitch;
+            this.preMinutes = preMinutes;
         }
     }
 
@@ -100,7 +107,8 @@ final class ShowReminders {
                         o.optString("channel", ""),
                         trig,
                         o.optString("timeLabel", ""),
-                        o.optBoolean("autoSwitch", PopupDurations.autoSwitchChannel(ctx))
+                        o.optBoolean("autoSwitch", PopupDurations.autoSwitchChannel(ctx)),
+                        o.has("preMinutes") ? o.optInt("preMinutes", -1) : -1
                 ));
             }
         } catch (Throwable ignored) {
@@ -111,8 +119,14 @@ final class ShowReminders {
     }
 
     static Item addFromText(Context ctx, String rawInput) {
-        Item parsed = parseNatural(rawInput, PopupDurations.autoSwitchChannel(ctx));
-        if (parsed == null) return null;
+        return addFromText(ctx, rawInput, PopupDurations.preReminderMin(ctx));
+    }
+
+    static Item addFromText(Context ctx, String rawInput, int preMinutes) {
+        Item base = parseNatural(rawInput, PopupDurations.autoSwitchChannel(ctx));
+        if (base == null) return null;
+        int clampedPre = preMinutes < 0 ? -1 : Math.max(0, Math.min(120, preMinutes));
+        Item parsed = new Item(base.id, base.title, base.channel, base.triggerMs, base.timeLabel, base.autoSwitch, clampedPre);
         List<Item> list = loadAll(ctx);
         list.add(parsed);
         Collections.sort(list, Comparator.comparingLong(a -> a.triggerMs));
@@ -144,7 +158,7 @@ final class ShowReminders {
         Item changed = null;
         for (Item it : list) {
             if (it.id == id) {
-                changed = new Item(it.id, it.title, it.channel, it.triggerMs, it.timeLabel, enabled);
+                changed = new Item(it.id, it.title, it.channel, it.triggerMs, it.timeLabel, enabled, it.preMinutes);
                 updated.add(changed);
             } else {
                 updated.add(it);
@@ -156,12 +170,35 @@ final class ShowReminders {
         return true;
     }
 
+    static boolean setPreMinutes(Context ctx, int id, int preMinutes) {
+        int clamped = Math.max(0, Math.min(120, preMinutes));
+        List<Item> list = loadAll(ctx);
+        List<Item> updated = new ArrayList<>(list.size());
+        Item changed = null;
+        for (Item it : list) {
+            if (it.id == id) {
+                changed = new Item(it.id, it.title, it.channel, it.triggerMs, it.timeLabel, it.autoSwitch, clamped);
+                updated.add(changed);
+            } else {
+                updated.add(it);
+            }
+        }
+        if (changed == null) return false;
+        saveList(ctx, updated);
+        scheduleAlarm(ctx, changed);
+        return true;
+    }
+
+    static int effectivePreMinutes(Context ctx, Item it) {
+        return (it != null && it.preMinutes >= 0) ? it.preMinutes : PopupDurations.preReminderMin(ctx);
+    }
+
     static void setAutoSwitchAll(Context ctx, boolean enabled) {
         List<Item> list = loadAll(ctx);
         if (list.isEmpty()) return;
         List<Item> updated = new ArrayList<>(list.size());
         for (Item it : list) {
-            updated.add(new Item(it.id, it.title, it.channel, it.triggerMs, it.timeLabel, enabled));
+            updated.add(new Item(it.id, it.title, it.channel, it.triggerMs, it.timeLabel, enabled, it.preMinutes));
         }
         saveList(ctx, updated);
         rescheduleAll(ctx);
@@ -195,6 +232,7 @@ final class ShowReminders {
                 o.put("triggerMs", it.triggerMs);
                 o.put("timeLabel", it.timeLabel);
                 o.put("autoSwitch", it.autoSwitch);
+                o.put("preMinutes", it.preMinutes);
                 arr.put(o);
             }
         } catch (Throwable ignored) {
@@ -214,8 +252,8 @@ final class ShowReminders {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
 
-        // 1. Pre-show alert ("Menjelang Tayang", default 5 minutes before start, configurable in Control Center)
-        int preMin = PopupDurations.preReminderMin(ctx);
+        // 1. Pre-show alert ("Menjelang Tayang" — manually configurable per reminder or globally!)
+        int preMin = effectivePreMinutes(ctx, it);
         if (preMin > 0) {
             long preAt = it.triggerMs - (preMin * 60_000L);
             if (preAt > now + 5_000L) {

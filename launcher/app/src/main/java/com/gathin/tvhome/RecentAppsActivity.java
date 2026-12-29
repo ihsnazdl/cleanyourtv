@@ -147,17 +147,17 @@ public class RecentAppsActivity extends Activity {
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xEA050911);
-        root.setClipChildren(true);
-        root.setClipToPadding(true);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
         root.setFocusable(false);
         root.setOnClickListener(v -> finish());
 
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setGravity(Gravity.CENTER_VERTICAL);
-        container.setPadding(dp(44), dp(34), dp(44), dp(30));
-        container.setClipChildren(true);
-        container.setClipToPadding(true);
+        container.setPadding(dp(44), dp(30), dp(44), dp(28));
+        container.setClipChildren(false);
+        container.setClipToPadding(false);
         container.setFocusable(false);
         container.setClickable(true);
         container.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
@@ -166,7 +166,9 @@ public class RecentAppsActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(4), 0, dp(4), dp(14));
+        top.setClipChildren(false);
+        top.setClipToPadding(false);
+        top.setPadding(dp(6), dp(6), dp(6), dp(14));
 
         FrameLayout iconBadge = new FrameLayout(this);
         int isz = dp(38);
@@ -242,7 +244,7 @@ public class RecentAppsActivity extends Activity {
         deckRow.setGravity(Gravity.CENTER_VERTICAL);
         deckRow.setClipChildren(false);
         deckRow.setClipToPadding(false);
-        deckRow.setPadding(dp(18), dp(22), dp(18), dp(26));
+        deckRow.setPadding(dp(26), dp(26), dp(26), dp(30));
         deckScroll.addView(deckRow);
         container.addView(deckScroll);
 
@@ -488,6 +490,8 @@ public class RecentAppsActivity extends Activity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
         box.setPadding(dp(24), dp(20), dp(24), dp(18));
         box.setClickable(true);
         GradientDrawable bg = new GradientDrawable(
@@ -507,7 +511,7 @@ public class RecentAppsActivity extends Activity {
             dlg.dismiss();
             launchApp(it);
         });
-        View bKill = makeDialogBtn("Tutup Proses Latar Belakang", 0xFFFCA5A5, () -> {
+        View bKill = makeDialogBtn("Tutup Paksa / Background (Root)", 0xFFFCA5A5, () -> {
             dlg.dismiss();
             dismissSingleApp(it);
         });
@@ -552,6 +556,21 @@ public class RecentAppsActivity extends Activity {
             ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
             if (am != null) am.killBackgroundProcesses(it.pkg);
         } catch (Throwable ignored) {}
+
+        // On rooted STB (Magisk/su), also execute true `am force-stop` asynchronously so services stop completely.
+        final String targetPkg = it.pkg;
+        final String targetLabel = it.label;
+        new Thread(() -> {
+            int rootRes = TvBooster.forceStopRoot(Collections.singletonList(targetPkg));
+            if (rootRes > 0) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        long avail = TvBooster.availMb(RecentAppsActivity.this);
+                        hintLabel.setText(targetLabel + " ditutup paksa (Root) · Sisa RAM " + avail + " MB");
+                    }
+                });
+            }
+        }, "tvhome-root-kill").start();
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         prefs.edit().putLong(KEY_CLEARED_PREFIX + it.pkg, System.currentTimeMillis()).apply();
@@ -600,14 +619,32 @@ public class RecentAppsActivity extends Activity {
 
     private void closeAllBackground() {
         int beforeCount = items.size();
+        final List<String> pkgsToForceStop = new ArrayList<>();
         try {
             ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-            if (am != null) {
-                for (RecentItem it : items) {
+            for (RecentItem it : items) {
+                pkgsToForceStop.add(it.pkg);
+                if (am != null) {
                     try { am.killBackgroundProcesses(it.pkg); } catch (Throwable ignored) {}
                 }
             }
         } catch (Throwable ignored) {}
+
+        // Execute batched root force-stop asynchronously so UI animation stays smooth and all processes truly stop.
+        if (!pkgsToForceStop.isEmpty()) {
+            new Thread(() -> {
+                int rootStopped = TvBooster.forceStopRoot(pkgsToForceStop);
+                if (rootStopped > 0) {
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            long avail = TvBooster.availMb(RecentAppsActivity.this);
+                            String msg = rootStopped + " aplikasi ditutup paksa (Root) · Memori tersedia: " + avail + " MB";
+                            hintLabel.setText(msg);
+                        }
+                    });
+                }
+            }, "tvhome-root-kill-all").start();
+        }
 
         TvBooster.Result res = TvBooster.boost(this);
         long now = System.currentTimeMillis();

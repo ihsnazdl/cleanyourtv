@@ -475,6 +475,7 @@ public class GeminiActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacksAndMessages(null);
         net.shutdownNow();
         super.onDestroy();
     }

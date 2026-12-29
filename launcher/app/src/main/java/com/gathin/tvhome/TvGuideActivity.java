@@ -63,6 +63,8 @@ public class TvGuideActivity extends Activity {
 
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
         root.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF0A1424, 0xFF06080E, 0xFF0E1B2A}
@@ -70,6 +72,8 @@ public class TvGuideActivity extends Activity {
 
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
         outer.setPadding(dp(44), dp(26), dp(44), dp(26));
 
         // Top Header
@@ -93,11 +97,15 @@ public class TvGuideActivity extends Activity {
         // 2-Pane Light Liquid Glass Content
         LinearLayout panes = new LinearLayout(this);
         panes.setOrientation(LinearLayout.HORIZONTAL);
+        panes.setClipChildren(false);
+        panes.setClipToPadding(false);
 
         // Left Pane: Channels
         LiquidGlassWidgetLayout leftCard = new LiquidGlassWidgetLayout(this);
         leftCard.setLiquidAccent(0x1C38BDF8, 0x0A818CF8, 0.22f);
         leftCard.setOrientation(LinearLayout.VERTICAL);
+        leftCard.setClipChildren(false);
+        leftCard.setClipToPadding(false);
         leftCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         chHdrLabel = label("DAFTAR CHANNEL", 10f, 600, 0xB8FFFFFF);
         chHdrLabel.setLetterSpacing(0.12f);
@@ -105,11 +113,17 @@ public class TvGuideActivity extends Activity {
         leftCard.addView(chHdrLabel);
 
         FrameLayout chWrap = new FrameLayout(this);
+        chWrap.setClipChildren(false);
+        chWrap.setClipToPadding(false);
         chScroll = new ScrollView(this);
         chScroll.setVerticalScrollBarEnabled(false);
+        chScroll.setClipChildren(true);
+        chScroll.setClipToPadding(true);
         channelList = new LinearLayout(this);
         channelList.setOrientation(LinearLayout.VERTICAL);
-        channelList.setPadding(0, 0, dp(8), 0);
+        channelList.setClipChildren(false);
+        channelList.setClipToPadding(false);
+        channelList.setPadding(dp(4), dp(6), dp(10), dp(8));
         chScroll.addView(channelList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         chWrap.addView(chScroll, new FrameLayout.LayoutParams(
@@ -126,6 +140,8 @@ public class TvGuideActivity extends Activity {
         LiquidGlassWidgetLayout rightCard = new LiquidGlassWidgetLayout(this);
         rightCard.setLiquidAccent(0x184ADE80, 0x0A38BDF8, 0.80f);
         rightCard.setOrientation(LinearLayout.VERTICAL);
+        rightCard.setClipChildren(false);
+        rightCard.setClipToPadding(false);
         rightCard.setPadding(dp(22), dp(16), dp(22), dp(16));
 
         selectedChannelHeader = label("Pilih Channel", 19f, 600, Color.WHITE);
@@ -135,11 +151,17 @@ public class TvGuideActivity extends Activity {
         rightCard.addView(selectedChannelSub);
 
         FrameLayout showWrap = new FrameLayout(this);
+        showWrap.setClipChildren(false);
+        showWrap.setClipToPadding(false);
         showScroll = new ScrollView(this);
         showScroll.setVerticalScrollBarEnabled(false);
+        showScroll.setClipChildren(true);
+        showScroll.setClipToPadding(true);
         showList = new LinearLayout(this);
         showList.setOrientation(LinearLayout.VERTICAL);
-        showList.setPadding(0, 0, dp(8), 0);
+        showList.setClipChildren(false);
+        showList.setClipToPadding(false);
+        showList.setPadding(dp(4), dp(6), dp(10), dp(8));
         showScroll.addView(showList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         showWrap.addView(showScroll, new FrameLayout.LayoutParams(

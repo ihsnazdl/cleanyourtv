@@ -45,7 +45,15 @@ public final class SystemMonitorActivity extends Activity {
     private final Map<String, Drawable> iconCache = new HashMap<>();
     private float density;
     private int activeTab = 0;
-    private boolean quota30Days = true;
+    // Quota range: 0=Hari Ini, 1=7 Hari, 2=14 Hari, 3=30 Hari, 4=Rentang Manual (customStartMs..customEndMs)
+    private int quotaRangeMode = 3;
+    private long customQuotaStartMs = 0L;
+    private long customQuotaEndMs = 0L;
+    private int customStartDaysAgo = 7;
+    private int customEndDaysAgo = 0;
+    private SystemMonitor.QuotaResult customQuotaResult;
+    private boolean quotaQueryBusy;
+    private int quotaQuerySeq = 0;
     private boolean renderedOnce = false;
 
     private TextView btnRefresh, btnBoost, btnBack;
@@ -83,6 +91,12 @@ public final class SystemMonitorActivity extends Activity {
         super.onPause();
     }
 
+    @Override
+    protected void onDestroy() {
+        main.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -100,6 +114,7 @@ public final class SystemMonitorActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setClipChildren(false);
         top.setClipToPadding(false);
+        top.setPadding(dp(4), dp(4), dp(4), dp(4));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.bottomMargin = dp(12);
@@ -120,7 +135,13 @@ public final class SystemMonitorActivity extends Activity {
 
         btnRefresh = makePill("↻ Muat Ulang", () -> {
             statusTv.setText("Memperbarui...");
-            SystemMonitor.get(this).refreshIfNeeded(main, () -> renderCurrent(false), true);
+            SystemMonitor.get(this).refreshIfNeeded(main, () -> {
+                if (activeTab == 2 && quotaRangeMode != 0 && quotaRangeMode != 3) {
+                    loadCustomQuotaRange();
+                } else {
+                    renderCurrent(false);
+                }
+            }, true);
         });
         btnRefresh.setId(View.generateViewId());
         addMarginBtn(top, btnRefresh, 8);
@@ -226,11 +247,7 @@ public final class SystemMonitorActivity extends Activity {
         View spacer = new View(this);
         tabRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        btnQuotaWindow = makePill("Periode: 30 Hari", () -> {
-            quota30Days = !quota30Days;
-            btnQuotaWindow.setText(quota30Days ? "Periode: 30 Hari" : "Periode: Hari Ini");
-            renderCurrent(true);
-        });
+        btnQuotaWindow = makePill("Periode: 30 Hari ▾", this::showQuotaPeriodDialog);
         btnQuotaWindow.setId(View.generateViewId());
         btnQuotaWindow.setVisibility(View.GONE);
         btnQuotaWindow.setOnKeyListener((v, keyCode, event) -> {
@@ -294,6 +311,8 @@ public final class SystemMonitorActivity extends Activity {
 
         // 4. Ranked App List (Scrollable Liquid Glass Cards)
         FrameLayout listWrap = new FrameLayout(this);
+        listWrap.setClipChildren(false);
+        listWrap.setClipToPadding(false);
         listScroll = new ScrollView(this);
         listScroll.setVerticalScrollBarEnabled(false);
         listScroll.setVerticalFadingEdgeEnabled(true);
@@ -301,7 +320,9 @@ public final class SystemMonitorActivity extends Activity {
         listScroll.setFocusable(false);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(dp(2), dp(2), dp(10), dp(18));
+        listBox.setClipChildren(false);
+        listBox.setClipToPadding(false);
+        listBox.setPadding(dp(6), dp(6), dp(14), dp(22));
         listScroll.addView(listBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         listWrap.addView(listScroll, new FrameLayout.LayoutParams(
@@ -411,12 +432,29 @@ public final class SystemMonitorActivity extends Activity {
             if (!items.isEmpty()) maxVal = Math.max(1L, items.get(0).primaryValue);
         } else {
             accentCol = 0xFF4ADE80;
-            long totalQ = quota30Days ? s.quota30dBytes : s.quotaTodayBytes;
-            items = quota30Days ? s.quota30dApps : s.quotaTodayApps;
-            heroKicker.setText(quota30Days ? "KUOTA DATA WI-FI · 30 HARI TERAKHIR" : "KUOTA DATA WI-FI · HARI INI");
+            long totalQ;
+            if (quotaRangeMode == 0) {
+                totalQ = s.quotaTodayBytes;
+                items = s.quotaTodayApps;
+                heroKicker.setText("KUOTA DATA WI-FI · HARI INI");
+            } else if (quotaRangeMode == 3) {
+                totalQ = s.quota30dBytes;
+                items = s.quota30dApps;
+                heroKicker.setText("KUOTA DATA WI-FI · 30 HARI TERAKHIR");
+            } else if (customQuotaResult != null) {
+                totalQ = customQuotaResult.totalBytes;
+                items = customQuotaResult.apps;
+                heroKicker.setText("KUOTA DATA WI-FI · " + quotaRangeHeaderLabel());
+            } else {
+                totalQ = 0L;
+                items = java.util.Collections.emptyList();
+                heroKicker.setText("KUOTA DATA WI-FI · " + quotaRangeHeaderLabel());
+                if (!quotaQueryBusy) loadCustomQuotaRange();
+            }
             heroKicker.setTextColor(accentCol);
-            heroMain.setText(SystemMonitor.formatBytes(totalQ));
-            heroSub.setText(items.size() + " aplikasi menggunakan internet  ·  OK Detail  ·  ◀ ▶ Ganti Tab");
+            heroMain.setText(quotaQueryBusy && quotaRangeMode != 0 && quotaRangeMode != 3
+                    ? "Memuat..." : SystemMonitor.formatBytes(totalQ));
+            heroSub.setText(items.size() + " aplikasi menggunakan internet  ·  OK Detail  ·  Tombol Periode untuk ubah rentang");
             setHeroProgress(Math.min(1f, totalQ / (float) (20L * 1024L * 1024L * 1024L)), accentCol);
             if (!items.isEmpty()) maxVal = Math.max(1L, items.get(0).primaryValue);
         }
@@ -581,6 +619,403 @@ public final class SystemMonitorActivity extends Activity {
         valTv.setPadding(dp(16), 0, 0, 0);
         row.addView(valTv);
         return row;
+    }
+
+    private String quotaRangeButtonLabel() {
+        switch (quotaRangeMode) {
+            case 0: return "Periode: Hari Ini ▾";
+            case 1: return "Periode: 7 Hari ▾";
+            case 2: return "Periode: 14 Hari ▾";
+            case 3: return "Periode: 30 Hari ▾";
+            default: return "Periode: " + formatShortDate(customQuotaStartMs) + "–" + formatShortDate(customQuotaEndMs) + " ▾";
+        }
+    }
+
+    private String quotaRangeHeaderLabel() {
+        switch (quotaRangeMode) {
+            case 0: return "HARI INI";
+            case 1: return "7 HARI TERAKHIR";
+            case 2: return "14 HARI TERAKHIR";
+            case 3: return "30 HARI TERAKHIR";
+            default: return (formatShortDate(customQuotaStartMs) + " – " + formatShortDate(customQuotaEndMs)).toUpperCase(Locale.ROOT);
+        }
+    }
+
+    private static String formatShortDate(long ms) {
+        if (ms <= 0L) return "-";
+        return new java.text.SimpleDateFormat("d MMM", new Locale("id", "ID")).format(new java.util.Date(ms));
+    }
+
+    private static long dayStartMs(int daysAgo) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        if (daysAgo > 0) cal.add(java.util.Calendar.DAY_OF_YEAR, -daysAgo);
+        return cal.getTimeInMillis();
+    }
+
+    private static long dayEndMs(int daysAgo) {
+        if (daysAgo <= 0) return System.currentTimeMillis();
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 23);
+        cal.set(java.util.Calendar.MINUTE, 59);
+        cal.set(java.util.Calendar.SECOND, 59);
+        cal.set(java.util.Calendar.MILLISECOND, 999);
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -daysAgo);
+        return cal.getTimeInMillis();
+    }
+
+    private void applyQuotaRange(int mode, int startDaysAgo, int endDaysAgo) {
+        quotaRangeMode = mode;
+        if (mode == 4) {
+            int s = Math.max(0, Math.min(90, Math.max(startDaysAgo, endDaysAgo)));
+            int e = Math.max(0, Math.min(s, Math.min(startDaysAgo, endDaysAgo)));
+            customStartDaysAgo = s;
+            customEndDaysAgo = e;
+            customQuotaStartMs = dayStartMs(s);
+            customQuotaEndMs = dayEndMs(e);
+        }
+        customQuotaResult = null;
+        if (btnQuotaWindow != null) btnQuotaWindow.setText(quotaRangeButtonLabel());
+        if (mode == 0 || mode == 3) {
+            quotaQueryBusy = false;
+            renderCurrent(true);
+        } else {
+            loadCustomQuotaRange();
+        }
+    }
+
+    private void loadCustomQuotaRange() {
+        long now = System.currentTimeMillis();
+        long start, end;
+        if (quotaRangeMode == 1) {
+            start = now - 7L * 86_400_000L;
+            end = now;
+        } else if (quotaRangeMode == 2) {
+            start = now - 14L * 86_400_000L;
+            end = now;
+        } else {
+            start = customQuotaStartMs > 0L ? customQuotaStartMs : dayStartMs(customStartDaysAgo);
+            end = customQuotaEndMs > 0L ? customQuotaEndMs : dayEndMs(customEndDaysAgo);
+        }
+        quotaQueryBusy = true;
+        final int seq = ++quotaQuerySeq;
+        renderCurrent(false);
+        SystemMonitor.get(this).queryQuotaRangeAsync(start, end, main, res -> {
+            if (isFinishing() || seq != quotaQuerySeq) return;
+            quotaQueryBusy = false;
+            customQuotaResult = res;
+            renderCurrent(true);
+        });
+    }
+
+    private void showQuotaPeriodDialog() {
+        android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xD4040810));
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        FrameLayout outer = new FrameLayout(this);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
+        outer.setOnClickListener(v -> dlg.dismiss());
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        box.setPadding(dp(26), dp(20), dp(26), dp(20));
+        box.setClickable(true);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xF80F1D2C, 0xF80A101D});
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x48FFFFFF);
+        box.setBackground(bg);
+
+        TextView k = tv("MONITOR KUOTA · RENTANG PERIODE", 10f, 600, 0xFF4ADE80);
+        k.setLetterSpacing(0.14f);
+        box.addView(k);
+        TextView h = tv("Pilih Periode Pemakaian Data", 18.5f, 700, Color.WHITE);
+        h.setPadding(0, dp(3), 0, dp(14));
+        box.addView(h);
+
+        String[] labels = {
+                "Hari Ini  (00:00 – Sekarang)",
+                "7 Hari Terakhir",
+                "14 Hari Terakhir",
+                "30 Hari Terakhir",
+                "Atur Rentang Manual (Tanggal & Jumlah Hari)..."
+        };
+        int[] modes = {0, 1, 2, 3, 4};
+        TextView[] btns = new TextView[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            final int m = modes[i];
+            boolean sel = (m == quotaRangeMode);
+            TextView b = tv((sel ? "✓  " : "    ") + labels[i], 13.5f, 600, sel ? 0xFF86EFAC : Color.WHITE);
+            b.setId(View.generateViewId());
+            b.setPadding(dp(16), dp(11), dp(16), dp(11));
+            b.setFocusable(true);
+            b.setClickable(true);
+            GradientDrawable idle = new GradientDrawable();
+            idle.setCornerRadius(dp(12));
+            idle.setColor(sel ? 0x2A34D399 : 0x1CFFFFFF);
+            idle.setStroke(dp(1), sel ? 0x804ADE80 : 0x2CFFFFFF);
+            GradientDrawable foc = new GradientDrawable();
+            foc.setCornerRadius(dp(12));
+            foc.setColor(0xF5FFFFFF);
+            b.setBackground(idle);
+            b.setOnFocusChangeListener((v, f) -> {
+                b.setBackground(f ? foc : idle);
+                b.setTextColor(f ? 0xFF0A0D14 : (sel ? 0xFF86EFAC : Color.WHITE));
+            });
+            b.setOnClickListener(v -> {
+                dlg.dismiss();
+                if (m == 4) {
+                    showManualQuotaRangeDialog();
+                } else {
+                    applyQuotaRange(m, 0, 0);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            box.addView(b, lp);
+            btns[i] = b;
+        }
+        for (int i = 0; i < btns.length; i++) {
+            btns[i].setNextFocusUpId(i > 0 ? btns[i - 1].getId() : btns[i].getId());
+            btns[i].setNextFocusDownId(i + 1 < btns.length ? btns[i + 1].getId() : btns[i].getId());
+            btns[i].setNextFocusLeftId(btns[i].getId());
+            btns[i].setNextFocusRightId(btns[i].getId());
+        }
+
+        outer.addView(box, new FrameLayout.LayoutParams(dp(490), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dlg.setContentView(outer);
+        dlg.show();
+        int focusIdx = Math.max(0, Math.min(btns.length - 1, quotaRangeMode));
+        btns[focusIdx].post(btns[focusIdx]::requestFocus);
+    }
+
+    private void showManualQuotaRangeDialog() {
+        android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xD4040810));
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        final int[] startAgo = {Math.max(1, customStartDaysAgo)};
+        final int[] endAgo = {Math.max(0, Math.min(startAgo[0], customEndDaysAgo))};
+
+        FrameLayout outer = new FrameLayout(this);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
+        outer.setOnClickListener(v -> dlg.dismiss());
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        box.setPadding(dp(26), dp(20), dp(26), dp(20));
+        box.setClickable(true);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xF80F1D2C, 0xF80A101D});
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x48FFFFFF);
+        box.setBackground(bg);
+
+        TextView k = tv("RENTANG MANUAL KUOTA DATA", 10f, 600, 0xFF4ADE80);
+        k.setLetterSpacing(0.14f);
+        box.addView(k);
+        TextView h = tv("Atur Tanggal Mulai & Akhir", 18.5f, 700, Color.WHITE);
+        h.setPadding(0, dp(2), 0, dp(4));
+        box.addView(h);
+
+        TextView summaryTv = tv("", 12f, 500, 0xCC7DD3FC);
+        summaryTv.setPadding(0, 0, 0, dp(12));
+        box.addView(summaryTv);
+
+        final TextView[] valStart = new TextView[1];
+        final TextView[] valEnd = new TextView[1];
+        Runnable syncLabels = () -> {
+            if (endAgo[0] > startAgo[0]) endAgo[0] = startAgo[0];
+            long sMs = dayStartMs(startAgo[0]);
+            long eMs = dayEndMs(endAgo[0]);
+            int spanDays = (startAgo[0] - endAgo[0]) + 1;
+            if (valStart[0] != null) {
+                valStart[0].setText(formatShortDate(sMs) + (startAgo[0] == 0 ? " (Hari ini)" : " (" + startAgo[0] + "h lalu)"));
+            }
+            if (valEnd[0] != null) {
+                valEnd[0].setText(formatShortDate(eMs) + (endAgo[0] == 0 ? " (Hari ini)" : " (" + endAgo[0] + "h lalu)"));
+            }
+            summaryTv.setText("Rentang terpilih: " + formatShortDate(sMs) + " – " + formatShortDate(eMs)
+                    + "  (" + spanDays + " hari)");
+        };
+
+        // Row 1: Dari Tanggal
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        r1.setGravity(Gravity.CENTER_VERTICAL);
+        r1.setClipChildren(false);
+        r1.setClipToPadding(false);
+        r1.setPadding(dp(14), dp(8), dp(14), dp(8));
+        GradientDrawable rbg1 = new GradientDrawable();
+        rbg1.setCornerRadius(dp(12));
+        rbg1.setColor(0x18FFFFFF);
+        rbg1.setStroke(dp(1), 0x26FFFFFF);
+        r1.setBackground(rbg1);
+        TextView l1 = tv("Dari Tanggal", 13f, 600, Color.WHITE);
+        l1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r1.addView(l1);
+        TextView sOlder = makePill("◀ Lebih Lama", () -> {
+            startAgo[0] = Math.min(90, startAgo[0] + 1);
+            syncLabels.run();
+        });
+        sOlder.setId(View.generateViewId());
+        r1.addView(sOlder);
+        valStart[0] = tv("", 12.5f, 700, 0xFF4ADE80);
+        valStart[0].setGravity(Gravity.CENTER);
+        valStart[0].setMinWidth(dp(142));
+        r1.addView(valStart[0]);
+        TextView sNewer = makePill("Lebih Baru ▶", () -> {
+            startAgo[0] = Math.max(0, startAgo[0] - 1);
+            if (endAgo[0] > startAgo[0]) endAgo[0] = startAgo[0];
+            syncLabels.run();
+        });
+        sNewer.setId(View.generateViewId());
+        r1.addView(sNewer);
+        LinearLayout.LayoutParams r1lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r1lp.bottomMargin = dp(8);
+        box.addView(r1, r1lp);
+
+        // Row 2: Sampai Tanggal
+        LinearLayout r2 = new LinearLayout(this);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        r2.setGravity(Gravity.CENTER_VERTICAL);
+        r2.setClipChildren(false);
+        r2.setClipToPadding(false);
+        r2.setPadding(dp(14), dp(8), dp(14), dp(8));
+        GradientDrawable rbg2 = new GradientDrawable();
+        rbg2.setCornerRadius(dp(12));
+        rbg2.setColor(0x18FFFFFF);
+        rbg2.setStroke(dp(1), 0x26FFFFFF);
+        r2.setBackground(rbg2);
+        TextView l2 = tv("Sampai Tanggal", 13f, 600, Color.WHITE);
+        l2.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r2.addView(l2);
+        TextView eOlder = makePill("◀ Lebih Lama", () -> {
+            endAgo[0] = Math.min(startAgo[0], endAgo[0] + 1);
+            syncLabels.run();
+        });
+        eOlder.setId(View.generateViewId());
+        r2.addView(eOlder);
+        valEnd[0] = tv("", 12.5f, 700, 0xFF7DD3FC);
+        valEnd[0].setGravity(Gravity.CENTER);
+        valEnd[0].setMinWidth(dp(142));
+        r2.addView(valEnd[0]);
+        TextView eNewer = makePill("Lebih Baru ▶", () -> {
+            endAgo[0] = Math.max(0, endAgo[0] - 1);
+            syncLabels.run();
+        });
+        eNewer.setId(View.generateViewId());
+        r2.addView(eNewer);
+        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2lp.bottomMargin = dp(10);
+        box.addView(r2, r2lp);
+
+        // Quick preset chips inside manual dialog (3h, 5h, 10h, 45h, 60h)
+        LinearLayout qRow = new LinearLayout(this);
+        qRow.setOrientation(LinearLayout.HORIZONTAL);
+        qRow.setGravity(Gravity.CENTER_VERTICAL);
+        qRow.setClipChildren(false);
+        qRow.setClipToPadding(false);
+        qRow.addView(tv("Cepat:", 11.5f, 600, 0xB8FFFFFF));
+        int[] qDays = {3, 5, 10, 45, 60};
+        TextView[] qBtns = new TextView[qDays.length];
+        for (int i = 0; i < qDays.length; i++) {
+            final int dd = qDays[i];
+            TextView qb = makePill(dd + " Hari", () -> {
+                startAgo[0] = dd - 1;
+                endAgo[0] = 0;
+                syncLabels.run();
+            });
+            qb.setId(View.generateViewId());
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            qlp.leftMargin = dp(7);
+            qRow.addView(qb, qlp);
+            qBtns[i] = qb;
+        }
+        LinearLayout.LayoutParams qrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qrlp.bottomMargin = dp(14);
+        box.addView(qRow, qrlp);
+
+        // Footer
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.END);
+        foot.setClipChildren(false);
+        foot.setClipToPadding(false);
+        TextView bCancel = makePill("Batal", dlg::dismiss);
+        bCancel.setId(View.generateViewId());
+        addMarginBtn(foot, bCancel, 10);
+        TextView bApply = makePill("Terapkan Rentang", () -> {
+            dlg.dismiss();
+            applyQuotaRange(4, startAgo[0], endAgo[0]);
+        });
+        bApply.setId(View.generateViewId());
+        foot.addView(bApply);
+        box.addView(foot);
+
+        // Explicit 4-way D-pad wiring
+        sOlder.setNextFocusUpId(sOlder.getId());
+        sOlder.setNextFocusDownId(eOlder.getId());
+        sOlder.setNextFocusLeftId(sOlder.getId());
+        sOlder.setNextFocusRightId(sNewer.getId());
+
+        sNewer.setNextFocusUpId(sNewer.getId());
+        sNewer.setNextFocusDownId(eNewer.getId());
+        sNewer.setNextFocusLeftId(sOlder.getId());
+        sNewer.setNextFocusRightId(sNewer.getId());
+
+        eOlder.setNextFocusUpId(sOlder.getId());
+        eOlder.setNextFocusDownId(qBtns[0].getId());
+        eOlder.setNextFocusLeftId(eOlder.getId());
+        eOlder.setNextFocusRightId(eNewer.getId());
+
+        eNewer.setNextFocusUpId(sNewer.getId());
+        eNewer.setNextFocusDownId(qBtns[qBtns.length - 1].getId());
+        eNewer.setNextFocusLeftId(eOlder.getId());
+        eNewer.setNextFocusRightId(eNewer.getId());
+
+        for (int i = 0; i < qBtns.length; i++) {
+            qBtns[i].setNextFocusUpId(i < 2 ? eOlder.getId() : eNewer.getId());
+            qBtns[i].setNextFocusDownId(bApply.getId());
+            qBtns[i].setNextFocusLeftId(i > 0 ? qBtns[i - 1].getId() : qBtns[i].getId());
+            qBtns[i].setNextFocusRightId(i + 1 < qBtns.length ? qBtns[i + 1].getId() : qBtns[i].getId());
+        }
+        bCancel.setNextFocusUpId(qBtns[0].getId());
+        bCancel.setNextFocusDownId(bCancel.getId());
+        bCancel.setNextFocusLeftId(bCancel.getId());
+        bCancel.setNextFocusRightId(bApply.getId());
+
+        bApply.setNextFocusUpId(qBtns[qBtns.length - 1].getId());
+        bApply.setNextFocusDownId(bApply.getId());
+        bApply.setNextFocusLeftId(bCancel.getId());
+        bApply.setNextFocusRightId(bApply.getId());
+
+        syncLabels.run();
+        outer.addView(box, new FrameLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dlg.setContentView(outer);
+        dlg.show();
+        sOlder.post(sOlder::requestFocus);
     }
 
     private void openAppInfo(String pkg) {

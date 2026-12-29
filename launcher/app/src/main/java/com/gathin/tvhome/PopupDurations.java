@@ -18,18 +18,18 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.Locale;
 
 /**
- * Central manual duration settings for ALL floating popups in CleanYourTV:
- * - Popup Umum (Boost RAM, Transfer File, Browser, Pesan HP)
- * - Popup Live Score (Gol / Kick-off / Tes Skor)
- * - Popup Pengingat Tayangan TV
- * - Popup Peringatan Gempa BMKG
- * - Popup Waktu Sholat (Launcher banner)
+ * Central manual duration settings for ALL floating popups AND rotating Home widgets in CleanYourTV:
+ * - Floating popups: Umum, Live Score, Pengingat TV, Gempa BMKG, Waktu Sholat
+ * - Widget slide rotations: Game Day (Sports), MovieHub (Katalog Film), Monitor TV
+ *   (Prayer Times already has its own slide duration setting inside PrayerHubActivity)
+ * - Pre-show reminder lead time (0..120 min) & global Auto-Switch Channel toggle
  */
 final class PopupDurations {
     private static final String PREFS = "tvhome_popup_durations_v1";
@@ -40,6 +40,9 @@ final class PopupDurations {
     private static final String K_PRAYER = "prayer_sec";
     private static final String K_PRE_REMINDER_MIN = "pre_reminder_min";
     private static final String K_AUTO_SWITCH = "auto_switch_channel";
+    private static final String K_SLIDE_SPORTS = "slide_sports_sec";
+    private static final String K_SLIDE_MOVIE = "slide_movie_sec";
+    private static final String K_SLIDE_MONITOR = "slide_monitor_sec";
 
     static final int DEF_GENERAL = 10;
     static final int DEF_LIVESCORE = 15;
@@ -48,9 +51,13 @@ final class PopupDurations {
     static final int DEF_PRAYER = 15;
     static final int DEF_PRE_REMINDER_MIN = 5;
     static final boolean DEF_AUTO_SWITCH = true;
+    static final int DEF_SLIDE_SPORTS = 8;
+    static final int DEF_SLIDE_MOVIE = 8;
+    static final int DEF_SLIDE_MONITOR = 9;
 
     private static final int[] CHOICES = {5, 8, 10, 15, 20, 30, 45, 60};
-    private static final int[] PRE_MIN_CHOICES = {0, 2, 3, 5, 10, 15, 30};
+    private static final int[] SLIDE_CHOICES = {0, 5, 8, 10, 12, 15, 20, 30, 45, 60};
+    private static final int[] PRE_MIN_CHOICES = {0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60};
 
     private PopupDurations() {}
 
@@ -58,33 +65,31 @@ final class PopupDurations {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    static int generalSec(Context ctx) {
-        return clamp(prefs(ctx).getInt(K_GENERAL, DEF_GENERAL));
-    }
+    static int generalSec(Context ctx) { return clamp(prefs(ctx).getInt(K_GENERAL, DEF_GENERAL)); }
+    static int liveScoreSec(Context ctx) { return clamp(prefs(ctx).getInt(K_LIVESCORE, DEF_LIVESCORE)); }
+    static int reminderSec(Context ctx) { return clamp(prefs(ctx).getInt(K_REMINDER, DEF_REMINDER)); }
+    static int bmkgSec(Context ctx) { return clamp(prefs(ctx).getInt(K_BMKG, DEF_BMKG)); }
+    static int prayerSec(Context ctx) { return clamp(prefs(ctx).getInt(K_PRAYER, DEF_PRAYER)); }
 
-    static int liveScoreSec(Context ctx) {
-        return clamp(prefs(ctx).getInt(K_LIVESCORE, DEF_LIVESCORE));
-    }
-
-    static int reminderSec(Context ctx) {
-        return clamp(prefs(ctx).getInt(K_REMINDER, DEF_REMINDER));
-    }
-
-    static int bmkgSec(Context ctx) {
-        return clamp(prefs(ctx).getInt(K_BMKG, DEF_BMKG));
-    }
-
-    static int prayerSec(Context ctx) {
-        return clamp(prefs(ctx).getInt(K_PRAYER, DEF_PRAYER));
-    }
+    /** Slide rotation seconds for Game Day widget (0 = Manual only). */
+    static int slideSportsSec(Context ctx) { return clampSlide(prefs(ctx).getInt(K_SLIDE_SPORTS, DEF_SLIDE_SPORTS)); }
+    /** Slide rotation seconds for MovieHub widget (0 = Manual only). */
+    static int slideMovieSec(Context ctx) { return clampSlide(prefs(ctx).getInt(K_SLIDE_MOVIE, DEF_SLIDE_MOVIE)); }
+    /** Slide rotation seconds for Monitor TV widget (0 = Manual only). */
+    static int slideMonitorSec(Context ctx) { return clampSlide(prefs(ctx).getInt(K_SLIDE_MONITOR, DEF_SLIDE_MONITOR)); }
 
     /** Minutes before showtime for the 1st "Menjelang Tayang" reminder popup (0 = off / only at start). */
     static int preReminderMin(Context ctx) {
         int v = prefs(ctx).getInt(K_PRE_REMINDER_MIN, DEF_PRE_REMINDER_MIN);
-        return Math.max(0, Math.min(60, v));
+        return Math.max(0, Math.min(120, v));
     }
 
-    /** Global default for auto-switching to the target channel/app when a TV show reminder starts. */
+    static void setPreReminderMin(Context ctx, int minutes) {
+        int clamped = Math.max(0, Math.min(120, minutes));
+        prefs(ctx).edit().putInt(K_PRE_REMINDER_MIN, clamped).apply();
+        try { ShowReminders.rescheduleAll(ctx.getApplicationContext()); } catch (Throwable ignored) {}
+    }
+
     static boolean autoSwitchChannel(Context ctx) {
         return prefs(ctx).getBoolean(K_AUTO_SWITCH, DEF_AUTO_SWITCH);
     }
@@ -93,7 +98,6 @@ final class PopupDurations {
         prefs(ctx).edit().putBoolean(K_AUTO_SWITCH, enabled).apply();
     }
 
-    /** Resolves duration for LiveScoreService.showCustomBanner based on popup category. */
     static int resolveBannerSec(Context ctx, String title) {
         String low = title == null ? "" : title.toLowerCase(Locale.ROOT);
         if (low.contains("gempa") || low.contains("bmkg")) return bmkgSec(ctx);
@@ -103,18 +107,10 @@ final class PopupDurations {
         return generalSec(ctx);
     }
 
-    static void saveAll(Context ctx, int general, int liveScore, int reminder, int bmkg, int prayer) {
-        saveAll(ctx, general, liveScore, reminder, bmkg, prayer, preReminderMin(ctx), autoSwitchChannel(ctx));
-    }
-
-    static void saveAll(Context ctx, int general, int liveScore, int reminder, int bmkg, int prayer, int preRemMin) {
-        saveAll(ctx, general, liveScore, reminder, bmkg, prayer, preRemMin, autoSwitchChannel(ctx));
-    }
-
     static void saveAll(Context ctx, int general, int liveScore, int reminder, int bmkg, int prayer,
-                        int preRemMin, boolean autoSwitch) {
+                        int preRemMin, boolean autoSwitch, int slideSports, int slideMovie, int slideMonitor) {
         int clampedPrayer = clamp(prayer);
-        int clampedPre = Math.max(0, Math.min(60, preRemMin));
+        int clampedPre = Math.max(0, Math.min(120, preRemMin));
         boolean prevAuto = autoSwitchChannel(ctx);
         prefs(ctx).edit()
                 .putInt(K_GENERAL, clamp(general))
@@ -124,15 +120,16 @@ final class PopupDurations {
                 .putInt(K_PRAYER, clampedPrayer)
                 .putInt(K_PRE_REMINDER_MIN, clampedPre)
                 .putBoolean(K_AUTO_SWITCH, autoSwitch)
+                .putInt(K_SLIDE_SPORTS, clampSlide(slideSports))
+                .putInt(K_SLIDE_MOVIE, clampSlide(slideMovie))
+                .putInt(K_SLIDE_MONITOR, clampSlide(slideMonitor))
                 .apply();
-        // Immediately sync configured prayer popup duration to the Prayer Times add-on
         try {
             android.content.Intent sync = new android.content.Intent("com.majnioui.tv.prayer.ACTION_SET_DURATION");
             sync.setPackage("com.majnioui.tv.prayer");
             sync.putExtra("duration_seconds", clampedPrayer);
             ctx.getApplicationContext().sendBroadcast(sync);
         } catch (Throwable ignored) {}
-        // Immediately re-sync all scheduled TV show reminders with the new pre-alert lead time & auto-switch!
         try {
             if (prevAuto != autoSwitch) {
                 ShowReminders.setAutoSwitchAll(ctx.getApplicationContext(), autoSwitch);
@@ -143,18 +140,17 @@ final class PopupDurations {
     }
 
     static String summary(Context ctx) {
-        int g = generalSec(ctx), ls = liveScoreSec(ctx), rm = reminderSec(ctx),
-                bm = bmkgSec(ctx), pr = prayerSec(ctx), pre = preReminderMin(ctx);
+        int g = generalSec(ctx), pre = preReminderMin(ctx), sm = slideMovieSec(ctx);
         String preTag = pre > 0 ? (" · H-" + pre + "m") : "";
-        String autoTag = autoSwitchChannel(ctx) ? " · Auto-TV" : "";
-        if (g == ls && ls == rm && rm == bm && bm == pr) {
-            return "Semua " + g + "d" + preTag + autoTag;
-        }
-        return "Umum " + g + "d · Skor " + ls + "d" + preTag + autoTag;
+        String slTag = sm > 0 ? (" · Slide " + sm + "d") : " · Slide Manual";
+        return "Popup " + g + "d" + slTag + preTag;
     }
 
-    private static int clamp(int sec) {
-        return Math.max(3, Math.min(120, sec));
+    private static int clamp(int sec) { return Math.max(3, Math.min(120, sec)); }
+    private static int clampSlide(int sec) { return sec <= 0 ? 0 : Math.max(3, Math.min(120, sec)); }
+
+    private static String fmtSlide(int sec) {
+        return sec <= 0 ? "Manual" : sec + " detik";
     }
 
     static void showDialog(Activity host, Runnable onSaved) {
@@ -167,24 +163,33 @@ final class PopupDurations {
             dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         }
 
+        // 0..4 = popup durations, 5..7 = widget slide durations (Game Day, MovieHub, Monitor TV), 8 = pre-reminder min
         final int[] vals = {
                 generalSec(host),
                 liveScoreSec(host),
                 reminderSec(host),
                 bmkgSec(host),
-                prayerSec(host)
+                prayerSec(host),
+                slideSportsSec(host),
+                slideMovieSec(host),
+                slideMonitorSec(host),
+                preReminderMin(host)
         };
-        final int[] preMinVal = {preReminderMin(host)};
         final boolean[] autoSwitchVal = {autoSwitchChannel(host)};
         final String[] titles = {
                 "Popup Umum (Boost RAM, File, Browser, Pesan)",
                 "Popup Live Score Bola",
                 "Popup Pengingat Tayangan TV",
                 "Popup Peringatan Gempa BMKG",
-                "Popup Waktu Sholat (Adzan & Tes)"
+                "Popup Waktu Sholat (Adzan & Tes)",
+                "Slide Widget Game Day (Jadwal & Skor)",
+                "Slide Widget MovieHub (Katalog Film)",
+                "Slide Widget Monitor TV (Screen/Storage/Kuota)",
+                "Pengingat Menjelang Tayang (Default H-menit)"
         };
         final int[] accentCols = {
-                0xFF7DD3FC, 0xFFFBBF24, 0xFFC084FC, 0xFFFB923C, 0xFF4ADE80
+                0xFF7DD3FC, 0xFFFBBF24, 0xFFC084FC, 0xFFFB923C, 0xFF4ADE80,
+                0xFFFBBF24, 0xFFF472B6, 0xFF38BDF8, 0xFFFDE047
         };
 
         FrameLayout outer = new FrameLayout(host);
@@ -195,44 +200,45 @@ final class PopupDurations {
         modal.setOrientation(LinearLayout.VERTICAL);
         modal.setClipChildren(false);
         modal.setClipToPadding(false);
-        modal.setPadding(dp(d, 26), dp(d, 14), dp(d, 26), dp(d, 14));
+        modal.setPadding(dp(d, 26), dp(d, 16), dp(d, 26), dp(d, 16));
         GradientDrawable modalBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF60F1D2C, 0xF60B111E}
-        );
+                new int[]{0xF60F1D2C, 0xF60B111E});
         modalBg.setCornerRadius(dp(d, 22));
         modalBg.setStroke(dp(d, 1), 0x48FFFFFF);
         modal.setBackground(modalBg);
 
-        TextView kicker = tv(host, "CONTROL CENTER · DURASI & PENGINGAT POPUP", 10f, 600, 0xFF7DD3FC);
+        TextView kicker = tv(host, "CONTROL CENTER · DURASI POPUP & SLIDE WIDGET", 10f, 600, 0xFF7DD3FC);
         kicker.setLetterSpacing(0.14f);
         modal.addView(kicker);
 
-        TextView hdr = tv(host, "Atur Lama Tampil Semua Popup", 18.5f, 700, Color.WHITE);
+        TextView hdr = tv(host, "Atur Durasi Popup, Slide Widget & Pengingat", 18.5f, 700, Color.WHITE);
         hdr.setPadding(0, dp(d, 2), 0, dp(d, 6));
         modal.addView(hdr);
 
-        // Quick "Setel Semua Sama" preset bar
+        // Quick preset bar for popups
         LinearLayout quickBar = new LinearLayout(host);
         quickBar.setOrientation(LinearLayout.HORIZONTAL);
         quickBar.setGravity(Gravity.CENTER_VERTICAL);
         quickBar.setClipChildren(false);
         quickBar.setClipToPadding(false);
-        quickBar.setPadding(0, dp(d, 2), 0, dp(d, 8));
+        quickBar.setPadding(dp(d, 2), dp(d, 3), dp(d, 2), dp(d, 8));
 
-        TextView qLbl = tv(host, "Setel Semua:", 11.5f, 600, 0xB8FFFFFF);
+        TextView qLbl = tv(host, "Popup Cepat:", 11.5f, 600, 0xB8FFFFFF);
         qLbl.setPadding(0, 0, dp(d, 10), 0);
         quickBar.addView(qLbl);
 
-        final TextView[] valViews = new TextView[5];
-        final TextView[] preValHolder = new TextView[1];
+        final TextView[] valViews = new TextView[9];
         final TextView[] autoBtnHolder = new TextView[1];
         Runnable refreshAll = () -> {
             for (int i = 0; i < 5; i++) {
                 if (valViews[i] != null) valViews[i].setText(vals[i] + " detik");
             }
-            if (preValHolder[0] != null) {
-                preValHolder[0].setText(preMinVal[0] <= 0 ? "Off (1x)" : preMinVal[0] + " menit");
+            for (int i = 5; i < 8; i++) {
+                if (valViews[i] != null) valViews[i].setText(fmtSlide(vals[i]));
+            }
+            if (valViews[8] != null) {
+                valViews[8].setText(vals[8] <= 0 ? "Off (Tepat)" : vals[8] + " menit");
             }
             if (autoBtnHolder[0] != null) {
                 autoBtnHolder[0].setText(autoSwitchVal[0] ? "AKTIF (ON)" : "MATI (OFF)");
@@ -247,7 +253,7 @@ final class PopupDurations {
         for (int i = 0; i < quickPresets.length; i++) {
             final int sec = quickPresets[i];
             TextView qb = makePill(host, d, sec + "d", () -> {
-                for (int k = 0; k < vals.length; k++) vals[k] = sec;
+                for (int k = 0; k < 5; k++) vals[k] = sec;
                 refreshAll.run();
             });
             qb.setId(View.generateViewId());
@@ -259,42 +265,82 @@ final class PopupDurations {
         }
         modal.addView(quickBar);
 
-        // 5 category rows + 6th row for Pre-Show Reminder Lead Time ("Menjelang Tayang")
-        final TextView[] minusBtns = new TextView[6];
-        final TextView[] plusBtns = new TextView[6];
-        for (int i = 0; i < 5; i++) {
+        // Scrollable rows container so all 10 settings fit comfortably on 1080p TV without clipping
+        FrameLayout scrollWrap = new FrameLayout(host);
+        ScrollView sv = new ScrollView(host);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setFocusable(false);
+        LinearLayout rowsBox = new LinearLayout(host);
+        rowsBox.setOrientation(LinearLayout.VERTICAL);
+        rowsBox.setClipChildren(false);
+        rowsBox.setClipToPadding(false);
+        rowsBox.setPadding(dp(d, 4), dp(d, 4), dp(d, 14), dp(d, 6));
+        sv.addView(rowsBox, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scrollWrap.addView(sv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(d, 326)));
+        GlassScrollBar.attach(scrollWrap, sv, 0, false);
+        modal.addView(scrollWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(d, 326)));
+
+        final TextView[] minusBtns = new TextView[9];
+        final TextView[] plusBtns = new TextView[9];
+
+        for (int i = 0; i < 9; i++) {
+            if (i == 5) {
+                TextView secHdr = tv(host, "DURASI PERGANTIAN SLIDE WIDGET (JADWAL SHOLAT DI PRAYER HUB)", 9.5f, 700, 0xFF7DD3FC);
+                secHdr.setLetterSpacing(0.11f);
+                secHdr.setPadding(dp(d, 4), dp(d, 8), 0, dp(d, 5));
+                rowsBox.addView(secHdr);
+            } else if (i == 8) {
+                TextView secHdr = tv(host, "PENGINGAT TAYANGAN TV", 9.5f, 700, 0xFFFDE047);
+                secHdr.setLetterSpacing(0.11f);
+                secHdr.setPadding(dp(d, 4), dp(d, 8), 0, dp(d, 5));
+                rowsBox.addView(secHdr);
+            }
             final int idx = i;
             LinearLayout row = new LinearLayout(host);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setClipChildren(false);
             row.setClipToPadding(false);
-            row.setPadding(dp(d, 14), dp(d, 4), dp(d, 14), dp(d, 4));
+            row.setPadding(dp(d, 14), dp(d, 5), dp(d, 14), dp(d, 5));
             GradientDrawable rbg = new GradientDrawable();
             rbg.setCornerRadius(dp(d, 12));
-            rbg.setColor(0x18FFFFFF);
-            rbg.setStroke(dp(d, 1), 0x24FFFFFF);
+            if (i >= 5 && i < 8) {
+                rbg.setColor(0x1E818CF8);
+                rbg.setStroke(dp(d, 1), 0x40A5B4FC);
+            } else if (i == 8) {
+                rbg.setColor(0x2238BDF8);
+                rbg.setStroke(dp(d, 1), 0x487DD3FC);
+            } else {
+                rbg.setColor(0x18FFFFFF);
+                rbg.setStroke(dp(d, 1), 0x24FFFFFF);
+            }
             row.setBackground(rbg);
 
-            TextView t = tv(host, titles[i], 12.5f, 600, Color.WHITE);
+            TextView t = tv(host, titles[i], 12.2f, 600, Color.WHITE);
             t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(t);
 
+            final int[] choiceArr = (i < 5) ? CHOICES : (i < 8 ? SLIDE_CHOICES : PRE_MIN_CHOICES);
             TextView minus = makePill(host, d, "−", () -> {
-                vals[idx] = stepChoice(CHOICES, vals[idx], -1);
+                vals[idx] = stepChoice(choiceArr, vals[idx], -1);
                 refreshAll.run();
             });
             minus.setId(View.generateViewId());
             row.addView(minus);
 
-            TextView vTv = tv(host, vals[i] + " detik", 13f, 700, accentCols[i]);
+            String initTxt = (i < 5) ? (vals[i] + " detik")
+                    : (i < 8 ? fmtSlide(vals[i]) : (vals[i] <= 0 ? "Off (Tepat)" : vals[i] + " menit"));
+            TextView vTv = tv(host, initTxt, 12.8f, 700, accentCols[i]);
             vTv.setGravity(Gravity.CENTER);
             vTv.setMinWidth(dp(d, 96));
             row.addView(vTv);
             valViews[i] = vTv;
 
             TextView plus = makePill(host, d, "+", () -> {
-                vals[idx] = stepChoice(CHOICES, vals[idx], 1);
+                vals[idx] = stepChoice(choiceArr, vals[idx], 1);
                 refreshAll.run();
             });
             plus.setId(View.generateViewId());
@@ -305,64 +351,17 @@ final class PopupDurations {
 
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = dp(d, 4);
-            modal.addView(row, rlp);
+            rlp.bottomMargin = dp(d, 5);
+            rowsBox.addView(row, rlp);
         }
 
-        // Row 6: Pengingat Menjelang Tayangan (Popup 1 sebelum acara mulai, default 5 menit)
-        LinearLayout preRow = new LinearLayout(host);
-        preRow.setOrientation(LinearLayout.HORIZONTAL);
-        preRow.setGravity(Gravity.CENTER_VERTICAL);
-        preRow.setClipChildren(false);
-        preRow.setClipToPadding(false);
-        preRow.setPadding(dp(d, 14), dp(d, 4), dp(d, 14), dp(d, 4));
-        GradientDrawable prbg = new GradientDrawable();
-        prbg.setCornerRadius(dp(d, 12));
-        prbg.setColor(0x2238BDF8);
-        prbg.setStroke(dp(d, 1), 0x487DD3FC);
-        preRow.setBackground(prbg);
-
-        LinearLayout preLeft = new LinearLayout(host);
-        preLeft.setOrientation(LinearLayout.VERTICAL);
-        preLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        preLeft.addView(tv(host, "Pengingat Menjelang Tayang (Popup ke-1)", 12.5f, 600, Color.WHITE));
-        preLeft.addView(tv(host, "Muncul 2x: menjelang tayang & tepat saat mulai", 10f, 400, 0xB8FFFFFF));
-        preRow.addView(preLeft);
-
-        TextView preMinus = makePill(host, d, "−", () -> {
-            preMinVal[0] = stepChoice(PRE_MIN_CHOICES, preMinVal[0], -1);
-            refreshAll.run();
-        });
-        preMinus.setId(View.generateViewId());
-        preRow.addView(preMinus);
-
-        TextView preTv = tv(host, preMinVal[0] <= 0 ? "Off (1x)" : preMinVal[0] + " menit", 13f, 700, 0xFFFDE047);
-        preTv.setGravity(Gravity.CENTER);
-        preTv.setMinWidth(dp(d, 96));
-        preRow.addView(preTv);
-        preValHolder[0] = preTv;
-
-        TextView prePlus = makePill(host, d, "+", () -> {
-            preMinVal[0] = stepChoice(PRE_MIN_CHOICES, preMinVal[0], 1);
-            refreshAll.run();
-        });
-        prePlus.setId(View.generateViewId());
-        preRow.addView(prePlus);
-
-        minusBtns[5] = preMinus;
-        plusBtns[5] = prePlus;
-        LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        prlp.bottomMargin = dp(d, 4);
-        modal.addView(preRow, prlp);
-
-        // Row 7: Auto-Pindah Channel saat Tayangan Dimulai
+        // Row 10: Auto-Pindah Channel saat Tayangan Dimulai
         LinearLayout autoRow = new LinearLayout(host);
         autoRow.setOrientation(LinearLayout.HORIZONTAL);
         autoRow.setGravity(Gravity.CENTER_VERTICAL);
         autoRow.setClipChildren(false);
         autoRow.setClipToPadding(false);
-        autoRow.setPadding(dp(d, 14), dp(d, 4), dp(d, 14), dp(d, 4));
+        autoRow.setPadding(dp(d, 14), dp(d, 6), dp(d, 14), dp(d, 6));
         GradientDrawable arbg = new GradientDrawable();
         arbg.setCornerRadius(dp(d, 12));
         arbg.setColor(0x2034D399);
@@ -372,7 +371,7 @@ final class PopupDurations {
         LinearLayout autoLeft = new LinearLayout(host);
         autoLeft.setOrientation(LinearLayout.VERTICAL);
         autoLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        autoLeft.addView(tv(host, "Auto-Pindah Channel saat Tayang", 12.5f, 600, Color.WHITE));
+        autoLeft.addView(tv(host, "Auto-Pindah Channel saat Tayang", 12.2f, 600, Color.WHITE));
         autoLeft.addView(tv(host, "Otomatis buka channel/app saat waktu tayang tiba (bisa diatur per jadwal)", 10f, 400, 0xB8FFFFFF));
         autoRow.addView(autoLeft);
 
@@ -394,11 +393,8 @@ final class PopupDurations {
         });
         autoBtnHolder[0] = autoToggleBtn;
         autoRow.addView(autoToggleBtn);
-
-        LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        arlp.bottomMargin = dp(d, 4);
-        modal.addView(autoRow, arlp);
+        rowsBox.addView(autoRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Footer buttons
         LinearLayout foot = new LinearLayout(host);
@@ -406,9 +402,10 @@ final class PopupDurations {
         foot.setGravity(Gravity.END);
         foot.setClipChildren(false);
         foot.setClipToPadding(false);
+        foot.setPadding(dp(d, 4), dp(d, 6), dp(d, 4), dp(d, 2));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        flp.topMargin = dp(d, 5);
+        flp.topMargin = dp(d, 6);
         foot.setLayoutParams(flp);
 
         TextView btnReset = makePill(host, d, "Default", () -> {
@@ -417,7 +414,10 @@ final class PopupDurations {
             vals[2] = DEF_REMINDER;
             vals[3] = DEF_BMKG;
             vals[4] = DEF_PRAYER;
-            preMinVal[0] = DEF_PRE_REMINDER_MIN;
+            vals[5] = DEF_SLIDE_SPORTS;
+            vals[6] = DEF_SLIDE_MOVIE;
+            vals[7] = DEF_SLIDE_MONITOR;
+            vals[8] = DEF_PRE_REMINDER_MIN;
             autoSwitchVal[0] = DEF_AUTO_SWITCH;
             refreshAll.run();
         });
@@ -435,8 +435,9 @@ final class PopupDurations {
         foot.addView(btnCancel, bclp);
 
         TextView btnSave = makePill(host, d, "Simpan & Terapkan", () -> {
-            saveAll(host, vals[0], vals[1], vals[2], vals[3], vals[4], preMinVal[0], autoSwitchVal[0]);
-            Toast.makeText(host, "Durasi popup disimpan (" + summary(host) + ")", Toast.LENGTH_SHORT).show();
+            saveAll(host, vals[0], vals[1], vals[2], vals[3], vals[4], vals[8], autoSwitchVal[0],
+                    vals[5], vals[6], vals[7]);
+            Toast.makeText(host, "Pengaturan disimpan (" + summary(host) + ")", Toast.LENGTH_SHORT).show();
             dlg.dismiss();
             if (onSaved != null) onSaved.run();
         });
@@ -444,18 +445,18 @@ final class PopupDurations {
         foot.addView(btnSave);
         modal.addView(foot);
 
-        // Explicit 4-way D-pad focus graph (zero leaks or jumps!)
+        // Explicit 4-way D-pad focus graph across all 9 stepped rows + autoToggle + footer
         for (int i = 0; i < quickBtns.length; i++) {
             quickBtns[i].setNextFocusUpId(quickBtns[i].getId());
             quickBtns[i].setNextFocusDownId(minusBtns[0].getId());
             quickBtns[i].setNextFocusLeftId(i > 0 ? quickBtns[i - 1].getId() : quickBtns[i].getId());
             quickBtns[i].setNextFocusRightId(i + 1 < quickBtns.length ? quickBtns[i + 1].getId() : quickBtns[i].getId());
         }
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 9; i++) {
             int upLeft = i > 0 ? minusBtns[i - 1].getId() : quickBtns[0].getId();
             int upRight = i > 0 ? plusBtns[i - 1].getId() : quickBtns[quickBtns.length - 1].getId();
-            int dnLeft = i + 1 < 6 ? minusBtns[i + 1].getId() : autoToggleBtn.getId();
-            int dnRight = i + 1 < 6 ? plusBtns[i + 1].getId() : autoToggleBtn.getId();
+            int dnLeft = i + 1 < 9 ? minusBtns[i + 1].getId() : autoToggleBtn.getId();
+            int dnRight = i + 1 < 9 ? plusBtns[i + 1].getId() : autoToggleBtn.getId();
             minusBtns[i].setNextFocusUpId(upLeft);
             minusBtns[i].setNextFocusDownId(dnLeft);
             minusBtns[i].setNextFocusLeftId(minusBtns[i].getId());
@@ -465,7 +466,7 @@ final class PopupDurations {
             plusBtns[i].setNextFocusLeftId(minusBtns[i].getId());
             plusBtns[i].setNextFocusRightId(plusBtns[i].getId());
         }
-        autoToggleBtn.setNextFocusUpId(plusBtns[5].getId());
+        autoToggleBtn.setNextFocusUpId(plusBtns[8].getId());
         autoToggleBtn.setNextFocusDownId(btnSave.getId());
         autoToggleBtn.setNextFocusLeftId(autoToggleBtn.getId());
         autoToggleBtn.setNextFocusRightId(autoToggleBtn.getId());
@@ -485,7 +486,7 @@ final class PopupDurations {
         btnSave.setNextFocusLeftId(btnCancel.getId());
         btnSave.setNextFocusRightId(btnSave.getId());
 
-        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(dp(d, 680), ViewGroup.LayoutParams.WRAP_CONTENT);
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(dp(d, 700), ViewGroup.LayoutParams.WRAP_CONTENT);
         mlp.gravity = Gravity.CENTER;
         outer.addView(modal, mlp);
 
@@ -516,7 +517,7 @@ final class PopupDurations {
     }
 
     private static TextView makePill(Context ctx, float d, String text, Runnable onClick) {
-        TextView btn = tv(ctx, text, 12.5f, 600, Color.WHITE);
+        TextView btn = tv(ctx, text, 12.2f, 600, Color.WHITE);
         btn.setPadding(dp(d, 14), dp(d, 6), dp(d, 14), dp(d, 6));
         btn.setFocusable(true);
         btn.setClickable(true);

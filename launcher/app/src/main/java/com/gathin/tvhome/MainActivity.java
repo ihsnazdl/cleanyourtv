@@ -312,7 +312,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private PrayerHome prayerHome;
     private View nowPlayingCard;
     private NowPlaying nowPlaying;
+    private View calendarHeader;
+    private View calendarFocusUnderline;
     private View weatherHeader;
+    private View weatherFocusUnderline;
     private ImageView weatherIcon;
     private TextView weatherTemp, weatherCond, weatherAqiBadge, weatherSub;
     private View weatherDivider;
@@ -716,7 +719,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // root fills the window with an opaque colour (Config keeps background_color opaque), so the window's own
         // black under it is a second full-screen fill on every frame for nothing. The starting window still uses
         // the theme's background, so launch looks the same.
-        getWindow().setBackgroundDrawable(null);
+        if (getWindow() != null) getWindow().setBackgroundDrawable(null);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
@@ -952,8 +955,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             racePanel.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    View top = firstTopButton();
-                    if (top != null) top.requestFocus();
+                    if (calendarHeader != null && calendarHeader.getVisibility() == View.VISIBLE) {
+                        calendarHeader.requestFocus();
+                    } else if (weatherHeader != null && weatherHeader.getVisibility() == View.VISIBLE) {
+                        weatherHeader.requestFocus();
+                    } else {
+                        View top = firstTopButton();
+                        if (top != null) top.requestFocus();
+                    }
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -1314,13 +1323,132 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 return false;
             });
         }
+        calendarHeader = findViewById(R.id.calendarHeader);
+        calendarFocusUnderline = findViewById(R.id.calendarFocusUnderline);
+        if (calendarFocusUnderline != null) {
+            GradientDrawable cbg = new GradientDrawable();
+            cbg.setCornerRadius(2f * density);
+            cbg.setColor(0xFFFFFFFF);
+            calendarFocusUnderline.setBackground(cbg);
+            calendarFocusUnderline.setScaleX(0.25f);
+            calendarFocusUnderline.setAlpha(0f);
+        }
+        if (calendarHeader != null) {
+            calendarHeader.setOnClickListener(v -> {
+                try { startActivity(new Intent(MainActivity.this, CalendarHubActivity.class)); }
+                catch (Throwable ignored) {}
+            });
+            calendarHeader.setOnFocusChangeListener((v, focused) -> {
+                if (focused) {
+                    hideGlass();
+                    stopSparklePreview();
+                }
+                if (calendarFocusUnderline != null) {
+                    calendarFocusUnderline.animate().cancel();
+                    calendarFocusUnderline.animate()
+                            .alpha(focused ? 1f : 0f)
+                            .scaleX(focused ? 1f : 0.25f)
+                            .setDuration(150L)
+                            .start();
+                }
+            });
+            calendarHeader.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (weatherHeader != null && weatherHeader.getVisibility() == View.VISIBLE && weatherHeader.requestFocus()) {
+                        v.playSoundEffect(SoundEffectConstants.NAVIGATION_RIGHT);
+                    } else {
+                        View firstTop = firstTopButton();
+                        if (firstTop != null && firstTop.requestFocus()) {
+                            v.playSoundEffect(SoundEffectConstants.NAVIGATION_RIGHT);
+                        }
+                    }
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (focusLastWidget()) {
+                        return true;
+                    } else if (sparkleShelf != null && sparkleShelf.getVisibility() == View.VISIBLE
+                            && sparkleShelfAdapter.getItemCount() > 0) {
+                        focusSparkleShelf();
+                    } else {
+                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                    }
+                    return true;
+                }
+                return false;
+            });
+        }
         weatherHeader = findViewById(R.id.weatherHeader);
+        weatherFocusUnderline = findViewById(R.id.weatherFocusUnderline);
         weatherIcon = findViewById(R.id.weatherIcon);
         weatherTemp = findViewById(R.id.weatherTemp);
         weatherCond = findViewById(R.id.weatherCond);
         weatherAqiBadge = findViewById(R.id.weatherAqiBadge);
         weatherSub = findViewById(R.id.weatherSub);
         weatherDivider = findViewById(R.id.weatherDivider);
+        if (weatherFocusUnderline != null) {
+            GradientDrawable ubg = new GradientDrawable();
+            ubg.setCornerRadius(2f * density);
+            ubg.setColor(0xFFFFFFFF);
+            weatherFocusUnderline.setBackground(ubg);
+            weatherFocusUnderline.setScaleX(0.25f);
+            weatherFocusUnderline.setAlpha(0f);
+        }
+        if (weatherHeader != null) {
+            weatherHeader.setOnClickListener(v -> {
+                try { startActivity(new Intent(MainActivity.this, WeatherForecastActivity.class)); }
+                catch (Throwable ignored) {}
+            });
+            weatherHeader.setOnLongClickListener(v -> {
+                BmkgQuakeMonitor.showLatestNow(MainActivity.this);
+                return true;
+            });
+            weatherHeader.setOnFocusChangeListener((v, focused) -> {
+                if (focused) {
+                    hideGlass();
+                    stopSparklePreview();
+                }
+                if (weatherFocusUnderline != null) {
+                    weatherFocusUnderline.animate().cancel();
+                    weatherFocusUnderline.animate()
+                            .alpha(focused ? 1f : 0f)
+                            .scaleX(focused ? 1f : 0.25f)
+                            .setDuration(150L)
+                            .start();
+                }
+            });
+            weatherHeader.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (calendarHeader != null && calendarHeader.getVisibility() == View.VISIBLE && calendarHeader.requestFocus()) {
+                        v.playSoundEffect(SoundEffectConstants.NAVIGATION_LEFT);
+                    }
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    View firstTop = firstTopButton();
+                    if (firstTop != null && firstTop.requestFocus()) {
+                        v.playSoundEffect(SoundEffectConstants.NAVIGATION_RIGHT);
+                    }
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (focusLastWidget()) {
+                        return true;
+                    } else if (sparkleShelf != null && sparkleShelf.getVisibility() == View.VISIBLE
+                            && sparkleShelfAdapter.getItemCount() > 0) {
+                        focusSparkleShelf();
+                    } else {
+                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                    }
+                    return true;
+                }
+                return false;
+            });
+        }
         weatherHome = new WeatherHome(this, handler, this::updateWeatherHeader);
         tvChannels = new TvChannels(this, handler);
         sparkleShelf = findViewById(R.id.sparkleShelf);
@@ -1791,6 +1919,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             @Override public void openPopupDurations() {
                 handler.postDelayed(() -> PopupDurations.showDialog(MainActivity.this, () -> {
                     if (controlCenter != null) controlCenter.refreshDynamicInfo();
+                    movieSlideChangedAtMs = SystemClock.elapsedRealtime();
+                    monitorSlideChangedAtMs = SystemClock.elapsedRealtime();
+                    rotationStart = SystemClock.elapsedRealtime();
+                    updateMoviePanel();
+                    updateMonitorPanel();
+                    updateSportsPanel();
                 }), 180L);
             }
             @Override public String channelSourcesSummary() {
@@ -1898,6 +2032,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                             topButtonsRoot.playSoundEffect(dir > 0
                                     ? SoundEffectConstants.NAVIGATION_RIGHT
                                     : SoundEffectConstants.NAVIGATION_LEFT);
+                        }
+                    } else if (dir < 0 && idx == 0) {
+                        View leftTarget = (weatherHeader != null && weatherHeader.getVisibility() == View.VISIBLE)
+                                ? weatherHeader
+                                : ((calendarHeader != null && calendarHeader.getVisibility() == View.VISIBLE) ? calendarHeader : null);
+                        if (leftTarget != null && leftTarget.requestFocus()) {
+                            topButtonsRoot.playSoundEffect(SoundEffectConstants.NAVIGATION_LEFT);
                         }
                     }
                 }
@@ -4420,7 +4561,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             list.setClipToPadding(false);
             int padH = Math.round(8 * density);
             int padV = Math.round(6 * density);
-            list.setPadding(padH, padV, padH, padV);
+            list.setPadding(padH, padV, Math.round(14 * density), padV);
 
             Runnable[] rebuildRef = new Runnable[1];
             int[] restoreFocus = new int[]{-1, 0}; // [rowIdx, col: 0=card, 1=up, 2=down]
@@ -4446,6 +4587,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     LinearLayout wrap = new LinearLayout(this);
                     wrap.setOrientation(LinearLayout.HORIZONTAL);
                     wrap.setGravity(Gravity.CENTER_VERTICAL);
+                    wrap.setClipChildren(false);
+                    wrap.setClipToPadding(false);
                     wrap.setFocusable(false);
                     wrap.setClipChildren(false);
                     wrap.setClipToPadding(false);
@@ -4647,11 +4790,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
             rebuildRef[0].run();
             sv.addView(list);
+            FrameLayout svWrap = new FrameLayout(this);
+            svWrap.setClipChildren(false);
+            svWrap.setClipToPadding(false);
+            svWrap.addView(sv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            GlassScrollBar.attach(svWrap, sv, 0, false);
             int maxListH = Math.min(Math.round(310 * density), Math.round((apps.size() * 54 + 16) * density));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, maxListH);
             slp.bottomMargin = Math.round(4 * density);
-            box.addView(sv, slp);
+            box.addView(svWrap, slp);
         }
         done.setText("Selesai");
         done.setGravity(Gravity.CENTER);
@@ -5862,17 +6011,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void applyWeatherContrast() {
         if (weatherHeader == null) return;
-        if (rightSideLight) {
-            if (weatherTemp != null) { weatherTemp.setTextColor(0xFA0B0F17); weatherTemp.setShadowLayer(0f, 0f, 0f, 0); }
-            if (weatherCond != null) { weatherCond.setTextColor(0xD80B0F17); weatherCond.setShadowLayer(0f, 0f, 0f, 0); }
-            if (weatherSub != null) { weatherSub.setTextColor(0xB00B0F17); weatherSub.setShadowLayer(0f, 0f, 0f, 0); }
-            if (weatherDivider != null) weatherDivider.setBackgroundColor(0x440B0F17);
-        } else {
-            if (weatherTemp != null) { weatherTemp.setTextColor(0xFFFFFFFF); weatherTemp.setShadowLayer(6f, 0f, 1.5f, 0xE6000000); }
-            if (weatherCond != null) { weatherCond.setTextColor(0xF2FFFFFF); weatherCond.setShadowLayer(5f, 0f, 1.5f, 0xD9000000); }
-            if (weatherSub != null) { weatherSub.setTextColor(0xD9FFFFFF); weatherSub.setShadowLayer(5f, 0f, 1.5f, 0xCC000000); }
-            if (weatherDivider != null) weatherDivider.setBackgroundColor(0x55FFFFFF);
-        }
+        // Keep stable, high-contrast crisp white typography over the top scrim (never flickers between light/dark)
+        if (weatherTemp != null) { weatherTemp.setTextColor(0xFFFFFFFF); weatherTemp.setShadowLayer(6f, 0f, 1.5f, 0xE6000000); }
+        if (weatherCond != null) { weatherCond.setTextColor(0xF2FFFFFF); weatherCond.setShadowLayer(5f, 0f, 1.5f, 0xD9000000); }
+        if (weatherSub != null) { weatherSub.setTextColor(0xD9FFFFFF); weatherSub.setShadowLayer(5f, 0f, 1.5f, 0xCC000000); }
+        if (weatherDivider != null) weatherDivider.setBackgroundColor(0x55FFFFFF);
     }
 
     private void updateWeatherHeader() {
@@ -5886,14 +6029,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (weatherIcon != null) {
             int res = WeatherHome.iconRes(d);
             weatherIcon.setImageResource(res);
-            int tint;
-            if (rightSideLight) {
-                tint = res == R.drawable.ic_weather_sun ? 0xFFD97706
-                        : (res == R.drawable.ic_weather_rain ? 0xFF2563EB : 0xFF334155);
-            } else {
-                tint = res == R.drawable.ic_weather_sun ? 0xFFFBBF24
-                        : (res == R.drawable.ic_weather_rain ? 0xFF60A5FA : 0xFFE2E8F0);
-            }
+            int tint = res == R.drawable.ic_weather_sun ? 0xFFFBBF24
+                    : (res == R.drawable.ic_weather_rain ? 0xFF60A5FA : 0xFFE2E8F0);
             weatherIcon.setColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN);
         }
         if (weatherTemp != null) {
@@ -5910,10 +6047,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 int aqiCol = KeylessWeatherClient.aqiColor(d.usAqi);
                 GradientDrawable bg = new GradientDrawable();
                 bg.setCornerRadius(6f * density);
-                bg.setColor((aqiCol & 0x00FFFFFF) | (rightSideLight ? 0x26000000 : 0x2E000000));
+                bg.setColor((aqiCol & 0x00FFFFFF) | 0x2E000000);
                 bg.setStroke(Math.max(1, Math.round(density)), (aqiCol & 0x00FFFFFF) | 0x99000000);
                 weatherAqiBadge.setBackground(bg);
-                weatherAqiBadge.setTextColor(rightSideLight ? 0xFF0F172A : aqiCol);
+                weatherAqiBadge.setTextColor(aqiCol);
                 weatherAqiBadge.setText("AQI " + d.usAqi);
                 weatherAqiBadge.setVisibility(View.VISIBLE);
             } else {
@@ -6135,8 +6272,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         String pKey = prayerSlide + "|" + nextIdx;
         boolean prayerSlideChanged = !lastPrayerSlideKey.isEmpty() && !lastPrayerSlideKey.equals(pKey);
         lastPrayerSlideKey = pKey;
-        boolean darkInk = rightSideLight;
-        int accent = rightAccentColor;
+        // Keep Prayer Times widget typography & accent 100% consistent with Game Day / Movie / Monitor widgets
+        // (never flips between dark/light/gold/green when moving focus across app tiles!)
+        boolean darkInk = false;
+        int accent = 0xFF4ADE80;
         // Now Playing now has its own dedicated widget slot in widgetRow, so Prayer Times
         // always stays in its own clean card and the old overlapping prayerCompact bar stays hidden.
         if (prayerCompact != null) prayerCompact.setVisibility(View.GONE);
@@ -6329,10 +6468,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         showMoviePager(movies.size(), movieCardIndex);
         moviePanel.setVisibility(View.VISIBLE);
-        if (movies.size() > 1 && !stopped) {
+        int movieSlideSec = PopupDurations.slideMovieSec(this);
+        if (movies.size() > 1 && !stopped && movieSlideSec > 0) {
             long nowEl = SystemClock.elapsedRealtime();
             if (movieSlideChangedAtMs <= 0L) movieSlideChangedAtMs = nowEl;
-            long remaining = Math.max(250L, 8000L - Math.max(0L, nowEl - movieSlideChangedAtMs));
+            long durMs = movieSlideSec * 1000L;
+            long remaining = Math.max(250L, durMs - Math.max(0L, nowEl - movieSlideChangedAtMs));
             handler.postDelayed(movieRotateTick, remaining);
         }
     }
@@ -6443,10 +6584,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         showMonitorPager(monitorSlide, col);
         monitorPanel.setVisibility(View.VISIBLE);
-        if (!stopped) {
+        int monSlideSec = PopupDurations.slideMonitorSec(this);
+        if (!stopped && monSlideSec > 0) {
             long nowEl = SystemClock.elapsedRealtime();
             if (monitorSlideChangedAtMs <= 0L) monitorSlideChangedAtMs = nowEl;
-            long remaining = Math.max(250L, 9000L - Math.max(0L, nowEl - monitorSlideChangedAtMs));
+            long durMs = monSlideSec * 1000L;
+            long remaining = Math.max(250L, durMs - Math.max(0L, nowEl - monitorSlideChangedAtMs));
             handler.postDelayed(monitorRotateTick, remaining);
         }
     }
@@ -6625,10 +6768,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
             }
         }
-        int seconds = gameDay.turnSeconds();
+        int cfgSeconds = PopupDurations.slideSportsSec(this);
+        int seconds = cfgSeconds > 0 ? cfgSeconds : 0;
         long since = SystemClock.elapsedRealtime() - rotationStart;
         sportsTurnCount = turns.size();
-        int baseOn = GameDay.current(turns.size(), since, seconds);
+        int baseOn = seconds > 0 ? GameDay.current(turns.size(), since, seconds) : 0;
         int on = ((baseOn + sportsManualOffset) % turns.size() + turns.size()) % turns.size();
         GameDay.Turn t = turns.get(on);
         String sKey = t.calendar + "|" + t.topLine;
@@ -6740,7 +6884,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             racePanel.setVisibility(View.VISIBLE);
         }
         showPager(turns.size(), on);
-        if (turns.size() > 1 && !stopped) handler.postDelayed(turnTick, GameDay.delayToNextTurn(since, seconds));
+        if (turns.size() > 1 && !stopped && seconds > 0) handler.postDelayed(turnTick, GameDay.delayToNextTurn(since, seconds));
         if (anyLive && !stopped) handler.postDelayed(liveScoreTick, 15_000L);
     }
 

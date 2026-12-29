@@ -59,6 +59,20 @@ final class SystemMonitor {
         }
     }
 
+    static final class QuotaResult {
+        final long totalBytes;
+        final List<AppStat> apps;
+        final long startMs;
+        final long endMs;
+
+        QuotaResult(long totalBytes, List<AppStat> apps, long startMs, long endMs) {
+            this.totalBytes = totalBytes;
+            this.apps = apps;
+            this.startMs = startMs;
+            this.endMs = endMs;
+        }
+    }
+
     static final class Snapshot {
         final boolean usageAccessGranted;
         final long totalScreenTimeMs;
@@ -130,6 +144,73 @@ final class SystemMonitor {
                 loading = false;
             }
         });
+    }
+
+    /** Queries real Wi-Fi/Ethernet quota for any custom [startMs, endMs] window on background thread. */
+    void queryQuotaRangeAsync(long startMs, long endMs, Handler main, java.util.function.Consumer<QuotaResult> cb) {
+        if (io.isShutdown() || cb == null) return;
+        io.execute(() -> {
+            List<AppStat> out = new ArrayList<>();
+            long total = 0L;
+            try {
+                if (hasUsageAccess(appCtx) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PackageManager pm = appCtx.getPackageManager();
+                    String selfPkg = appCtx.getPackageName();
+                    Map<String, String> appLabels = new HashMap<>();
+                    Map<Integer, String> uidToPkg = new HashMap<>();
+                    buildAppMaps(pm, selfPkg, appLabels, uidToPkg, null);
+                    total = collectNetworkRange(appCtx, startMs, endMs, uidToPkg, appLabels, selfPkg, out);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "queryQuotaRange failed: " + t);
+            }
+            QuotaResult res = new QuotaResult(total, out, startMs, endMs);
+            if (main != null) main.post(() -> cb.accept(res));
+            else cb.accept(res);
+        });
+    }
+
+    private static void buildAppMaps(PackageManager pm, String selfPkg,
+                                     Map<String, String> appLabels,
+                                     Map<Integer, String> uidToPkg,
+                                     Set<String> userPkgs) {
+        Intent[] intents = {
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        };
+        for (Intent q : intents) {
+            try {
+                List<ResolveInfo> ris = pm.queryIntentActivities(q, 0);
+                if (ris == null) continue;
+                for (ResolveInfo ri : ris) {
+                    if (ri.activityInfo == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (pkg == null || pkg.isEmpty() || pkg.equals(selfPkg)) continue;
+                    if (userPkgs != null) userPkgs.add(pkg);
+                    if (!appLabels.containsKey(pkg)) {
+                        CharSequence l = ri.loadLabel(pm);
+                        appLabels.put(pkg, l == null || l.length() == 0 ? pkg : l.toString().trim());
+                    }
+                    try {
+                        ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                        uidToPkg.putIfAbsent(ai.uid, pkg);
+                    } catch (Throwable ignored) {}
+                }
+            } catch (Throwable ignored) {}
+        }
+        try {
+            List<ApplicationInfo> all = pm.getInstalledApplications(0);
+            for (ApplicationInfo ai : all) {
+                if (ai == null || ai.packageName == null) continue;
+                if (!appLabels.containsKey(ai.packageName)) {
+                    CharSequence l = ai.loadLabel(pm);
+                    appLabels.put(ai.packageName, l == null || l.length() == 0 ? ai.packageName : l.toString().trim());
+                }
+                if (!uidToPkg.containsKey(ai.uid) && !ai.packageName.equals(selfPkg)) {
+                    uidToPkg.put(ai.uid, ai.packageName);
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     static boolean hasUsageAccess(Context ctx) {

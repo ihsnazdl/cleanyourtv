@@ -98,6 +98,7 @@ final class ControlCenter {
     private TextView tabNotifBtn;
     private FrameLayout tabBody;
     private LinearLayout controlPage;
+    private ScrollView tilesScroll;
     private LinearLayout notifPage;
     private LinearLayout notifList;
     private TextView notifStatusLine;
@@ -252,10 +253,6 @@ final class ControlCenter {
     }
 
     void refreshDynamicInfo() {
-        if (weatherLine != null) {
-            String w = actions.weatherStatus();
-            weatherLine.setText((w == null || w.isEmpty() ? "Pematangsiantar" : w) + "  ›  5 Hari");
-        }
         if (vpnBadge != null) {
             vpnBadge.setVisibility(actions.vpnActive() ? View.VISIBLE : View.GONE);
         }
@@ -315,22 +312,24 @@ final class ControlCenter {
             boolean sel = activeTab == 0;
             boolean foc = tabControlBtn.isFocused();
             GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(99));
-            bg.setColor(foc ? 0xF5FFFFFF : (sel ? 0x3838BDF8 : 0x16FFFFFF));
+            bg.setCornerRadius(dp(12));
+            bg.setColor(foc ? 0xF2FFFFFF : (sel ? 0x3838BDF8 : 0x16FFFFFF));
             bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x807DD3FC : 0x26FFFFFF));
             tabControlBtn.setBackground(bg);
             tabControlBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xB8FFFFFF));
+            tabControlBtn.animate().scaleX(foc ? 1.025f : 1f).scaleY(foc ? 1.025f : 1f).setDuration(120).start();
         }
         if (tabNotifBtn != null) {
             tabNotifBtn.setText(n > 0 ? ("Notifikasi (" + n + ")") : "Notifikasi");
             boolean sel = activeTab == 1;
             boolean foc = tabNotifBtn.isFocused();
             GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(99));
-            bg.setColor(foc ? 0xF5FFFFFF : (sel ? 0x3838BDF8 : 0x16FFFFFF));
+            bg.setCornerRadius(dp(12));
+            bg.setColor(foc ? 0xF2FFFFFF : (sel ? 0x3838BDF8 : 0x16FFFFFF));
             bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x807DD3FC : 0x26FFFFFF));
             tabNotifBtn.setBackground(bg);
             tabNotifBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xB8FFFFFF));
+            tabNotifBtn.animate().scaleX(foc ? 1.025f : 1f).scaleY(foc ? 1.025f : 1f).setDuration(120).start();
         }
     }
 
@@ -631,12 +630,13 @@ final class ControlCenter {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
         content.setClipToPadding(false);
-        content.setPadding(dp(18), dp(6), dp(18), dp(5));
+        content.setPadding(dp(10), dp(8), dp(10), dp(8));
 
         // 1. Header
         LinearLayout headerTop = new LinearLayout(ctx);
         headerTop.setOrientation(LinearLayout.HORIZONTAL);
         headerTop.setGravity(Gravity.CENTER_VERTICAL);
+        headerTop.setPadding(dp(8), 0, dp(8), 0);
 
         LinearLayout titleCol = new LinearLayout(ctx);
         titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -687,10 +687,11 @@ final class ControlCenter {
         tabNotifBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
         tabNotifBtn.setFocusable(true);
         tabNotifBtn.setClickable(true);
-        LinearLayout.LayoutParams t1lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        t1lp.rightMargin = dp(3);
-        LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        t2lp.leftMargin = dp(3);
+        LinearLayout.LayoutParams t1lp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+        t1lp.rightMargin = dp(4);
+        LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+        t2lp.leftMargin = dp(4);
+        tabBar.setPadding(dp(8), dp(6), dp(8), dp(6));
         tabBar.addView(tabControlBtn, t1lp);
         tabBar.addView(tabNotifBtn, t2lp);
         content.addView(tabBar, tblp);
@@ -752,20 +753,25 @@ final class ControlCenter {
         notifPage.setVisibility(View.GONE);
 
         notifStatusLine = label("Belum ada notifikasi masuk", 10f, 500, 0xB8FFFFFF);
-        notifStatusLine.setPadding(dp(2), dp(2), dp(2), dp(6));
+        notifStatusLine.setPadding(dp(8), dp(2), dp(8), dp(4));
         Marquee.apply(notifStatusLine);
         notifPage.addView(notifStatusLine);
 
         FrameLayout notifWrap = new FrameLayout(ctx);
+        notifWrap.setClipChildren(false);
+        notifWrap.setClipToPadding(false);
         ScrollView notifScroll = new ScrollView(ctx);
         notifScroll.setVerticalScrollBarEnabled(false);
-        notifScroll.setClipToPadding(false);
-        notifScroll.setClipChildren(false);
+        notifScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        notifScroll.setClipToPadding(true);
+        notifScroll.setClipChildren(true);
+        notifScroll.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        notifScroll.setClipToOutline(true);
         notifList = new LinearLayout(ctx);
         notifList.setOrientation(LinearLayout.VERTICAL);
         notifList.setClipChildren(false);
         notifList.setClipToPadding(false);
-        notifList.setPadding(dp(5), dp(5), dp(10), dp(6));
+        notifList.setPadding(dp(8), dp(8), dp(14), dp(8));
         notifScroll.addView(notifList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         notifWrap.addView(notifScroll, new FrameLayout.LayoutParams(
@@ -780,16 +786,18 @@ final class ControlCenter {
         notifClearBtn.setClickable(true);
         notifClearBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
         GradientDrawable ncIdle = new GradientDrawable();
-        ncIdle.setCornerRadius(dp(99));
+        ncIdle.setCornerRadius(dp(14));
         ncIdle.setColor(0x2638BDF8);
         ncIdle.setStroke(dp(1), 0x557DD3FC);
         GradientDrawable ncFocus = new GradientDrawable();
-        ncFocus.setCornerRadius(dp(99));
-        ncFocus.setColor(0xF5FFFFFF);
+        ncFocus.setCornerRadius(dp(14));
+        ncFocus.setColor(0xF2FFFFFF);
+        ncFocus.setStroke(dp(1), 0xFFFFFFFF);
         notifClearBtn.setBackground(ncIdle);
         notifClearBtn.setOnFocusChangeListener((v, f) -> {
             notifClearBtn.setBackground(f ? ncFocus : ncIdle);
             notifClearBtn.setTextColor(f ? 0xFF0A0D14 : Color.WHITE);
+            v.animate().scaleX(f ? 1.025f : 1f).scaleY(f ? 1.025f : 1f).setDuration(120).start();
         });
         notifClearBtn.setOnKeyListener((v, kc, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
@@ -797,44 +805,39 @@ final class ControlCenter {
             if (kc == KeyEvent.KEYCODE_BACK) { close(); return true; }
             return false;
         });
-        LinearLayout.LayoutParams nclp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nclp.topMargin = dp(6);
-        notifPage.addView(notifClearBtn, nclp);
+        FrameLayout ncWrap = new FrameLayout(ctx);
+        ncWrap.setClipChildren(false);
+        ncWrap.setClipToPadding(false);
+        ncWrap.setPadding(dp(8), dp(5), dp(8), dp(5));
+        ncWrap.addView(notifClearBtn, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        notifPage.addView(ncWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         tabBody.addView(notifPage, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        weatherLine = label("Pematangsiantar  ›  5 Hari", 11f, 500, 0xD9FFFFFF);
-        Marquee.apply(weatherLine);
-        weatherLine.setFocusable(true);
-        weatherLine.setClickable(true);
-        weatherLine.setPadding(dp(10), dp(4), dp(10), dp(4));
-        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wlp.topMargin = dp(3);
-        wlp.bottomMargin = dp(5);
-        weatherLine.setLayoutParams(wlp);
-        styleWeatherPill(false);
-        weatherLine.setOnFocusChangeListener((v, focused) -> {
-            styleWeatherPill(focused);
-            v.animate().scaleX(focused ? 1.02f : 1f).scaleY(focused ? 1.02f : 1f).setDuration(120).start();
-        });
-        weatherLine.setOnClickListener(v -> { close(); actions.openWeatherForecast(); });
-        weatherLine.setOnLongClickListener(v -> { close(); actions.openBmkgLatest(); return true; });
-        weatherLine.setOnKeyListener((v, keyCode, event) -> {
-            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                close();
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_UP && tabControlBtn != null) {
-                tabControlBtn.requestFocus();
-                return true;
-            }
-            return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
-        });
-        controlPage.addView(weatherLine);
+        // WeatherHub focus moved to Home screen Weather header (with underline indicator) — no duplicate button here.
+        weatherLine = null;
+
+        // Scrollable tile container with adaptive auto-dimming GlassScrollBar & generous focus halo padding
+        FrameLayout tilesWrap = new FrameLayout(ctx);
+        tilesWrap.setClipChildren(false);
+        tilesWrap.setClipToPadding(false);
+        tilesScroll = new ScrollView(ctx);
+        tilesScroll.setVerticalScrollBarEnabled(false);
+        tilesScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        tilesScroll.setFocusable(false);
+        tilesScroll.setClipChildren(true);
+        tilesScroll.setClipToPadding(true);
+        tilesScroll.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        tilesScroll.setClipToOutline(true);
+
+        LinearLayout tilesList = new LinearLayout(ctx);
+        tilesList.setOrientation(LinearLayout.VERTICAL);
+        tilesList.setClipChildren(false);
+        tilesList.setClipToPadding(false);
+        tilesList.setPadding(dp(8), dp(8), dp(14), dp(8));
 
         // 2. Grid Row 1: Wi-Fi + Bluetooth
         View wifiTile = makeTile(R.drawable.ic_wifi, "Wi-Fi", "Jaringan", 0xFF38BDF8,
@@ -842,7 +845,7 @@ final class ControlCenter {
         wifiSub = wifiTile.findViewWithTag("sub");
         View btTile = makeTile(R.drawable.ic_bluetooth, "Bluetooth", "Aksesoris & Remote", 0xFF60A5FA,
                 false, () -> { close(); actions.openBluetooth(); }, null);
-        controlPage.addView(makeRow(wifiTile, btTile));
+        tilesList.addView(makeRow(wifiTile, btTile));
         firstTile = wifiTile;
 
         // 3. Grid Row 2: Penyimpanan + Boost RAM (Hold: toggle weekly auto-clean)
@@ -853,7 +856,7 @@ final class ControlCenter {
                 false, () -> { actions.boostRam(); refreshDynamicInfo(); },
                 () -> { actions.toggleWeeklyClean(); refreshDynamicInfo(); });
         ramSub = boostTile.findViewWithTag("sub");
-        controlPage.addView(makeRow(storageTile, boostTile));
+        tilesList.addView(makeRow(storageTile, boostTile));
 
         // 4. Grid Row 3: Klasemen & Skor Bola + Remote Web & QR Wi-Fi
         View liveScoreTile = makeTile(R.drawable.ic_trophy, "Klasemen Bola", "Klasemen · Tahan: Tes Skor", 0xFFFBBF24,
@@ -863,7 +866,7 @@ final class ControlCenter {
         View remoteTile = makeTile(R.drawable.ic_remote, "Remote & QR", "QR Remote Web", 0xFF38BDF8,
                 false, () -> { close(); actions.showWebRemoteInfo(); }, null);
         remoteSub = remoteTile.findViewWithTag("sub");
-        controlPage.addView(makeRow(liveScoreTile, remoteTile));
+        tilesList.addView(makeRow(liveScoreTile, remoteTile));
 
         // 5. Grid Row 4: Jadwal TV Harian (EPG) + Jadwal Sholat
         View tvGuideTile = makeTile(R.drawable.ic_bell, "Jadwal TV", "EPG Harian WIB", 0xFFFB923C,
@@ -871,109 +874,37 @@ final class ControlCenter {
         View prayerTile = makeTile(R.drawable.ic_moon, "Jadwal Sholat", "Tahan OK: Tes Popup", 0xFF4ADE80,
                 false, () -> { close(); actions.openPrayerApp(); }, () -> { close(); actions.previewPrayerPopup(); });
         prayerSub = prayerTile.findViewWithTag("sub");
-        controlPage.addView(makeRow(tvGuideTile, prayerTile));
+        tilesList.addView(makeRow(tvGuideTile, prayerTile));
 
         // 5b. Grid Row 5: Pengingat TV (moved from top bar) + Durasi Semua Popup
         View reminderTile = makeTile(R.drawable.ic_bell, "Pengingat TV", "Atur jadwal", 0xFFC084FC,
                 true, () -> { close(); actions.openShowReminders(); }, null);
         reminderSub = reminderTile.findViewWithTag("sub");
-        View popupDurTile = makeTile(R.drawable.ic_timer, "Durasi Popup", PopupDurations.summary(ctx), 0xFF38BDF8,
+        View popupDurTile = makeTile(R.drawable.ic_timer, "Popup & Slide", PopupDurations.summary(ctx), 0xFF38BDF8,
                 false, () -> { close(); actions.openPopupDurations(); }, null);
         popupDurSub = popupDurTile.findViewWithTag("sub");
-        controlPage.addView(makeRow(reminderTile, popupDurTile));
+        tilesList.addView(makeRow(reminderTile, popupDurTile));
 
-        // 5c. Compact 2-column row: Channel Beranda | Filter Popup Bola
-        LinearLayout quickPair = new LinearLayout(ctx);
-        quickPair.setOrientation(LinearLayout.HORIZONTAL);
+        // 5c. Grid Row 6: Channel Beranda + Popup Bola (exact same tile shape & size as rows 1-5!)
+        View chTile = makeTile(R.drawable.ic_recent_apps, "Channel", "Atur sumber", 0xFF7DD3FC,
+                true, () -> { close(); actions.openChannelSources(); }, null);
+        channelSourcesSub = chTile.findViewWithTag("sub");
+        View lfTile = makeTile(R.drawable.ic_trophy, "Popup Bola", "Filter liga", 0xFFFBBF24,
+                false, () -> { close(); actions.openLiveScoreFilter(); }, null);
+        liveScoreFilterSub = lfTile.findViewWithTag("sub");
+        LinearLayout lastTileRow = makeRow(chTile, lfTile);
+        ((LinearLayout.LayoutParams) lastTileRow.getLayoutParams()).bottomMargin = 0;
+        tilesList.addView(lastTileRow);
 
-        LinearLayout chRow = new LinearLayout(ctx);
-        chRow.setOrientation(LinearLayout.HORIZONTAL);
-        chRow.setGravity(Gravity.CENTER_VERTICAL);
-        chRow.setPadding(dp(10), 0, dp(10), 0);
-        chRow.setFocusable(true);
-        chRow.setClickable(true);
-        chRow.setId(View.generateViewId());
-        GradientDrawable chIdle = new GradientDrawable();
-        chIdle.setCornerRadius(dp(12));
-        chIdle.setColor(0x1EFFFFFF);
-        chIdle.setStroke(dp(1), 0x36FFFFFF);
-        GradientDrawable chFocus = new GradientDrawable();
-        chFocus.setCornerRadius(dp(12));
-        chFocus.setColor(0xEBFFFFFF);
-        chRow.setBackground(chIdle);
-        ImageView chIcon = new ImageView(ctx);
-        chIcon.setImageResource(R.drawable.ic_recent_apps);
-        chIcon.setColorFilter(0xFF7DD3FC);
-        LinearLayout.LayoutParams chilp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        chilp.rightMargin = dp(6);
-        chRow.addView(chIcon, chilp);
-        TextView chTitle = label("Channel", 11f, 600, Color.WHITE);
-        chTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        chRow.addView(chTitle);
-        channelSourcesSub = label("Atur", 9.5f, 600, 0xCC7DD3FC);
-        Marquee.apply(channelSourcesSub);
-        chRow.addView(channelSourcesSub);
-        chRow.setOnFocusChangeListener((v, f) -> {
-            chRow.setBackground(f ? chFocus : chIdle);
-            chTitle.setTextColor(f ? 0xFF0A0F1A : Color.WHITE);
-            channelSourcesSub.setTextColor(f ? 0xFF0369A1 : 0xCC7DD3FC);
-            chIcon.setColorFilter(f ? 0xFF0284C7 : 0xFF7DD3FC);
-            v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
-        });
-        chRow.setOnClickListener(v -> { close(); actions.openChannelSources(); });
-        LinearLayout.LayoutParams chLeftLp = new LinearLayout.LayoutParams(0, dp(29), 1f);
-        chLeftLp.rightMargin = dp(4);
-        quickPair.addView(chRow, chLeftLp);
+        tilesScroll.addView(tilesList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tilesWrap.addView(tilesScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GlassScrollBar.attach(tilesWrap, tilesScroll, 0, false);
+        controlPage.addView(tilesWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout lfRow = new LinearLayout(ctx);
-        lfRow.setOrientation(LinearLayout.HORIZONTAL);
-        lfRow.setGravity(Gravity.CENTER_VERTICAL);
-        lfRow.setPadding(dp(10), 0, dp(10), 0);
-        lfRow.setFocusable(true);
-        lfRow.setClickable(true);
-        lfRow.setId(View.generateViewId());
-        GradientDrawable lfIdle = new GradientDrawable();
-        lfIdle.setCornerRadius(dp(12));
-        lfIdle.setColor(0x1EFFFFFF);
-        lfIdle.setStroke(dp(1), 0x36FFFFFF);
-        GradientDrawable lfFocus = new GradientDrawable();
-        lfFocus.setCornerRadius(dp(12));
-        lfFocus.setColor(0xEBFFFFFF);
-        lfRow.setBackground(lfIdle);
-        ImageView lfIcon = new ImageView(ctx);
-        lfIcon.setImageResource(R.drawable.ic_trophy);
-        lfIcon.setColorFilter(0xFFFBBF24);
-        LinearLayout.LayoutParams lfilp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        lfilp.rightMargin = dp(6);
-        lfRow.addView(lfIcon, lfilp);
-        TextView lfTitle = label("Popup Bola", 11f, 600, Color.WHITE);
-        lfTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        lfRow.addView(lfTitle);
-        liveScoreFilterSub = label("Atur", 9.5f, 600, 0xCCFBBF24);
-        Marquee.apply(liveScoreFilterSub);
-        lfRow.addView(liveScoreFilterSub);
-        lfRow.setOnFocusChangeListener((v, f) -> {
-            lfRow.setBackground(f ? lfFocus : lfIdle);
-            lfTitle.setTextColor(f ? 0xFF0A0F1A : Color.WHITE);
-            liveScoreFilterSub.setTextColor(f ? 0xFFB45309 : 0xCCFBBF24);
-            lfIcon.setColorFilter(f ? 0xFFD97706 : 0xFFFBBF24);
-            v.animate().scaleX(f ? 1.02f : 1f).scaleY(f ? 1.02f : 1f).setDuration(110).start();
-        });
-        lfRow.setOnClickListener(v -> { close(); actions.openLiveScoreFilter(); });
-        LinearLayout.LayoutParams lfRightLp = new LinearLayout.LayoutParams(0, dp(29), 1f);
-        lfRightLp.leftMargin = dp(4);
-        quickPair.addView(lfRow, lfRightLp);
-
-        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(29));
-        chLp.topMargin = dp(1);
-        chLp.bottomMargin = dp(3);
-        controlPage.addView(quickPair, chLp);
-
-        View spacer = new View(ctx);
-        controlPage.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
-
-        // 6. Bottom 4-Pill Strip: Sleep | Layar (hold: Ambient Musik) | Setelan | Menu
+        // 6. Bottom 4-Button Strip: Sleep | Layar (hold: Ambient Musik) | Setelan | Menu
         View sleepPill = makePill(R.drawable.ic_moon, "Sleep", true, false,
                 () -> { close(); actions.openSleepTimer(); });
         View dreamPill = makePill(R.drawable.ic_screensaver, "Layar", false, false,
@@ -985,74 +916,59 @@ final class ControlCenter {
                 () -> { close(); actions.openLauncherMenu(); });
         controlPage.addView(makeRow4(sleepPill, dreamPill, tvSettings, launcherMenu));
 
-        // Explicit D-pad focus graph across 5x2 tiles + 4 bottom pills
+        // Explicit D-pad focus graph across 6x2 uniform tiles + 4 bottom buttons
         View[][] grid = {
                 {wifiTile, btTile},
                 {storageTile, boostTile},
                 {liveScoreTile, remoteTile},
                 {tvGuideTile, prayerTile},
-                {reminderTile, popupDurTile}
+                {reminderTile, popupDurTile},
+                {chTile, lfTile}
         };
-        weatherLine.setId(View.generateViewId());
         for (View[] r : grid) for (View cell : r) cell.setId(View.generateViewId());
         sleepPill.setId(View.generateViewId());
         dreamPill.setId(View.generateViewId());
         tvSettings.setId(View.generateViewId());
         launcherMenu.setId(View.generateViewId());
 
-        weatherLine.setNextFocusDownId(wifiTile.getId());
-        weatherLine.setNextFocusUpId(tabControlBtn.getId());
-        weatherLine.setNextFocusLeftId(weatherLine.getId());
-        weatherLine.setNextFocusRightId(weatherLine.getId());
-
         for (int r = 0; r < grid.length; r++) {
             for (int c = 0; c < 2; c++) {
                 View cell = grid[r][c];
-                cell.setNextFocusUpId(r > 0 ? grid[r - 1][c].getId() : weatherLine.getId());
+                cell.setNextFocusUpId(r > 0 ? grid[r - 1][c].getId() : (c == 0 ? tabControlBtn.getId() : tabNotifBtn.getId()));
                 if (r + 1 < grid.length) {
                     cell.setNextFocusDownId(grid[r + 1][c].getId());
                 } else {
-                    cell.setNextFocusDownId(c == 0 ? chRow.getId() : lfRow.getId());
+                    cell.setNextFocusDownId(c == 0 ? sleepPill.getId() : tvSettings.getId());
                 }
                 cell.setNextFocusLeftId(c == 1 ? grid[r][0].getId() : cell.getId());
                 cell.setNextFocusRightId(c == 0 ? grid[r][1].getId() : cell.getId());
             }
         }
 
-        chRow.setNextFocusUpId(reminderTile.getId());
-        chRow.setNextFocusDownId(sleepPill.getId());
-        chRow.setNextFocusLeftId(chRow.getId());
-        chRow.setNextFocusRightId(lfRow.getId());
-
-        lfRow.setNextFocusUpId(popupDurTile.getId());
-        lfRow.setNextFocusDownId(tvSettings.getId());
-        lfRow.setNextFocusLeftId(chRow.getId());
-        lfRow.setNextFocusRightId(lfRow.getId());
-
-        sleepPill.setNextFocusUpId(chRow.getId());
+        sleepPill.setNextFocusUpId(chTile.getId());
         sleepPill.setNextFocusDownId(sleepPill.getId());
         sleepPill.setNextFocusLeftId(sleepPill.getId());
         sleepPill.setNextFocusRightId(dreamPill.getId());
 
-        dreamPill.setNextFocusUpId(chRow.getId());
+        dreamPill.setNextFocusUpId(chTile.getId());
         dreamPill.setNextFocusDownId(dreamPill.getId());
         dreamPill.setNextFocusLeftId(sleepPill.getId());
         dreamPill.setNextFocusRightId(tvSettings.getId());
 
-        tvSettings.setNextFocusUpId(chRow.getId());
+        tvSettings.setNextFocusUpId(lfTile.getId());
         tvSettings.setNextFocusDownId(tvSettings.getId());
         tvSettings.setNextFocusLeftId(dreamPill.getId());
         tvSettings.setNextFocusRightId(launcherMenu.getId());
 
-        launcherMenu.setNextFocusUpId(chRow.getId());
+        launcherMenu.setNextFocusUpId(lfTile.getId());
         launcherMenu.setNextFocusDownId(launcherMenu.getId());
         launcherMenu.setNextFocusLeftId(tvSettings.getId());
         launcherMenu.setNextFocusRightId(launcherMenu.getId());
 
-        TextView hint = label("Tahan OK: Cuaca (BMKG) · Wi-Fi (Speed) · Boost (Auto) · Layar (Ambient)", 8.3f, 400, 0x85FFFFFF);
+        TextView hint = label("Tahan OK: Wi-Fi (Speed) · Boost (Auto) · Layar (Ambient) · Sholat (Tes)", 8.3f, 400, 0x85FFFFFF);
         Marquee.apply(hint);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0, dp(2), 0, 0);
+        hint.setPadding(dp(8), 0, dp(8), 0);
         controlPage.addView(hint);
 
         Marquee.applyTree(content);
@@ -1076,15 +992,15 @@ final class ControlCenter {
         row.setClipChildren(false);
         row.setClipToPadding(false);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(2.5f);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(66));
+        rlp.bottomMargin = dp(6);
         row.setLayoutParams(rlp);
 
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         llp.rightMargin = dp(4);
         row.addView(left, llp);
 
-        LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         rlp2.leftMargin = dp(4);
         row.addView(right, rlp2);
         return row;
@@ -1095,15 +1011,15 @@ final class ControlCenter {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setClipChildren(false);
         row.setClipToPadding(false);
+        row.setPadding(dp(8), dp(6), dp(8), dp(5));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(4);
         row.setLayoutParams(rlp);
         View[] views = {a, b, c, d};
         for (int i = 0; i < views.length; i++) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = dp(2.5f);
-            if (i < views.length - 1) lp.rightMargin = dp(2.5f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(34), 1f);
+            if (i > 0) lp.leftMargin = dp(3);
+            if (i < views.length - 1) lp.rightMargin = dp(3);
             row.addView(views[i], lp);
         }
         return row;
@@ -1136,14 +1052,15 @@ final class ControlCenter {
                           boolean isLeftCol, Runnable onClick, Runnable onLongClick) {
         LinearLayout tile = new LinearLayout(ctx);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(10), dp(3f), dp(10), dp(3f));
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setPadding(dp(11), dp(6f), dp(11), dp(6f));
         tile.setFocusable(true);
         tile.setClickable(true);
 
         FrameLayout iconWrap = new FrameLayout(ctx);
         int ibox = dp(18);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ibox, ibox);
-        ilp.bottomMargin = dp(1.5f);
+        ilp.bottomMargin = dp(2.5f);
         iconWrap.setLayoutParams(ilp);
         GradientDrawable ibg = new GradientDrawable();
         ibg.setShape(GradientDrawable.OVAL);
@@ -1157,13 +1074,15 @@ final class ControlCenter {
         tile.addView(iconWrap);
 
         TextView tvTitle = label(title, 12f, 600, Color.WHITE);
+        tvTitle.setIncludeFontPadding(false);
         Marquee.apply(tvTitle);
         tile.addView(tvTitle);
 
         TextView tvSub = label(subtitle, 9.8f, 400, 0xA8FFFFFF);
+        tvSub.setIncludeFontPadding(false);
         Marquee.apply(tvSub);
         tvSub.setTag("sub");
-        tvSub.setPadding(0, dp(1), 0, 0);
+        tvSub.setPadding(0, dp(2.5f), 0, 0);
         tile.addView(tvSub);
 
         applyTileStyle(tile, tvTitle, tvSub, iv, iconWrap, accentColor, false);
@@ -1171,6 +1090,26 @@ final class ControlCenter {
         tile.setOnFocusChangeListener((v, focused) -> {
             applyTileStyle(tile, tvTitle, tvSub, iv, iconWrap, accentColor, focused);
             v.animate().scaleX(focused ? 1.025f : 1f).scaleY(focused ? 1.025f : 1f).setDuration(130).start();
+            v.setTranslationZ(focused ? dp(4) : 0f);
+            if (focused) {
+                lastControlFocus = v;
+                if (tilesScroll != null && v.getParent() instanceof View) {
+                    final View rowView = (View) v.getParent();
+                    tilesScroll.post(() -> {
+                        int vh = tilesScroll.getHeight();
+                        if (vh <= 0) return;
+                        int pad = dp(12);
+                        int topY = rowView.getTop();
+                        int botY = rowView.getBottom();
+                        int curY = tilesScroll.getScrollY();
+                        if (topY - pad < curY) {
+                            tilesScroll.smoothScrollTo(0, Math.max(0, topY - pad));
+                        } else if (botY + pad > curY + vh) {
+                            tilesScroll.smoothScrollTo(0, Math.max(0, botY + pad - vh));
+                        }
+                    });
+                }
+            }
         });
         tile.setOnClickListener(v -> {
             if (onClick != null) onClick.run();
@@ -1239,7 +1178,7 @@ final class ControlCenter {
     private void applyTileStyle(LinearLayout tile, TextView title, TextView sub,
                                 ImageView iv, FrameLayout iconWrap, int accent, boolean focused) {
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(16));
+        bg.setCornerRadius(dp(12));
         if (focused) {
             bg.setColor(0xF2FFFFFF);
             bg.setStroke(dp(1), 0xFFFFFFFF);
@@ -1267,7 +1206,7 @@ final class ControlCenter {
     private void styleWeatherPill(boolean focused) {
         if (weatherLine == null) return;
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(10));
+        bg.setCornerRadius(dp(14));
         if (focused) {
             bg.setColor(0xF2FFFFFF);
             weatherLine.setTextColor(0xFF0A0D14);
@@ -1281,9 +1220,10 @@ final class ControlCenter {
 
     private void applyPillStyle(LinearLayout pill, TextView tv, ImageView iv, boolean focused) {
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(99));
+        bg.setCornerRadius(dp(12));
         if (focused) {
             bg.setColor(0xF2FFFFFF);
+            bg.setStroke(dp(1), 0xFFFFFFFF);
             tv.setTextColor(0xFF0A0D14);
             iv.setImageTintList(ColorStateList.valueOf(0xFF0A0D14));
         } else {

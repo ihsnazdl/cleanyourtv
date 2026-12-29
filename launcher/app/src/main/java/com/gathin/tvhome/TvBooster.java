@@ -18,12 +18,24 @@ import java.util.Set;
 final class TvBooster {
     private static final Set<String> KEEP_PKGS = new HashSet<>(Arrays.asList(
             "com.gathin.tvhome",
+            "zank.remote",
             "se.hedekonsult.sparkle",
             "com.majnioui.tv.prayer",
             "io.github.justinnewman.gameday",
             "io.github.sumyabazar1.weather",
             "io.github.luyzfernando08.sleeptimer",
             "com.google.android.katniss"
+    ));
+
+    private static final Set<String> NEVER_FORCE_STOP = new HashSet<>(Arrays.asList(
+            "com.gathin.tvhome",
+            "zank.remote",
+            "com.android.systemui",
+            "com.google.android.katniss",
+            "com.google.android.inputmethod.latin",
+            "com.android.inputmethod.latin",
+            "com.google.android.gms",
+            "com.android.tv.settings"
     ));
 
     static final class Result {
@@ -86,6 +98,46 @@ final class TvBooster {
     static long availMb(Context ctx) {
         ActivityManager am = (ActivityManager) ctx.getApplicationContext().getSystemService(Context.ACTIVITY_SERVICE);
         return availMb(am);
+    }
+
+    /**
+     * Uses Magisk / system root (`su -c "am force-stop ..."`) when granted on rooted TV boxes
+     * so background & foreground-service apps in Recent Apps are completely stopped.
+     * Always protects core launcher, accessibility, and Zank Remote packages.
+     * Returns count of stopped packages (>=0), or -1 if root is unavailable or denied.
+     */
+    static int forceStopRoot(List<String> pkgs) {
+        if (pkgs == null || pkgs.isEmpty()) return 0;
+        StringBuilder cmd = new StringBuilder();
+        int count = 0;
+        for (String pkg : pkgs) {
+            if (pkg == null) continue;
+            String p = pkg.trim();
+            if (p.isEmpty() || NEVER_FORCE_STOP.contains(p)) continue;
+            if (!p.matches("[a-zA-Z0-9._]+")) continue;
+            if (count > 0) cmd.append("; ");
+            cmd.append("am force-stop ").append(p);
+            count++;
+        }
+        if (count == 0) return 0;
+        Process proc = null;
+        try {
+            proc = new ProcessBuilder("su", "-c", cmd.toString())
+                    .redirectErrorStream(true)
+                    .start();
+            boolean finished = proc.waitFor(3500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (!finished) {
+                proc.destroyForcibly();
+                return -1;
+            }
+            return proc.exitValue() == 0 ? count : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        } finally {
+            if (proc != null) {
+                try { proc.destroy(); } catch (Throwable ignored) {}
+            }
+        }
     }
 
     private static long availMb(ActivityManager am) {

@@ -179,8 +179,8 @@ public class MovieHubActivity extends Activity {
 
     private void buildUi() {
         root = new FrameLayout(this);
-        root.setClipChildren(true);
-        root.setClipToPadding(true);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
         root.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF0A1220, 0xFF06080F, 0xFF150E1D}
@@ -188,8 +188,8 @@ public class MovieHubActivity extends Activity {
 
         outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setClipChildren(true);
-        outer.setClipToPadding(true);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
         outer.setPadding(dp(40), dp(20), dp(40), dp(4));
 
         // Top Bar: Title + Search + API Key
@@ -198,6 +198,7 @@ public class MovieHubActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setClipChildren(false);
         top.setClipToPadding(false);
+        top.setPadding(dp(4), dp(4), dp(4), dp(4));
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -238,7 +239,7 @@ public class MovieHubActivity extends Activity {
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setClipChildren(false);
         tabRow.setClipToPadding(false);
-        tabRow.setPadding(dp(6), dp(8), dp(6), dp(8));
+        tabRow.setPadding(dp(10), dp(10), dp(10), dp(10));
 
         for (int i = 0; i < TmdbCatalog.CATEGORIES.length; i++) {
             final int idx = i;
@@ -884,6 +885,9 @@ public class MovieHubActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.setClipChildren(false);
+        actions.setClipToPadding(false);
+        actions.setPadding(dp(4), dp(5), dp(4), dp(5));
 
         final String[] trailerKeyHolder = {""};
         final List<String> providersHolder = new ArrayList<>();
@@ -956,12 +960,14 @@ public class MovieHubActivity extends Activity {
         });
 
         lastDetailActionBtn = btnTrailer;
-        View.OnFocusChangeListener trackActionFocus = (v, f) -> {
-            if (f) lastDetailActionBtn = v;
-        };
-        btnTrailer.setOnFocusChangeListener(trackActionFocus);
-        btnWatch.setOnFocusChangeListener(trackActionFocus);
-        btnClose.setOnFocusChangeListener(trackActionFocus);
+        // Preserve makeActionPill's focus highlight listener while tracking last focused action button!
+        for (TextView actBtn : new TextView[]{btnTrailer, btnWatch, btnClose}) {
+            final View.OnFocusChangeListener baseFocus = actBtn.getOnFocusChangeListener();
+            actBtn.setOnFocusChangeListener((v, f) -> {
+                if (baseFocus != null) baseFocus.onFocusChange(v, f);
+                if (f) lastDetailActionBtn = v;
+            });
+        }
         if (canSwitch) {
             btnTrailer.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
@@ -1562,7 +1568,12 @@ public class MovieHubActivity extends Activity {
         tv.setClickable(true);
         Runnable apply = () -> {};
         stylePill(tv, bgColor, false);
-        tv.setOnFocusChangeListener((v, hasFocus) -> stylePill(tv, bgColor, hasFocus));
+        tv.setOnFocusChangeListener((v, hasFocus) -> {
+            stylePill(tv, bgColor, hasFocus);
+            v.animate().cancel();
+            float s = hasFocus ? 1.05f : 1f;
+            v.animate().scaleX(s).scaleY(s).setDuration(110).start();
+        });
         tv.setOnClickListener(v -> onClick.run());
         return tv;
     }

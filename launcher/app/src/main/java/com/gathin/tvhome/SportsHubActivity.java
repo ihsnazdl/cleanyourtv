@@ -132,8 +132,8 @@ public class SportsHubActivity extends Activity {
 
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.setClipChildren(true);
-        root.setClipToPadding(true);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
         root.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF0A1424, 0xFF06080E, 0xFF101D2B}
@@ -141,8 +141,8 @@ public class SportsHubActivity extends Activity {
 
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setClipChildren(true);
-        outer.setClipToPadding(true);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
         outer.setPadding(dp(44), dp(22), dp(44), dp(22));
 
         // Header Row
@@ -172,7 +172,7 @@ public class SportsHubActivity extends Activity {
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setClipChildren(false);
         tabRow.setClipToPadding(false);
-        tabRow.setPadding(dp(6), dp(8), dp(6), dp(8));
+        tabRow.setPadding(dp(10), dp(10), dp(10), dp(10));
         for (int i = 0; i < LEAGUES.length; i++) {
             final int idx = i;
             TextView tab = label(LEAGUES[i][2], 12f, 600, Color.WHITE);

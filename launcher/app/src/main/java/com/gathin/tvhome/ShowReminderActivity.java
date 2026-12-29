@@ -50,6 +50,8 @@ public class ShowReminderActivity extends Activity {
     private View btnSave;
     private View btnTest;
     private TextView btnAutoToggle;
+    private TextView btnPreAlert;
+    private TextView tvSubHeader;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -127,14 +129,18 @@ public class ShowReminderActivity extends Activity {
         titleRow.addView(countBadge, cblp);
         titleCol.addView(titleRow);
 
-        int preMin = PopupDurations.preReminderMin(this);
-        String subHint = preMin > 0
-                ? ("Popup muncul 2x: " + preMin + " menit sebelum tayang & tepat saat mulai (atur di Control Center)")
-                : "Ucapkan atau ketik jadwal acara · Popup otomatis muncul di kanan bawah saat waktu tiba";
-        TextView tvSub = label(subHint, 11.5f, 400, 0xA6FFFFFF);
-        tvSub.setPadding(0, dp(2), 0, 0);
-        titleCol.addView(tvSub);
+        tvSubHeader = label("", 11.5f, 400, 0xA6FFFFFF);
+        tvSubHeader.setPadding(0, dp(2), 0, 0);
+        Marquee.apply(tvSubHeader);
+        titleCol.addView(tvSubHeader);
         header.addView(titleCol);
+
+        btnPreAlert = makePreAlertPill();
+        LinearLayout.LayoutParams palp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        palp.rightMargin = dp(8);
+        header.addView(btnPreAlert, palp);
+        syncHeaderSub();
 
         btnAutoToggle = makeAutoTogglePill();
         LinearLayout.LayoutParams atlp = new LinearLayout.LayoutParams(
@@ -405,6 +411,20 @@ public class ShowReminderActivity extends Activity {
         info.addView(tvCh);
         row.addView(info);
 
+        int itemPre = ShowReminders.effectivePreMinutes(this, it);
+        TextView preBadge = label(itemPre > 0 ? ("H-" + itemPre + "m") : "TEPAT", 9.5f, 700,
+                itemPre > 0 ? 0xFFFDE047 : 0xB3FFFFFF);
+        preBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
+        GradientDrawable pbg = new GradientDrawable();
+        pbg.setCornerRadius(dp(99));
+        pbg.setColor(itemPre > 0 ? 0x26FACC15 : 0x1AFFFFFF);
+        pbg.setStroke(dp(1), itemPre > 0 ? 0x66FDE047 : 0x33FFFFFF);
+        preBadge.setBackground(pbg);
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pblp.rightMargin = dp(8);
+        row.addView(preBadge, pblp);
+
         boolean canAuto = it.autoSwitch && !it.channel.isEmpty();
         TextView autoBadge = label(canAuto ? "AUTO-PINDAH" : "POPUP SAJA", 9.5f, 700,
                 canAuto ? 0xFF86EFAC : 0xB3FFFFFF);
@@ -464,6 +484,23 @@ public class ShowReminderActivity extends Activity {
         box.addView(hdr);
 
         final List<View> btns = new ArrayList<>();
+        int curPre = ShowReminders.effectivePreMinutes(this, it);
+        View bPre = makeDialogActionBtn(
+                "Pengingat Sebelum Tayang: " + (curPre > 0 ? (curPre + " menit sebelum") : "Tepat Waktu (Off)") + "  (Ubah Manual)",
+                0xFFFDE047,
+                () -> {
+                    dlg.dismiss();
+                    showManualPreMinDialog("Pengingat Sebelum Tayang · " + it.title, curPre, chosen -> {
+                        ShowReminders.setPreMinutes(this, it.id, chosen);
+                        Toast.makeText(this, chosen > 0
+                                ? ("Popup awal disetel " + chosen + " menit sebelum \"" + it.title + "\"")
+                                : ("Popup awal dimatikan (muncul tepat waktu)"), Toast.LENGTH_SHORT).show();
+                        refreshList();
+                    });
+                });
+        btns.add(bPre);
+        box.addView(bPre);
+
         if (!it.channel.isEmpty()) {
             boolean nextAuto = !it.autoSwitch;
             View bToggle = makeDialogActionBtn(
@@ -549,6 +586,188 @@ public class ShowReminderActivity extends Activity {
         });
         btn.setOnClickListener(v -> onClick.run());
         return btn;
+    }
+
+    private void syncHeaderSub() {
+        int preMin = PopupDurations.preReminderMin(this);
+        if (tvSubHeader != null) {
+            tvSubHeader.setText(preMin > 0
+                    ? ("Popup muncul 2x: " + preMin + " menit sebelum tayang & tepat saat mulai · Bisa diubah manual per jadwal")
+                    : "Popup muncul 1x tepat saat tayang · Tekan tombol Awal untuk atur pengingat sebelum acara");
+        }
+        if (btnPreAlert != null) {
+            btnPreAlert.setText(preMin > 0 ? ("Awal: " + preMin + " mnt") : "Awal: Off");
+            stylePrePill(btnPreAlert, preMin > 0, btnPreAlert.isFocused());
+        }
+    }
+
+    private TextView makePreAlertPill() {
+        TextView tv = label("", 12f, 700, Color.WHITE);
+        tv.setPadding(dp(14), dp(9), dp(14), dp(9));
+        tv.setSingleLine(true);
+        tv.setFocusable(true);
+        tv.setClickable(true);
+        tv.setOnFocusChangeListener((v, f) -> {
+            stylePrePill(tv, PopupDurations.preReminderMin(this) > 0, f);
+            v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(120).start();
+        });
+        tv.setOnClickListener(v -> showManualPreMinDialog(
+                "Atur Waktu Popup Sebelum Acara (Default)",
+                PopupDurations.preReminderMin(this),
+                chosen -> {
+                    PopupDurations.setPreReminderMin(this, chosen);
+                    syncHeaderSub();
+                    refreshList();
+                    Toast.makeText(this, chosen > 0
+                            ? ("Default pengingat awal disetel: " + chosen + " menit sebelum tayang")
+                            : "Default pengingat awal dimatikan (muncul tepat saat mulai)", Toast.LENGTH_SHORT).show();
+                }));
+        return tv;
+    }
+
+    private void stylePrePill(TextView tv, boolean on, boolean focused) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(99));
+        if (focused) {
+            bg.setColor(0xF5FFFFFF);
+            tv.setTextColor(0xFF0A0D14);
+        } else if (on) {
+            bg.setColor(0x30FACC15);
+            bg.setStroke(dp(1), 0x80FDE047);
+            tv.setTextColor(0xFFFDE047);
+        } else {
+            bg.setColor(0x1FFFFFFF);
+            bg.setStroke(dp(1), 0x33FFFFFF);
+            tv.setTextColor(0xCCFFFFFF);
+        }
+        tv.setBackground(bg);
+    }
+
+    private void showManualPreMinDialog(String title, int initialMin, java.util.function.IntConsumer onConfirm) {
+        android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xD4040810));
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        final int[] val = {Math.max(0, Math.min(120, initialMin))};
+
+        FrameLayout outer = new FrameLayout(this);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
+        outer.setOnClickListener(v -> dlg.dismiss());
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        box.setPadding(dp(26), dp(20), dp(26), dp(20));
+        box.setClickable(true);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xF80F1D2C, 0xF80A101D});
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x48FFFFFF);
+        box.setBackground(bg);
+
+        TextView k = label("PENGINGAT SEBELUM ACARA · ATUR MANUAL", 10f, 600, 0xFFFDE047);
+        k.setLetterSpacing(0.12f);
+        box.addView(k);
+        TextView h = label(title, 17f, 700, Color.WHITE);
+        h.setPadding(0, dp(3), 0, dp(14));
+        box.addView(h);
+
+        // Fine stepper: -5m | -1m | VALUE | +1m | +5m
+        LinearLayout stepRow = new LinearLayout(this);
+        stepRow.setOrientation(LinearLayout.HORIZONTAL);
+        stepRow.setGravity(Gravity.CENTER);
+        stepRow.setClipChildren(false);
+        stepRow.setClipToPadding(false);
+        stepRow.setPadding(dp(4), dp(8), dp(4), dp(12));
+
+        TextView valTv = label("", 22f, 700, 0xFFFDE047);
+        valTv.setGravity(Gravity.CENTER);
+        valTv.setMinWidth(dp(170));
+        Runnable syncVal = () -> valTv.setText(val[0] <= 0 ? "Tepat Waktu (0m)" : (val[0] + " menit sebelum"));
+        syncVal.run();
+
+        View bM5 = makeChip("−5m", () -> { val[0] = Math.max(0, val[0] - 5); syncVal.run(); });
+        View bM1 = makeChip("−1m", () -> { val[0] = Math.max(0, val[0] - 1); syncVal.run(); });
+        View bP1 = makeChip("+1m", () -> { val[0] = Math.min(120, val[0] + 1); syncVal.run(); });
+        View bP5 = makeChip("+5m", () -> { val[0] = Math.min(120, val[0] + 5); syncVal.run(); });
+        bM5.setId(View.generateViewId());
+        bM1.setId(View.generateViewId());
+        bP1.setId(View.generateViewId());
+        bP5.setId(View.generateViewId());
+
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.rightMargin = dp(6);
+        stepRow.addView(bM5, slp);
+        stepRow.addView(bM1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        stepRow.addView(valTv);
+        LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp2.rightMargin = dp(6);
+        stepRow.addView(bP1, slp2);
+        stepRow.addView(bP5);
+        box.addView(stepRow);
+
+        // Quick preset row
+        LinearLayout preRow = new LinearLayout(this);
+        preRow.setOrientation(LinearLayout.HORIZONTAL);
+        preRow.setGravity(Gravity.CENTER);
+        preRow.setClipChildren(false);
+        preRow.setClipToPadding(false);
+        preRow.setPadding(dp(2), dp(2), dp(2), dp(14));
+        int[] presets = {0, 3, 5, 10, 15, 30, 60};
+        View[] pBtns = new View[presets.length];
+        for (int i = 0; i < presets.length; i++) {
+            final int pm = presets[i];
+            View pb = makeChip(pm == 0 ? "Off" : (pm + "m"), () -> { val[0] = pm; syncVal.run(); });
+            pb.setId(View.generateViewId());
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) plp.leftMargin = dp(6);
+            preRow.addView(pb, plp);
+            pBtns[i] = pb;
+        }
+        box.addView(preRow);
+
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.END);
+        foot.setClipChildren(false);
+        foot.setClipToPadding(false);
+        View bCancel = makeActionPill("Batal", 0, dlg::dismiss);
+        bCancel.setId(View.generateViewId());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.rightMargin = dp(10);
+        foot.addView(bCancel, clp);
+        View bOk = makeActionPill("Simpan", R.drawable.ic_bell, () -> {
+            dlg.dismiss();
+            if (onConfirm != null) onConfirm.accept(val[0]);
+        });
+        bOk.setId(View.generateViewId());
+        foot.addView(bOk);
+        box.addView(foot);
+
+        // Explicit 4-way D-pad wiring
+        bM5.setNextFocusRightId(bM1.getId()); bM5.setNextFocusLeftId(bM5.getId()); bM5.setNextFocusDownId(pBtns[0].getId()); bM5.setNextFocusUpId(bM5.getId());
+        bM1.setNextFocusLeftId(bM5.getId()); bM1.setNextFocusRightId(bP1.getId()); bM1.setNextFocusDownId(pBtns[1].getId()); bM1.setNextFocusUpId(bM1.getId());
+        bP1.setNextFocusLeftId(bM1.getId()); bP1.setNextFocusRightId(bP5.getId()); bP1.setNextFocusDownId(pBtns[4].getId()); bP1.setNextFocusUpId(bP1.getId());
+        bP5.setNextFocusLeftId(bP1.getId()); bP5.setNextFocusRightId(bP5.getId()); bP5.setNextFocusDownId(pBtns[pBtns.length - 1].getId()); bP5.setNextFocusUpId(bP5.getId());
+        for (int i = 0; i < pBtns.length; i++) {
+            pBtns[i].setNextFocusLeftId(i > 0 ? pBtns[i - 1].getId() : pBtns[i].getId());
+            pBtns[i].setNextFocusRightId(i + 1 < pBtns.length ? pBtns[i + 1].getId() : pBtns[i].getId());
+            pBtns[i].setNextFocusUpId(i < 3 ? bM1.getId() : bP1.getId());
+            pBtns[i].setNextFocusDownId(bOk.getId());
+        }
+        bCancel.setNextFocusUpId(pBtns[0].getId()); bCancel.setNextFocusRightId(bOk.getId()); bCancel.setNextFocusLeftId(bCancel.getId()); bCancel.setNextFocusDownId(bCancel.getId());
+        bOk.setNextFocusUpId(pBtns[pBtns.length - 1].getId()); bOk.setNextFocusLeftId(bCancel.getId()); bOk.setNextFocusRightId(bOk.getId()); bOk.setNextFocusDownId(bOk.getId());
+
+        outer.addView(box, new FrameLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dlg.setContentView(outer);
+        dlg.show();
+        bP1.post(bP1::requestFocus);
     }
 
     private TextView makeAutoTogglePill() {

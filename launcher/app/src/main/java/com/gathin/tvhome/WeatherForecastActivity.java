@@ -127,12 +127,18 @@ public final class WeatherForecastActivity extends Activity {
         TvWebRemoteServer.clearActiveActivity(this);
     }
 
+    @Override
+    protected void onDestroy() {
+        main.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
     private void buildUi() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setClipChildren(true);
-        root.setClipToPadding(true);
-        root.setPadding(dp(44), dp(22), dp(44), dp(20));
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        root.setPadding(dp(44), dp(16), dp(44), dp(14));
         applyBackdrop(0, true);
 
         // 1. Top Header Bar
@@ -141,9 +147,10 @@ public final class WeatherForecastActivity extends Activity {
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setClipChildren(false);
         topBar.setClipToPadding(false);
+        topBar.setPadding(dp(4), dp(4), dp(4), dp(4));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.bottomMargin = dp(10);
+        tlp.bottomMargin = dp(6);
         topBar.setLayoutParams(tlp);
 
         LinearLayout titleWrap = new LinearLayout(this);
@@ -201,21 +208,21 @@ public final class WeatherForecastActivity extends Activity {
         heroCard.setLiquidAccent(0x2038BDF8, 0x10FDE68A, 0.22f);
         heroCard.setOrientation(LinearLayout.HORIZONTAL);
         heroCard.setGravity(Gravity.CENTER_VERTICAL);
-        heroCard.setPadding(dp(22), dp(10), dp(22), dp(10));
+        heroCard.setPadding(dp(22), dp(8), dp(22), dp(8));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.bottomMargin = dp(10);
+        hlp.bottomMargin = dp(8);
         heroCard.setLayoutParams(hlp);
 
         heroIcon = new android.widget.ImageView(this);
         heroIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams hilp = new LinearLayout.LayoutParams(dp(46), dp(46));
+        LinearLayout.LayoutParams hilp = new LinearLayout.LayoutParams(dp(44), dp(44));
         hilp.rightMargin = dp(16);
         heroIcon.setImageResource(R.drawable.ic_weather_cloud);
         heroIcon.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         heroCard.addView(heroIcon, hilp);
 
-        heroTemp = tv("--°", 48f, 300, Color.WHITE);
+        heroTemp = tv("--°", 44f, 300, Color.WHITE);
         heroTemp.setIncludeFontPadding(false);
         heroTemp.setPadding(0, 0, dp(22), 0);
         heroCard.addView(heroTemp);
@@ -257,7 +264,7 @@ public final class WeatherForecastActivity extends Activity {
         // 3. Hourly Strip Header + Horizontal Scroll
         TextView hTitle = tv("PRAKIRAAN PER JAM (PELUANG HUJAN)", 10.5f, 600, 0xD9FFFFFF);
         hTitle.setLetterSpacing(0.14f);
-        hTitle.setPadding(dp(4), 0, 0, dp(8));
+        hTitle.setPadding(dp(4), 0, 0, dp(4));
         root.addView(hTitle);
 
         hourlyScroll = new HorizontalScrollView(this);
@@ -271,28 +278,28 @@ public final class WeatherForecastActivity extends Activity {
         hourlyScroll.setFadingEdgeLength(dp(48));
         LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        svlp.bottomMargin = dp(10);
+        svlp.bottomMargin = dp(6);
         hourlyScroll.setLayoutParams(svlp);
 
         hourlyRow = new LinearLayout(this);
         hourlyRow.setOrientation(LinearLayout.HORIZONTAL);
         hourlyRow.setClipChildren(false);
         hourlyRow.setClipToPadding(false);
-        hourlyRow.setPadding(dp(6), dp(10), dp(6), dp(10));
+        hourlyRow.setPadding(dp(10), dp(8), dp(10), dp(8));
         hourlyScroll.addView(hourlyRow);
         root.addView(hourlyScroll);
 
         // 4. 5-Day Forecast Header + 5 Equal Light Liquid Glass Cards
         TextView dTitle = tv("PRAKIRAAN 5 HARI KE DEPAN", 10.5f, 600, 0xD9FFFFFF);
         dTitle.setLetterSpacing(0.14f);
-        dTitle.setPadding(dp(4), 0, 0, dp(6));
+        dTitle.setPadding(dp(4), 0, 0, dp(4));
         root.addView(dTitle);
 
         dailyRow = new LinearLayout(this);
         dailyRow.setOrientation(LinearLayout.HORIZONTAL);
         dailyRow.setClipChildren(false);
         dailyRow.setClipToPadding(false);
-        dailyRow.setPadding(0, dp(8), 0, dp(8));
+        dailyRow.setPadding(dp(6), dp(6), dp(6), dp(8));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         dailyRow.setLayoutParams(dlp);
@@ -644,13 +651,14 @@ public final class WeatherForecastActivity extends Activity {
             LiquidGlassWidgetLayout card = new LiquidGlassWidgetLayout(this);
             card.setLiquidAccent(i == 0 ? 0x224ADE80 : 0x1638BDF8, 0x0AFDE68A, 0.3f);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setGravity(Gravity.CENTER);
-            card.setPadding(dp(10), dp(8), dp(10), dp(8));
+            card.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(14), dp(10), dp(14), dp(10));
             card.setFocusable(true);
             card.setClickable(true);
             card.setOnFocusChangeListener((v, f) -> {
                 v.invalidate();
-                float s = f ? 1.04f : 1f;
+                v.setTranslationZ(f ? dp(6) : 0f);
+                float s = f ? 1.035f : 1f;
                 v.animate().scaleX(s).scaleY(s).setDuration(120).start();
             });
 
@@ -658,31 +666,46 @@ public final class WeatherForecastActivity extends Activity {
                     + (day.dateShort.isEmpty() ? "" : " · " + day.dateShort);
             TextView tDay = tv(dayHeader, 12.5f, 600, i == 0 ? 0xFF86EFAC : Color.WHITE);
             tDay.setSingleLine(true);
-            tDay.setGravity(Gravity.CENTER);
-            card.addView(tDay);
+            tDay.setGravity(Gravity.START);
+            Marquee.apply(tDay);
+            card.addView(tDay, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout midRow = new LinearLayout(this);
+            midRow.setOrientation(LinearLayout.HORIZONTAL);
+            midRow.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams mrlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            mrlp.topMargin = dp(8);
+            mrlp.bottomMargin = dp(6);
 
             android.widget.ImageView tIc = new android.widget.ImageView(this);
             tIc.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             applyWeatherIcon(tIc, day.code);
-            LinearLayout.LayoutParams diclp = new LinearLayout.LayoutParams(dp(28), dp(28));
-            diclp.topMargin = dp(6);
-            diclp.bottomMargin = dp(4);
-            card.addView(tIc, diclp);
+            LinearLayout.LayoutParams diclp = new LinearLayout.LayoutParams(dp(26), dp(26));
+            diclp.rightMargin = dp(9);
+            midRow.addView(tIc, diclp);
 
-            TextView tTemp = tv(day.maxT + "° / " + day.minT + "°", 18f, 600, Color.WHITE);
-            card.addView(tTemp);
+            TextView tTemp = tv(day.maxT + "° / " + day.minT + "°", 17.5f, 600, Color.WHITE);
+            tTemp.setGravity(Gravity.START);
+            tTemp.setSingleLine(true);
+            midRow.addView(tTemp);
+            card.addView(midRow, mrlp);
 
             TextView tDesc = tv(weatherLabelId(day.code), 11.5f, 500, 0xE6FFFFFF);
-            tDesc.setGravity(Gravity.CENTER);
+            tDesc.setGravity(Gravity.START);
             tDesc.setSingleLine(true);
             Marquee.apply(tDesc);
-            tDesc.setPadding(0, dp(2), 0, 0);
-            card.addView(tDesc);
+            card.addView(tDesc, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             TextView tRain = tv("Hujan " + day.rainPct + "%", 10.5f, 500,
                     day.rainPct >= 60 ? 0xFF7DD3FC : 0xCCFFFFFF);
-            tRain.setPadding(0, dp(1), 0, 0);
-            card.addView(tRain);
+            tRain.setGravity(Gravity.START);
+            tRain.setSingleLine(true);
+            tRain.setPadding(0, dp(3), 0, 0);
+            card.addView(tRain, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i + 1 < d.days.size()) lp.rightMargin = dp(10);

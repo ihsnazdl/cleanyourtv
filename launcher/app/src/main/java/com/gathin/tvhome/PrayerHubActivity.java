@@ -128,6 +128,7 @@ public final class PrayerHubActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setClipChildren(false);
         top.setClipToPadding(false);
+        top.setPadding(dp(4), dp(4), dp(4), dp(4));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.bottomMargin = dp(12);
