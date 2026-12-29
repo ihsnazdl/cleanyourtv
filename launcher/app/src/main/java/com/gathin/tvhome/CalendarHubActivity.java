@@ -253,19 +253,19 @@ public final class CalendarHubActivity extends Activity {
         syncStatusTv.setPadding(0, 0, dp(10), 0);
         top.addView(syncStatusTv);
 
-        btnPrev = makePill(L("‹ Bulan", "‹ Month"), () -> stepMonth(-1));
+        btnPrev = makePill(L("‹ Bulan", "‹ Month"), () -> stepMonth(-1, false));
         btnPrev.setId(View.generateViewId());
         addMarginBtn(top, btnPrev, 8);
 
         btnToday = makePill(L("Hari Ini", "Today"), () -> {
             shownMonth = YearMonth.from(today);
-            renderMonth(today);
+            renderMonth(today, false);
             fetchOnlineHolidaysIfNeeded(shownMonth.getYear());
         });
         btnToday.setId(View.generateViewId());
         addMarginBtn(top, btnToday, 8);
 
-        btnNext = makePill(L("Bulan ›", "Month ›"), () -> stepMonth(1));
+        btnNext = makePill(L("Bulan ›", "Month ›"), () -> stepMonth(1, false));
         btnNext.setId(View.generateViewId());
         addMarginBtn(top, btnNext, 8);
 
@@ -431,13 +431,21 @@ public final class CalendarHubActivity extends Activity {
     }
 
     private void stepMonth(int delta) {
+        stepMonth(delta, true);
+    }
+
+    private void stepMonth(int delta, boolean focusCell) {
         shownMonth = shownMonth.plusMonths(delta);
         LocalDate focusTarget = shownMonth.equals(YearMonth.from(today)) ? today : shownMonth.atDay(1);
-        renderMonth(focusTarget);
+        renderMonth(focusTarget, focusCell);
         fetchOnlineHolidaysIfNeeded(shownMonth.getYear());
     }
 
     private void renderMonth(LocalDate focusDate) {
+        renderMonth(focusDate, true);
+    }
+
+    private void renderMonth(LocalDate focusDate, boolean focusCell) {
         selectedDate = focusDate;
         String monthTitle = LauncherLocale.isIndonesian(this)
                 ? MONTHS_ID[shownMonth.getMonthValue()]
@@ -586,8 +594,10 @@ public final class CalendarHubActivity extends Activity {
             btnNext.setNextFocusDownId(landId);
             btnBack.setNextFocusDownId(firstAgenda != null ? firstAgenda.getId() : landId);
             updateDetailPanel(focusDate, monthEvents.get(focusDate));
-            final View target = landing;
-            target.post(target::requestFocus);
+            if (focusCell) {
+                final View target = landing;
+                target.post(target::requestFocus);
+            }
         }
     }
 
@@ -984,7 +994,9 @@ public final class CalendarHubActivity extends Activity {
                     if (shownMonth.getYear() == year) {
                         LocalDate keep = selectedDate != null && YearMonth.from(selectedDate).equals(shownMonth)
                                 ? selectedDate : shownMonth.atDay(1);
-                        renderMonth(keep);
+                        View curF = getCurrentFocus();
+                        boolean onTopBar = (curF == btnPrev || curF == btnToday || curF == btnNext || curF == btnBack);
+                        renderMonth(keep, !onTopBar);
                     }
                 } else {
                     syncStatusTv.setText("Mode kalender lokal");

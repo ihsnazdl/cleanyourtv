@@ -78,12 +78,14 @@ final class SystemMonitor {
         final List<AppStat> apps;
         final long startMs;
         final long endMs;
+        final long earliestRecordMs;
 
-        ScreenTimeResult(long totalMs, List<AppStat> apps, long startMs, long endMs) {
+        ScreenTimeResult(long totalMs, List<AppStat> apps, long startMs, long endMs, long earliestRecordMs) {
             this.totalMs = totalMs;
             this.apps = apps;
             this.startMs = startMs;
             this.endMs = endMs;
+            this.earliestRecordMs = earliestRecordMs;
         }
     }
 
@@ -91,6 +93,7 @@ final class SystemMonitor {
         final boolean usageAccessGranted;
         final long totalScreenTimeMs;
         final List<AppStat> screenTimeApps;
+        final long earliestScreenRecordMs;
         final long storageTotalBytes;
         final long storageFreeBytes;
         final List<AppStat> storageApps;
@@ -101,13 +104,14 @@ final class SystemMonitor {
         final long updatedAtMs;
 
         Snapshot(boolean usageAccessGranted,
-                 long totalScreenTimeMs, List<AppStat> screenTimeApps,
+                 long totalScreenTimeMs, List<AppStat> screenTimeApps, long earliestScreenRecordMs,
                  long storageTotalBytes, long storageFreeBytes, List<AppStat> storageApps,
                  long quotaTodayBytes, List<AppStat> quotaTodayApps,
                  long quota30dBytes, List<AppStat> quota30dApps) {
             this.usageAccessGranted = usageAccessGranted;
             this.totalScreenTimeMs = totalScreenTimeMs;
             this.screenTimeApps = screenTimeApps;
+            this.earliestScreenRecordMs = earliestScreenRecordMs;
             this.storageTotalBytes = storageTotalBytes;
             this.storageFreeBytes = storageFreeBytes;
             this.storageApps = storageApps;
@@ -184,12 +188,16 @@ final class SystemMonitor {
         });
     }
 
-    /** Queries real Screen Time (UsageStatsManager) for any custom [startMs, endMs] window on background thread. */
+    private static final String LEDGER_PREFS = "tvhome_screentime_ledger_v1";
+    private static final String LEDGER_KEY = "daily_json";
+
+    /** Queries real Screen Time for any custom [startMs, endMs] window with exact event replay + strict bucket bounds + persistent daily ledger. */
     void queryScreenTimeRangeAsync(long startMs, long endMs, Handler main, java.util.function.Consumer<ScreenTimeResult> cb) {
         if (io.isShutdown() || cb == null) return;
         io.execute(() -> {
             List<AppStat> out = new ArrayList<>();
             long total = 0L;
+            long[] earliestRef = new long[]{0L};
             try {
                 if (hasUsageAccess(appCtx)) {
                     PackageManager pm = appCtx.getPackageManager();
@@ -197,12 +205,12 @@ final class SystemMonitor {
                     Map<String, String> appLabels = new HashMap<>();
                     Map<Integer, String> uidToPkg = new HashMap<>();
                     buildAppMaps(pm, selfPkg, appLabels, uidToPkg, null);
-                    total = collectScreenTimeRange(appCtx, startMs, endMs, appLabels, selfPkg, out);
+                    total = collectScreenTimeRange(appCtx, startMs, endMs, appLabels, selfPkg, out, earliestRef);
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "queryScreenTimeRange failed: " + t);
             }
-            ScreenTimeResult res = new ScreenTimeResult(total, out, startMs, endMs);
+            ScreenTimeResult res = new ScreenTimeResult(total, out, startMs, endMs, earliestRef[0]);
             if (main != null) main.post(() -> cb.accept(res));
             else cb.accept(res);
         });
@@ -210,39 +218,286 @@ final class SystemMonitor {
 
     private static long collectScreenTimeRange(Context ctx, long startMs, long endMs,
                                                Map<String, String> appLabels, String selfPkg,
-                                               List<AppStat> outList) {
-        long totalScreenMs = 0L;
+                                               List<AppStat> outList, long[] earliestOut) {
+        if (endMs <= startMs) return 0L;
+        long now = System.currentTimeMillis();
+        long clampedEnd = Math.min(endMs, now);
+        if (clampedEnd <= startMs) return 0L;
+
+        Map<String, Long> perPkg = new HashMap<>();
+        long earliestSeen = Long.MAX_VALUE;
         try {
             UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
-            if (usm == null) return 0L;
-            long spanMs = Math.max(0L, endMs - startMs);
-            int interval = spanMs <= 2L * 86_400_000L
-                    ? UsageStatsManager.INTERVAL_DAILY
-                    : UsageStatsManager.INTERVAL_BEST;
-            List<UsageStats> stats = usm.queryUsageStats(interval, startMs, endMs);
-            if ((stats == null || stats.isEmpty()) && interval != UsageStatsManager.INTERVAL_DAILY) {
-                stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs);
-            }
-            Map<String, Long> perPkg = new HashMap<>();
-            if (stats != null) {
-                for (UsageStats u : stats) {
-                    if (u == null) continue;
-                    String p = u.getPackageName();
-                    if (p == null || p.equals(selfPkg) || isSystemNoise(p)) continue;
-                    if (u.getLastTimeUsed() > 0L && u.getLastTimeUsed() < startMs) continue;
-                    long fg = u.getTotalTimeInForeground();
-                    if (fg < 5_000L) continue;
-                    perPkg.put(p, perPkg.getOrDefault(p, 0L) + fg);
+            if (usm != null) {
+                // 1. Exact millisecond event replay strictly inside [startMs, clampedEnd] (handles Today, Yesterday, exact sub-day windows!)
+                long eventWindowFloor = Math.max(startMs, now - 48L * 3_600_000L);
+                Map<String, Long> eventMs = new HashMap<>();
+                long earliestEventInRange = Long.MAX_VALUE;
+                if (clampedEnd > eventWindowFloor) {
+                    earliestEventInRange = replayUsageEvents(usm, eventWindowFloor, clampedEnd, selfPkg, eventMs);
+                    if (earliestEventInRange < earliestSeen) earliestSeen = earliestEventInRange;
+                }
+
+                // 2. Historical buckets strictly BEFORE the event window (or when event replay returned nothing for today)
+                boolean needBuckets = (startMs < eventWindowFloor) || eventMs.isEmpty();
+                long bucketEnd = (!eventMs.isEmpty() && earliestEventInRange < Long.MAX_VALUE)
+                        ? Math.min(clampedEnd, Math.max(startMs, earliestEventInRange))
+                        : clampedEnd;
+
+                // Also discover earliest timestamp in system daily/weekly/monthly stats for honest transparency
+                long sysEarliest = findEarliestSystemUsageTs(usm, now);
+                if (sysEarliest > 0L && sysEarliest < earliestSeen) earliestSeen = sysEarliest;
+
+                Map<String, Long> bucketMs = new HashMap<>();
+                if (needBuckets && bucketEnd > startMs) {
+                    List<UsageStats> daily = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, bucketEnd);
+                    long coveredMinStart = Long.MAX_VALUE;
+                    if (daily != null) {
+                        for (UsageStats u : daily) {
+                            if (u == null) continue;
+                            long bStart = u.getFirstTimeStamp();
+                            long bEnd = u.getLastTimeStamp();
+                            if (bEnd <= bStart) continue;
+                            // STRICT overlap check: reject buckets completely outside [startMs, bucketEnd]!
+                            if (bStart >= bucketEnd || bEnd <= startMs) continue;
+                            long lastUsed = u.getLastTimeUsed();
+                            if (lastUsed > 0L && lastUsed < startMs) continue;
+                            // Reject buckets whose activity only happened AFTER bucketEnd (e.g. today's bucket when querying yesterday!)
+                            if (bStart < startMs && lastUsed > bucketEnd && bEnd > bucketEnd) continue;
+                            String p = u.getPackageName();
+                            if (p == null || p.equals(selfPkg) || isSystemNoise(p)) continue;
+                            long fg = u.getTotalTimeInForeground();
+                            if (fg < 5_000L) continue;
+                            // Prorate only if a daily bucket straddles a boundary
+                            long ovStart = Math.max(bStart, startMs);
+                            long ovEnd = Math.min(bEnd, bucketEnd);
+                            if (ovEnd <= ovStart) continue;
+                            long bucketDur = Math.max(1L, bEnd - bStart);
+                            long ovDur = ovEnd - ovStart;
+                            long contrib = (ovDur >= bucketDur - 60_000L) ? fg : Math.round(fg * (ovDur / (double) bucketDur));
+                            if (contrib >= 5_000L) {
+                                bucketMs.put(p, bucketMs.getOrDefault(p, 0L) + contrib);
+                                if (bStart < coveredMinStart) coveredMinStart = bStart;
+                            }
+                        }
+                    }
+                    // Only query WEEKLY/MONTHLY for history strictly older than the earliest daily bucket
+                    long olderEnd = coveredMinStart < Long.MAX_VALUE ? Math.min(bucketEnd, coveredMinStart) : bucketEnd;
+                    if (startMs < olderEnd - 86_400_000L) {
+                        int olderInterval = (olderEnd - startMs) > 21L * 86_400_000L
+                                ? UsageStatsManager.INTERVAL_MONTHLY
+                                : UsageStatsManager.INTERVAL_WEEKLY;
+                        List<UsageStats> older = usm.queryUsageStats(olderInterval, startMs, olderEnd);
+                        if (older != null) {
+                            for (UsageStats u : older) {
+                                if (u == null) continue;
+                                long bStart = u.getFirstTimeStamp();
+                                long bEnd = u.getLastTimeStamp();
+                                if (bEnd <= bStart || bStart >= olderEnd || bEnd <= startMs) continue;
+                                long lastUsed = u.getLastTimeUsed();
+                                if (lastUsed > 0L && lastUsed < startMs) continue;
+                                String p = u.getPackageName();
+                                if (p == null || p.equals(selfPkg) || isSystemNoise(p)) continue;
+                                long fg = u.getTotalTimeInForeground();
+                                if (fg < 5_000L) continue;
+                                long ovStart = Math.max(bStart, startMs);
+                                long ovEnd = Math.min(bEnd, olderEnd);
+                                if (ovEnd <= ovStart) continue;
+                                long bucketDur = Math.max(1L, bEnd - bStart);
+                                long ovDur = ovEnd - ovStart;
+                                long contrib = (ovDur >= bucketDur - 60_000L) ? fg : Math.round(fg * (ovDur / (double) bucketDur));
+                                if (contrib >= 5_000L) {
+                                    bucketMs.put(p, bucketMs.getOrDefault(p, 0L) + contrib);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Combine exact recent event replay + strictly non-overlapping historical buckets
+                for (Map.Entry<String, Long> e : bucketMs.entrySet()) {
+                    perPkg.put(e.getKey(), perPkg.getOrDefault(e.getKey(), 0L) + e.getValue());
+                }
+                for (Map.Entry<String, Long> e : eventMs.entrySet()) {
+                    perPkg.put(e.getKey(), perPkg.getOrDefault(e.getKey(), 0L) + e.getValue());
                 }
             }
-            for (Map.Entry<String, Long> e : perPkg.entrySet()) {
-                totalScreenMs += e.getValue();
-                String lbl = appLabels.getOrDefault(e.getKey(), e.getKey());
-                outList.add(new AppStat(e.getKey(), lbl, e.getValue(), 0, 0, 0));
-            }
-            Collections.sort(outList, (a, b) -> Long.compare(b.primaryValue, a.primaryValue));
         } catch (Throwable ignored) {}
+
+        // 3. Merge with persistent 90-day local daily ledger (protects history across STB reboots/clock resets!)
+        long[] ledgerEarliest = new long[]{0L};
+        Map<String, Long> ledgerMs = readLedgerRange(ctx, startMs, clampedEnd, selfPkg, ledgerEarliest);
+        if (ledgerEarliest[0] > 0L && ledgerEarliest[0] < earliestSeen) earliestSeen = ledgerEarliest[0];
+        for (Map.Entry<String, Long> e : ledgerMs.entrySet()) {
+            long cur = perPkg.getOrDefault(e.getKey(), 0L);
+            if (e.getValue() > cur) perPkg.put(e.getKey(), e.getValue());
+        }
+
+        long totalScreenMs = 0L;
+        for (Map.Entry<String, Long> e : perPkg.entrySet()) {
+            long v = e.getValue();
+            if (v < 5_000L) continue;
+            totalScreenMs += v;
+            String lbl = appLabels.getOrDefault(e.getKey(), e.getKey());
+            outList.add(new AppStat(e.getKey(), lbl, v, 0, 0, 0));
+        }
+        Collections.sort(outList, (a, b) -> Long.compare(b.primaryValue, a.primaryValue));
+        if (earliestOut != null && earliestOut.length > 0) {
+            earliestOut[0] = (earliestSeen < Long.MAX_VALUE) ? earliestSeen : 0L;
+        }
         return totalScreenMs;
+    }
+
+    /** Exact millisecond foreground replay from Android UsageEvents strictly clamped to [startMs, endMs]. */
+    private static long replayUsageEvents(UsageStatsManager usm, long startMs, long endMs,
+                                          String selfPkg, Map<String, Long> outMs) {
+        long earliest = Long.MAX_VALUE;
+        try {
+            // Look back slightly (2h) to catch an app that was already open before startMs
+            long queryFrom = Math.max(0L, startMs - 2L * 3_600_000L);
+            android.app.usage.UsageEvents events = usm.queryEvents(queryFrom, endMs);
+            if (events == null) return Long.MAX_VALUE;
+            android.app.usage.UsageEvents.Event ev = new android.app.usage.UsageEvents.Event();
+            Map<String, Long> openSince = new HashMap<>();
+            long now = System.currentTimeMillis();
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev);
+                long ts = ev.getTimeStamp();
+                if (ts < queryFrom || ts > endMs) continue;
+                int type = ev.getEventType();
+                String pkg = ev.getPackageName();
+                if (type == android.app.usage.UsageEvents.Event.SCREEN_NON_INTERACTIVE
+                        || type == android.app.usage.UsageEvents.Event.DEVICE_SHUTDOWN) {
+                    // Close all currently open foreground sessions on screen off / shutdown
+                    for (Map.Entry<String, Long> oe : openSince.entrySet()) {
+                        addClampedSpan(oe.getKey(), oe.getValue(), ts, startMs, endMs, selfPkg, outMs);
+                    }
+                    openSince.clear();
+                    continue;
+                }
+                if (pkg == null || pkg.isEmpty()) continue;
+                if (ts >= startMs && ts < earliest) earliest = ts;
+
+                if (type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND /* ACTIVITY_RESUMED */) {
+                    // Close any previously open other package that missed a PAUSED event
+                    if (!openSince.isEmpty() && !openSince.containsKey(pkg)) {
+                        for (Map.Entry<String, Long> oe : openSince.entrySet()) {
+                            addClampedSpan(oe.getKey(), oe.getValue(), ts, startMs, endMs, selfPkg, outMs);
+                        }
+                        openSince.clear();
+                    }
+                    openSince.putIfAbsent(pkg, ts);
+                } else if (type == android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND /* ACTIVITY_PAUSED */
+                        || type == 23 /* ACTIVITY_STOPPED */) {
+                    Long started = openSince.remove(pkg);
+                    if (started != null) {
+                        addClampedSpan(pkg, started, ts, startMs, endMs, selfPkg, outMs);
+                    }
+                }
+            }
+            // If an app is still in foreground right now (within 90s of now), close at endMs
+            if (Math.abs(now - endMs) < 90_000L) {
+                for (Map.Entry<String, Long> oe : openSince.entrySet()) {
+                    addClampedSpan(oe.getKey(), oe.getValue(), endMs, startMs, endMs, selfPkg, outMs);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return earliest;
+    }
+
+    private static void addClampedSpan(String pkg, long fromTs, long toTs, long winStart, long winEnd,
+                                       String selfPkg, Map<String, Long> outMs) {
+        if (pkg == null || pkg.equals(selfPkg) || isSystemNoise(pkg)) return;
+        long a = Math.max(fromTs, winStart);
+        long b = Math.min(toTs, winEnd);
+        long dur = b - a;
+        // Sanity cap single uninterrupted session at 12h to guard against missing PAUSED events across sleep
+        if (dur > 0L && dur <= 12L * 3_600_000L) {
+            outMs.put(pkg, outMs.getOrDefault(pkg, 0L) + dur);
+        }
+    }
+
+    private static long findEarliestSystemUsageTs(UsageStatsManager usm, long now) {
+        long minTs = Long.MAX_VALUE;
+        try {
+            List<UsageStats> list = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 90L * 86_400_000L, now);
+            if (list != null) {
+                for (UsageStats u : list) {
+                    if (u != null && u.getTotalTimeInForeground() >= 5_000L && u.getFirstTimeStamp() > 1_577_836_800_000L) {
+                        if (u.getFirstTimeStamp() < minTs) minTs = u.getFirstTimeStamp();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return minTs < Long.MAX_VALUE ? minTs : 0L;
+    }
+
+    private static String ymdOf(long ms) {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new java.util.Date(ms));
+    }
+
+    private static void saveTodayToLedger(Context ctx, long todayStartMs, List<AppStat> todayApps) {
+        if (ctx == null || todayApps == null || todayApps.isEmpty()) return;
+        try {
+            android.content.SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(LEDGER_PREFS, Context.MODE_PRIVATE);
+            String raw = sp.getString(LEDGER_KEY, "{}");
+            org.json.JSONObject root = new org.json.JSONObject(raw);
+            String todayKey = ymdOf(todayStartMs);
+            org.json.JSONObject dayObj = root.optJSONObject(todayKey);
+            if (dayObj == null) dayObj = new org.json.JSONObject();
+            for (AppStat st : todayApps) {
+                if (st.primaryValue < 5_000L) continue;
+                long prev = dayObj.optLong(st.pkg, 0L);
+                if (st.primaryValue > prev) dayObj.put(st.pkg, st.primaryValue);
+            }
+            root.put(todayKey, dayObj);
+            // Prune entries older than 90 days so SharedPreferences stays tiny (< 8 KB)
+            String cutoffKey = ymdOf(todayStartMs - 90L * 86_400_000L);
+            java.util.Iterator<String> it = root.keys();
+            List<String> toDrop = new ArrayList<>();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (k.compareTo(cutoffKey) < 0) toDrop.add(k);
+            }
+            for (String k : toDrop) root.remove(k);
+            sp.edit().putString(LEDGER_KEY, root.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private static Map<String, Long> readLedgerRange(Context ctx, long startMs, long endMs,
+                                                     String selfPkg, long[] earliestOut) {
+        Map<String, Long> out = new HashMap<>();
+        try {
+            android.content.SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(LEDGER_PREFS, Context.MODE_PRIVATE);
+            String raw = sp.getString(LEDGER_KEY, "{}");
+            org.json.JSONObject root = new org.json.JSONObject(raw);
+            String startKey = ymdOf(startMs);
+            String endKey = ymdOf(endMs);
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+            long earliest = Long.MAX_VALUE;
+            java.util.Iterator<String> it = root.keys();
+            while (it.hasNext()) {
+                String dk = it.next();
+                try {
+                    java.util.Date dd = sdf.parse(dk);
+                    if (dd != null && dd.getTime() < earliest) earliest = dd.getTime();
+                } catch (Throwable ignored) {}
+                if (dk.compareTo(startKey) < 0 || dk.compareTo(endKey) > 0) continue;
+                org.json.JSONObject dayObj = root.optJSONObject(dk);
+                if (dayObj == null) continue;
+                java.util.Iterator<String> pkIt = dayObj.keys();
+                while (pkIt.hasNext()) {
+                    String pkg = pkIt.next();
+                    if (pkg.equals(selfPkg) || isSystemNoise(pkg)) continue;
+                    long v = dayObj.optLong(pkg, 0L);
+                    if (v >= 5_000L) out.put(pkg, out.getOrDefault(pkg, 0L) + v);
+                }
+            }
+            if (earliestOut != null && earliestOut.length > 0) {
+                earliestOut[0] = earliest < Long.MAX_VALUE ? earliest : 0L;
+            }
+        } catch (Throwable ignored) {}
+        return out;
     }
 
     private static void buildAppMaps(PackageManager pm, String selfPkg,
@@ -361,9 +616,11 @@ final class SystemMonitor {
         long start30d = now - 30L * 86_400_000L;
 
         long totalScreenMs = 0L;
+        long[] earliestScreen = new long[]{0L};
         List<AppStat> screenList = new ArrayList<>();
         if (granted) {
-            totalScreenMs = collectScreenTimeRange(ctx, startOfDay, now, appLabels, selfPkg, screenList);
+            totalScreenMs = collectScreenTimeRange(ctx, startOfDay, now, appLabels, selfPkg, screenList, earliestScreen);
+            saveTodayToLedger(ctx, startOfDay, screenList);
         }
 
         // 2. Storage Usage (Overall + Per App via StorageStatsManager)
@@ -408,7 +665,7 @@ final class SystemMonitor {
             q30dTotal = collectNetworkRange(ctx, start30d, now, uidToPkg, appLabels, selfPkg, q30dList);
         }
 
-        return new Snapshot(granted, totalScreenMs, screenList,
+        return new Snapshot(granted, totalScreenMs, screenList, earliestScreen[0],
                 totalStorage, freeStorage, storageList,
                 qTodayTotal, qTodayList, q30dTotal, q30dList);
     }

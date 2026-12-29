@@ -457,6 +457,8 @@ public final class SystemMonitorActivity extends Activity {
             accentCol = 0xFF38BDF8;
             long totalSt;
             int spanDays;
+            long earliestRec = s.earliestScreenRecordMs;
+            long reqStartMs = dayStartMs(0);
             if (screenRangeMode == 0) {
                 totalSt = s.totalScreenTimeMs;
                 items = s.screenTimeApps;
@@ -466,6 +468,8 @@ public final class SystemMonitorActivity extends Activity {
                 totalSt = customScreenResult.totalMs;
                 items = customScreenResult.apps;
                 spanDays = screenRangeSpanDays();
+                if (customScreenResult.earliestRecordMs > 0L) earliestRec = customScreenResult.earliestRecordMs;
+                reqStartMs = customScreenResult.startMs;
                 heroKicker.setText("WAKTU LAYAR · " + rangeHeaderLabel(screenRangeMode, customScreenStartMs, customScreenEndMs));
             } else {
                 totalSt = 0L;
@@ -477,7 +481,9 @@ public final class SystemMonitorActivity extends Activity {
             heroKicker.setTextColor(accentCol);
             heroMain.setText(screenQueryBusy && screenRangeMode != 0
                     ? L("Memuat...", "Loading...") : SystemMonitor.formatDuration(totalSt));
-            heroSub.setText(items.size() + " aplikasi aktif  ·  OK Info App  ·  ◀ / Tombol Periode untuk ubah rentang");
+            String sinceNote = (screenRangeMode != 0 && earliestRec > 0L && earliestRec > reqStartMs + 3_600_000L)
+                    ? ("  ·  Data STB sejak " + formatShortDate(earliestRec)) : "";
+            heroSub.setText(items.size() + " aplikasi aktif" + sinceNote + "  ·  OK Info App  ·  ◀ Periode");
             setHeroProgress(Math.min(1f, totalSt / (float) (Math.max(1, spanDays) * 6L * 3_600_000L)), accentCol);
             if (!items.isEmpty()) maxVal = Math.max(1L, items.get(0).primaryValue);
         } else if (activeTab == 1) {
@@ -809,7 +815,7 @@ public final class SystemMonitorActivity extends Activity {
             customQuotaEndMs = dayEndMs(e);
         }
         customQuotaResult = null;
-        if (btnQuotaWindow != null) btnQuotaWindow.setText(quotaRangeButtonLabel());
+        if (btnQuotaWindow != null && activeTab == 2) btnQuotaWindow.setText(quotaRangeButtonLabel());
         if (mode == 0 || mode == 3) {
             quotaQueryBusy = false;
             renderCurrent(true);
