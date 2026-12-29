@@ -68,6 +68,8 @@ import java.util.concurrent.Executors;
 final class TvWebRemoteServer {
     private static final String TAG = "TvWebRemote";
     static final int PORT = 8765;
+    static final int DISCOVERY_PORT = 8766;
+    static final String DISCOVERY_MAGIC = "CLEANYOURTV_DISCOVER";
 
     private static volatile TvWebRemoteServer instance;
     private static volatile WeakReference<Activity> activeRef = new WeakReference<>(null);
@@ -148,6 +150,46 @@ final class TvWebRemoteServer {
         }, "tvhome-web-srv");
         t.setDaemon(true);
         t.start();
+        startDiscoveryResponder();
+    }
+
+    /** Zero-CPU UDP broadcast responder on port 8766 so Remote APK auto-discovers ANY TV/STB IP on Wi-Fi. */
+    private void startDiscoveryResponder() {
+        Thread dt = new Thread(() -> {
+            java.net.DatagramSocket ds = null;
+            try {
+                ds = new java.net.DatagramSocket(null);
+                ds.setReuseAddress(true);
+                ds.setBroadcast(true);
+                ds.bind(new java.net.InetSocketAddress(DISCOVERY_PORT));
+                byte[] buf = new byte[256];
+                while (running && !ds.isClosed()) {
+                    java.net.DatagramPacket pkt = new java.net.DatagramPacket(buf, buf.length);
+                    ds.receive(pkt);
+                    String msg = new String(pkt.getData(), pkt.getOffset(), pkt.getLength(), StandardCharsets.UTF_8).trim();
+                    if (!msg.startsWith(DISCOVERY_MAGIC)) continue;
+                    String ip = detectIp(appCtx);
+                    if (ip == null || ip.isEmpty()) continue;
+                    String model = android.os.Build.MODEL != null && !android.os.Build.MODEL.trim().isEmpty()
+                            ? android.os.Build.MODEL.trim() : "Android TV";
+                    byte[] reply = new JSONObject()
+                            .put("app", "CleanYourTV")
+                            .put("name", model)
+                            .put("ip", ip)
+                            .put("port", PORT)
+                            .toString().getBytes(StandardCharsets.UTF_8);
+                    java.net.DatagramPacket outPkt = new java.net.DatagramPacket(
+                            reply, reply.length, pkt.getAddress(), pkt.getPort());
+                    ds.send(outPkt);
+                }
+            } catch (Throwable e) {
+                Log.w(TAG, "Discovery responder stopped: " + e.getMessage());
+            } finally {
+                if (ds != null) { try { ds.close(); } catch (Throwable ignored) {} }
+            }
+        }, "tvhome-udp-disc");
+        dt.setDaemon(true);
+        dt.start();
     }
 
     private static String readAsciiLine(InputStream in) throws IOException {
@@ -449,11 +491,19 @@ final class TvWebRemoteServer {
                 String text = params.get("text");
                 boolean submit = "1".equals(params.get("submit"));
                 boolean clear = "1".equals(params.get("clear"));
+                boolean live = "1".equals(params.get("live"));
                 if (clear) {
                     boolean ok = injectTextIntoActiveActivity("", false) || HomeKeyService.clearFocusedInputNode();
                     sendResponse(out, 200, "application/json; charset=utf-8",
                             new JSONObject().put("ok", ok)
                                     .put("msg", ok ? "Kolom teks dibersihkan" : "Fokuskan kolom teks di TV terlebih dahulu").toString());
+                } else if (live) {
+                    String safeText = text == null ? "" : text;
+                    boolean ok = injectTextIntoActiveActivity(safeText, false)
+                            || HomeKeyService.inputTextToFocusedNode(safeText, false);
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            new JSONObject().put("ok", ok).put("live", true)
+                                    .put("msg", ok ? "OK" : "Mode ketik langsung tidak didukung di kolom ini").toString());
                 } else if (text == null || text.isEmpty()) {
                     sendResponse(out, 200, "application/json; charset=utf-8",
                             "{\"ok\":false,\"msg\":\"Teks kosong\"}");
@@ -1489,6 +1539,9 @@ final class TvWebRemoteServer {
     private String buildStatusJson() {
         try {
             JSONObject o = new JSONObject();
+            o.put("app", "CleanYourTV");
+            o.put("deviceName", android.os.Build.MODEL != null ? android.os.Build.MODEL : "Android TV");
+            o.put("ip", detectIp(appCtx));
             o.put("url", localUrl(appCtx));
             o.put("availRamMb", TvBooster.availMb(appCtx));
             o.put("freeStorageMb", StorageMonitor.freeStorageMb());
@@ -2632,7 +2685,7 @@ input::placeholder{color:var(--muted);opacity:.85}
     <p class="sheet-desc" id="kbDesc">Kolom pencarian terdeteksi di TV. Ketik di HP lalu tekan Kirim &amp; Cari.</p>
     <form onsubmit="event.preventDefault();sendKb(true)">
       <div class="row">
-        <input id="kbIn" type="text" autocomplete="off" placeholder="Ketik teks untuk TV..." oninput="_kbDirty=true">
+        <input id="kbIn" type="text" autocomplete="off" placeholder="Ketik teks untuk TV..." oninput="onKbInput()">
         <button type="button" class="mic-btn" id="kbMic" aria-label="Suara ke TV" aria-pressed="false" onclick="toggleKbMic()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
         </button>
@@ -2884,7 +2937,7 @@ document.addEventListener('keydown',function(e){
   }
 });
 var _autoKbOn=(function(){try{return localStorage.getItem('tv_auto_kb')!=='0';}catch(e){return true;}})();
-var _kbSeq=-1,_kbActive=false,_kbDirty=false,_kbPolling=false,_kbRecog=null,_kbRecOn=false;
+var _kbSeq=-1,_kbActive=false,_kbDirty=false,_kbPwd=false,_kbLiveTimer=null,_kbLiveBusy=false,_kbLiveNext=null,_kbPolling=false,_kbRecog=null,_kbRecOn=false;
 function syncAutoKbBtn(){
   var b=document.getElementById('autoKbBtn');if(!b)return;
   b.textContent='Auto Keyboard HP (Search TV): '+(_autoKbOn?'Aktif':'Mati');
@@ -2901,20 +2954,51 @@ function toggleAutoKb(){
 function openKbSheet(j){
   var bg=document.getElementById('kbBg'),tt=document.getElementById('kbTitle'),dd=document.getElementById('kbDesc'),inp=document.getElementById('kbIn'),nt=document.getElementById('kbNote');
   if(!bg||!inp)return;
+  _kbPwd=!!j.password;
   tt.textContent='Keyboard HP → '+(j.app||'TV');
-  dd.textContent=j.hint?('Kolom terdeteksi: "'+j.hint+'" · Ketik di HP untuk langsung dikirim ke TV.'):'Kolom pencarian terdeteksi di TV. Ketik di HP lalu tekan Kirim & Cari.';
-  inp.type=j.password?'password':'text';
-  inp.value=j.password?'':(j.text||'');
+  dd.textContent=_kbPwd
+    ?'Kolom sandi terdeteksi di TV. Ketik lalu tekan Kirim & Cari.'
+    :(j.hint?('⚡ Live Sync · "'+j.hint+'" — ketikan langsung tampil real-time di TV.'):'⚡ Live Sync aktif — ketikan di HP langsung tampil real-time di TV.');
+  inp.type=_kbPwd?'password':'text';
+  inp.value=_kbPwd?'':(j.text||'');
   inp.placeholder=j.hint||'Ketik teks untuk TV...';
   _kbDirty=false;
+  clearTimeout(_kbLiveTimer);_kbLiveTimer=null;_kbLiveNext=null;
   if(nt){nt.textContent='';nt.classList.remove('err');}
   bg.classList.add('open');
   pulse();
   try{inp.focus();inp.select();}catch(e){}
   setTimeout(function(){try{inp.focus();}catch(e){}},120);
 }
+function onKbInput(){
+  _kbDirty=true;
+  if(_kbPwd)return;
+  var inp=document.getElementById('kbIn');if(!inp)return;
+  var val=inp.value;
+  clearTimeout(_kbLiveTimer);
+  _kbLiveTimer=setTimeout(function(){queueLiveKb(val);},140);
+}
+function queueLiveKb(val){
+  _kbLiveNext=val;
+  if(_kbLiveBusy)return;
+  drainLiveKb();
+}
+async function drainLiveKb(){
+  _kbLiveBusy=true;
+  while(_kbLiveNext!==null){
+    var v=_kbLiveNext;_kbLiveNext=null;
+    try{
+      var r=await fetch('/api/text',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'text='+encodeURIComponent(v)+'&submit=0&live=1'});
+      var j=await r.json();
+      var nt=document.getElementById('kbNote');
+      if(nt&&j&&j.ok){nt.textContent='⚡ Tersinkron real-time ke TV';nt.classList.remove('err');}
+    }catch(e){}
+  }
+  _kbLiveBusy=false;
+}
 function closeKb(){
   stopKbMic();
+  clearTimeout(_kbLiveTimer);_kbLiveTimer=null;_kbLiveNext=null;
   var bg=document.getElementById('kbBg');if(bg)bg.classList.remove('open');
   _kbDirty=false;
 }
@@ -2949,6 +3033,7 @@ async function sendKb(submit){
   var v=(inp?inp.value:'').trim();
   if(!v){if(nt){nt.textContent='Ketik teks terlebih dahulu.';nt.classList.add('err');}if(inp)inp.focus();return;}
   stopKbMic();
+  clearTimeout(_kbLiveTimer);_kbLiveTimer=null;_kbLiveNext=null;
   if(nt){nt.textContent='Mengirim ke TV...';nt.classList.remove('err');}
   try{
     var r=await fetch('/api/text',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'text='+encodeURIComponent(v)+'&submit='+(submit?'1':'0')});
