@@ -2336,6 +2336,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onResume();
         resumed = true;
         inFront = true;
+        TvWebRemoteServer.ensureStarted(this);
         TvWebRemoteServer.setActiveActivity(this);
         applyRightContrast();
         LiquidGlassWidgetLayout.refreshTree(root);

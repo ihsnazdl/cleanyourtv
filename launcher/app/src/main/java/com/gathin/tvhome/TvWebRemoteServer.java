@@ -89,6 +89,7 @@ final class TvWebRemoteServer {
     private java.lang.Process inputShellProc;
     private OutputStream inputShellIn;
     private BufferedReader inputShellOut;
+    private volatile Boolean rootInputCached;
     private byte[] lastMirrorJpeg;
     private long lastMirrorTs;
     private volatile boolean running;
@@ -108,7 +109,10 @@ final class TvWebRemoteServer {
     }
 
     static synchronized void ensureStarted(Context ctx) {
-        if (instance != null && instance.running) return;
+        if (instance != null && instance.running && instance.server != null && !instance.server.isClosed()) return;
+        if (instance != null) {
+            try { if (instance.server != null) instance.server.close(); } catch (Throwable ignored) {}
+        }
         instance = new TvWebRemoteServer(ctx);
         instance.start();
     }
@@ -142,21 +146,44 @@ final class TvWebRemoteServer {
     private void start() {
         running = true;
         AtvRemoteV2.init(appCtx);
+        // Probe root input availability once asynchronously so /api/status never blocks
+        touchExec.execute(this::isRootInputAvailable);
         Thread t = new Thread(() -> {
             try {
-                server = new ServerSocket(PORT);
-                server.setReuseAddress(true);
-                Log.i(TAG, "Web Remote listening on " + localUrl(appCtx));
-                while (running) {
-                    Socket sock = server.accept();
+                ServerSocket bound = null;
+                for (int attempt = 0; attempt < 5 && running; attempt++) {
                     try {
-                        sock.setTcpNoDelay(true);
-                    } catch (Throwable ignored) {
+                        ServerSocket ss = new ServerSocket();
+                        ss.setReuseAddress(true);
+                        ss.bind(new java.net.InetSocketAddress(PORT), 64);
+                        bound = ss;
+                        break;
+                    } catch (Throwable bindErr) {
+                        Log.w(TAG, "Bind :8765 attempt " + (attempt + 1) + " failed: " + bindErr.getMessage());
+                        try { Thread.sleep(600L); } catch (InterruptedException ie) { break; }
                     }
-                    httpPool.execute(() -> handleClient(sock));
+                }
+                if (bound == null) {
+                    running = false;
+                    return;
+                }
+                server = bound;
+                Log.i(TAG, "Web Remote listening on " + localUrl(appCtx));
+                while (running && !server.isClosed()) {
+                    try {
+                        Socket sock = server.accept();
+                        try {
+                            sock.setTcpNoDelay(true);
+                        } catch (Throwable ignored) {
+                        }
+                        httpPool.execute(() -> handleClient(sock));
+                    } catch (Throwable accErr) {
+                        if (!running || server.isClosed()) break;
+                    }
                 }
             } catch (Throwable e) {
                 Log.w(TAG, "Web Remote stopped: " + e.getMessage());
+            } finally {
                 running = false;
             }
         }, "tvhome-web-srv");
@@ -218,7 +245,7 @@ final class TvWebRemoteServer {
 
     private void handleClient(Socket sock) {
         try (Socket s = sock) {
-            s.setSoTimeout(15_000);
+            s.setSoTimeout(6_000);
             BufferedInputStream bis = new BufferedInputStream(s.getInputStream(), 32768);
             String reqLine = readAsciiLine(bis);
             if (reqLine == null || reqLine.isEmpty()) return;
@@ -237,6 +264,19 @@ final class TvWebRemoteServer {
                 }
             }
 
+            OutputStream out = s.getOutputStream();
+            if ("OPTIONS".equals(method)) {
+                String hdr = "HTTP/1.1 204 No Content\r\n"
+                        + "Access-Control-Allow-Origin: *\r\n"
+                        + "Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n"
+                        + "Access-Control-Allow-Headers: Content-Type\r\n"
+                        + "Content-Length: 0\r\n"
+                        + "Connection: close\r\n\r\n";
+                out.write(hdr.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                return;
+            }
+
             String path = fullPath;
             Map<String, String> params = new HashMap<>();
             int qIdx = fullPath.indexOf('?');
@@ -244,8 +284,6 @@ final class TvWebRemoteServer {
                 path = fullPath.substring(0, qIdx);
                 parseParams(fullPath.substring(qIdx + 1), params);
             }
-
-            OutputStream out = s.getOutputStream();
 
             // Binary streaming endpoints (large files & wallpaper — zero base64 / zero OOM)
             if ("POST".equals(method) && "/api/upload".equals(path)) {
@@ -453,7 +491,7 @@ final class TvWebRemoteServer {
             } else if ("/api/icon".equals(path)) {
                 byte[] png = getAppIconPng(params.get("pkg"));
                 if (png != null && png.length > 0) {
-                    sendBinary(out, 200, "image/png", png, "public, max-age=3600");
+                    sendBinary(out, 200, "image/png", png, "public, max-age=86400");
                 } else {
                     sendResponse(out, 404, "text/plain; charset=utf-8", "");
                 }
@@ -1183,6 +1221,10 @@ final class TvWebRemoteServer {
                     return out.put("ok", true).put("mode", "v2").put("msg", "Home");
                 }
                 boolean ok = HomeKeyService.performHome();
+                if (!ok && isRootInputAvailable()) {
+                    keyExec.execute(() -> runInputRootCmdSync("input keyevent " + KeyEvent.KEYCODE_HOME));
+                    ok = true;
+                }
                 if (!ok) ok = launchTarget("_home");
                 return out.put("ok", ok).put("mode", "global").put("msg", ok ? "Home" : "Gagal membuka Home");
             }
@@ -1194,6 +1236,10 @@ final class TvWebRemoteServer {
                 if (isActFocusable(act)) {
                     injectToActivity(act, KeyEvent.KEYCODE_BACK);
                     return out.put("ok", true).put("mode", "direct").put("msg", "OK");
+                }
+                if (isRootInputAvailable()) {
+                    keyExec.execute(() -> runInputRootCmdSync("input keyevent " + KeyEvent.KEYCODE_BACK));
+                    return out.put("ok", true).put("mode", "root").put("msg", "OK");
                 }
                 if (HomeKeyService.performBack()) {
                     return out.put("ok", true).put("mode", "global").put("msg", "OK");
@@ -1285,14 +1331,21 @@ final class TvWebRemoteServer {
             }
 
             // 2. Direct KeyEvent only when our launcher Activity genuinely owns window focus
-            //    (dialogs & third-party apps fall through to Accessibility below).
+            //    (dialogs & third-party apps fall through to Root Input / Accessibility below).
             Activity act = activeRef.get();
             if (isActFocusable(act)) {
                 injectToActivity(act, keyCode);
                 return out.put("ok", true).put("mode", "direct").put("msg", "OK");
             }
 
-            // 2. Global Accessibility navigation fallback (works in AlertDialogs, Settings, Play Store, etc.)
+            // 3. Instant persistent Root Input Shell (works in 100% of 3rd-party apps even when AtvRemote v4.6 blocks loopback!)
+            if (isRootInputAvailable()) {
+                final int fkc = keyCode;
+                keyExec.execute(() -> runInputRootCmdSync("input keyevent " + fkc));
+                return out.put("ok", true).put("mode", "root").put("msg", "OK");
+            }
+
+            // 4. Global Accessibility navigation fallback (non-rooted devices)
             String res = HomeKeyService.performRemoteAction(c);
             if ("OK".equals(res)) {
                 return out.put("ok", true).put("mode", "a11y").put("msg", "OK");
@@ -1733,6 +1786,14 @@ final class TvWebRemoteServer {
         try { if (capShellOut != null) capShellOut.close(); } catch (Throwable ignored) {}
         try { if (capShellProc != null) capShellProc.destroy(); } catch (Throwable ignored) {}
         capShellIn = null; capShellOut = null; capShellProc = null;
+    }
+
+    private boolean isRootInputAvailable() {
+        Boolean cached = rootInputCached;
+        if (cached != null) return cached;
+        boolean ok = runInputRootCmdSync("id");
+        rootInputCached = ok;
+        return ok;
     }
 
     /** Dedicated instant root shell for touch/swipe/gamepad input — NEVER blocked by screencap! */
@@ -2260,6 +2321,7 @@ final class TvWebRemoteServer {
             o.put("v2Connected", AtvRemoteV2.isConnected());
             o.put("v2Pairing", AtvRemoteV2.isPairing());
             o.put("v2Blocked", AtvRemoteV2.statusJson().optBoolean("selfBlocked", false));
+            o.put("rootInputReady", Boolean.TRUE.equals(rootInputCached));
             DeviceLocation.Info loc = DeviceLocation.get(appCtx);
             o.put("locAuto", loc.auto);
             o.put("locCity", loc.displayPlace());
@@ -2584,7 +2646,8 @@ final class TvWebRemoteServer {
     }
 
     private static void sendResponse(OutputStream out, int code, String contentType, String body) throws Exception {
-        sendBinary(out, code, contentType, body.getBytes(StandardCharsets.UTF_8), null);
+        String cache = (contentType != null && contentType.startsWith("application/json")) ? "no-store" : null;
+        sendBinary(out, code, contentType, body.getBytes(StandardCharsets.UTF_8), cache);
     }
 
     private static void sendBinary(OutputStream out, int code, String contentType, byte[] bytes, String cacheCtrl) throws Exception {
@@ -2961,7 +3024,7 @@ input::placeholder{color:var(--muted);opacity:.85}
       <h1>CleanYourTV Remote</h1>
       <p id="connMeta">Menghubungkan ke TV lokal...</p>
     </div>
-    <div class="status-chip" id="ramChip" role="status" aria-live="polite">
+    <div class="status-chip" id="ramChip" role="button" tabindex="0" title="Ketuk untuk menyambungkan ulang" onclick="forceReconnect()" aria-live="polite">
       <span class="dot" aria-hidden="true"></span>
       <span id="ramText">Memuat RAM</span>
     </div>
@@ -3589,7 +3652,32 @@ input::placeholder{color:var(--muted);opacity:.85}
     private static final String WEB_UI_JS = """
 <script>
 var _apps=[],_appsLoaded=false,_appsErr=false,_mVis=true,_mDx=0,_mDy=0,_mTimer=null,_mLast=null,_mStart=null,_mMoved=0;
-var _keyQueue=Promise.resolve(),_cmdMode='gemini',_recog=null,_recActive=false;
+var _keyQueue=Promise.resolve(),_keyPending=0,_cmdMode='gemini',_recog=null,_recActive=false;
+var _loadBusy=false,_loadFails=0,_loadAbort=null,_kbAbort=null,_postLoadTimer=null;
+function fetchJson(url,opts,timeoutMs){
+  var ctrl=window.AbortController?new AbortController():null;
+  var tm=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},timeoutMs||5000):null;
+  var cfg=Object.assign({cache:'no-store'},opts||{});
+  if(ctrl)cfg.signal=ctrl.signal;
+  return fetch(url,cfg).then(function(r){
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    return r.json();
+  }).finally(function(){if(tm)clearTimeout(tm);});
+}
+function scheduleRefresh(){
+  clearTimeout(_postLoadTimer);
+  _postLoadTimer=setTimeout(function(){load(false);},260);
+}
+function forceReconnect(){
+  pulse();
+  if(_loadAbort){try{_loadAbort.abort();}catch(e){}}
+  if(_kbAbort){try{_kbAbort.abort();}catch(e){}}
+  _loadBusy=false;_loadFails=0;
+  var rt=document.getElementById('ramText');if(rt)rt.textContent='Menyambung...';
+  load(true);
+  if(!_appsLoaded||_appsErr)loadApps();
+  if(_autoKbOn&&!_kbPolling)pollInputFocus();
+}
 function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function isWide(){return window.matchMedia&&window.matchMedia('(min-width:760px)').matches;}
 function sw(n){
@@ -3638,25 +3726,21 @@ function tip(m,isErr){if(!m||m==='OK')return;var t=document.getElementById('toas
 async function post(u,b,quiet){
   pulse();
   try{
-    var r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b||''});
-    var j=await r.json();
+    var j=await fetchJson(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b||''},5500);
     if(!quiet)tip(j.msg,j.ok===false);
-    if(u!=='/api/key')load();
+    if(u!=='/api/key')scheduleRefresh();
   }catch(e){tip('Tidak dapat terhubung ke TV. Periksa koneksi Wi-Fi.',true);}
 }
 function k(c){
   pulse();
   var q=(c==='UP'||c==='DOWN'||c==='LEFT'||c==='RIGHT'||c==='OK');
+  if(_keyPending>=4)return;
+  _keyPending++;
   _keyQueue=_keyQueue.then(function(){
-    var ctrl=window.AbortController?new AbortController():null;
-    var tm=ctrl?setTimeout(function(){ctrl.abort();},3500):null;
-    var opts={method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c)};
-    if(ctrl)opts.signal=ctrl.signal;
-    return fetch('/api/key',opts)
-      .then(function(r){return r.json();})
+    return fetchJson('/api/key',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c)},3500)
       .then(function(j){if(j.ok===false||(!q&&j.msg&&j.msg!=='OK'))tip(j.msg,j.ok===false);})
-      .catch(function(){tip('Tidak dapat terhubung ke TV. Periksa koneksi Wi-Fi.',true);})
-      .then(function(){if(tm)clearTimeout(tm);});
+      .catch(function(){tip('Koneksi ke TV terputus sementara. Ketuk status RAM untuk sambung ulang.',true);})
+      .finally(function(){_keyPending=Math.max(0,_keyPending-1);});
   });
 }
 function openCmd(mode){
@@ -3710,10 +3794,11 @@ function triggerTvVoice(){
 function openPair(){
   var bg=document.getElementById('pairBg'),note=document.getElementById('pairNote'),rb=document.getElementById('pairResetBtn'),pd=document.getElementById('pairDesc');
   note.textContent='';note.classList.remove('err');
-  if(pd&&window._v2Blocked){pd.textContent='STB ini memakai AtvRemoteService v4.6 yang menolak koneksi port 6466 dari IP STB sendiri (127.0.0.1 / IP lokal). Pairing PIN berhasil, tetapi kontrol D-pad Web Remote otomatis memakai Mode Aksesibilitas + Touchpad Mouse. Untuk hardware D-pad penuh di Netflix/YouTube, gunakan aplikasi Android TV Remote/Google TV dari HP atau perbarui Remote Service ke v5+.';}
+  if(pd&&window._rootInputReady){pd.textContent='Remote Penuh sudah AKTIF via Root Input STB (D-pad, OK, CH, angka 0-9, Back, Home, dan Gamepad berjalan di 100% aplikasi seperti Netflix, YouTube, Vidio, dan Sparkle TV tanpa perlu pairing port 6466).';}
+  else if(pd&&window._v2Blocked){pd.textContent='STB ini memakai AtvRemoteService v4.6 yang menolak koneksi port 6466 dari IP STB sendiri (127.0.0.1 / IP lokal). Kontrol D-pad Web Remote otomatis memakai Mode Aksesibilitas + Touchpad Mouse. Untuk kontrol hardware langsung dari HP, gunakan juga CleanYourTV Remote APK.';}
   if(rb)rb.style.display=window._v2Paired?'inline-flex':'none';
   bg.classList.add('open');
-  if(!window._v2Paired)startPair();
+  if(!window._v2Paired&&!window._rootInputReady)startPair();
 }
 function closePair(){document.getElementById('pairBg').classList.remove('open');}
 async function startPair(){
@@ -3933,10 +4018,16 @@ async function clearKb(){
 async function pollInputFocus(){
   if(_kbPolling)return;
   _kbPolling=true;
-  while(_autoKbOn){
+  while(_autoKbOn&&!document.hidden){
     try{
-      var q='/api/input_focus?wait=10'+(_kbSeq>=0?('&since='+_kbSeq+'&active='+(_kbActive?1:0)):'');
-      var r=await fetch(q,{cache:'no-store'});
+      var q='/api/input_focus?wait=8'+(_kbSeq>=0?('&since='+_kbSeq+'&active='+(_kbActive?1:0)):'');
+      _kbAbort=window.AbortController?new AbortController():null;
+      var tm=_kbAbort?setTimeout(function(){try{_kbAbort.abort();}catch(e){}},12000):null;
+      var opts={cache:'no-store'};
+      if(_kbAbort)opts.signal=_kbAbort.signal;
+      var r=await fetch(q,opts);
+      if(tm)clearTimeout(tm);
+      _kbAbort=null;
       var j=await r.json();
       if(j&&j.ok){
         var first=(_kbSeq<0);
@@ -3952,13 +4043,15 @@ async function pollInputFocus(){
         }
       }
     }catch(e){
-      await new Promise(function(res){setTimeout(res,2500);});
+      _kbAbort=null;
+      if(document.hidden||!_autoKbOn)break;
+      await new Promise(function(res){setTimeout(res,2200);});
     }
   }
   _kbPolling=false;
 }
 syncAutoKbBtn();
-if(_autoKbOn)setTimeout(pollInputFocus,600);
+if(_autoKbOn)setTimeout(pollInputFocus,900);
 function go(p){post('/api/launch','pkg='+encodeURIComponent(p));}
 function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
 function med(c){post('/api/media','cmd='+encodeURIComponent(c),c!=='toggle_mv'&&c!=='close_hub'&&c!=='open_hub');}
@@ -4175,7 +4268,7 @@ async function sendFiles(list){
     var isApk=(f.name||'').toLowerCase().endsWith('.apk');
     var keepVal=_apkKeep?'1':'0';
     if(isApk){
-      var msg='Pilih cara instal untuk '+f.name+':\n\nOK = Simpan file APK di STB lalu instal\nBatal = Instal langsung TANPA simpan file (auto-hapus, hemat storage)';
+      var msg='Pilih cara instal untuk '+f.name+':\\n\\nOK = Simpan file APK di STB lalu instal\\nBatal = Instal langsung TANPA simpan file (auto-hapus, hemat storage)';
       keepVal=window.confirm(msg)?'1':'0';
       setApkKeep(keepVal==='1');
     }
@@ -4257,7 +4350,7 @@ function openF(n){post('/api/file_open','name='+encodeURIComponent(n));}
 async function delF(n){await post('/api/file_del','name='+encodeURIComponent(n));loadFiles();}
 function appInfo(pkg){post('/api/app_info','pkg='+encodeURIComponent(pkg));}
 async function uninstallApp(pkg,name,updSys){
-  var msg=(updSys?'Hapus pembaruan aplikasi "':'Uninstall aplikasi "')+name+'" di TV?\n\nDialog konfirmasi sistem akan muncul di layar TV.';
+  var msg=(updSys?'Hapus pembaruan aplikasi "':'Uninstall aplikasi "')+name+'" di TV?\\n\\nDialog konfirmasi sistem akan muncul di layar TV.';
   if(!window.confirm(msg))return;
   await post('/api/app_uninstall','pkg='+encodeURIComponent(pkg));
   setTimeout(loadApps,4500);
@@ -4276,7 +4369,7 @@ function renderApps(){
     h+='<div class="app-card"><button type="button" class="app-btn" data-pkg="'+ep+'" onclick="go(this.dataset.pkg)"><img width="28" height="28" loading="lazy" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt=""><span>'+en+'</span></button>';
     h+='<button type="button" class="app-act" title="Info Aplikasi" aria-label="Info '+en+'" data-pkg="'+ep+'" onclick="appInfo(this.dataset.pkg)">&#9432;</button>';
     if(a.canUninstall){
-      h+='<button type="button" class="app-act del" title="'+(a.updatedSystem?'Hapus Pembaruan':'Uninstall')+'" aria-label="Uninstall '+en+'" data-pkg="'+ep+'" data-name="'+en+'" data-upd="'+(a.updatedSystem?'1':'0')+'" onclick="uninstallApp(this.dataset.pkg,this.dataset.name,this.dataset.upd===\'1\')">&#10005;</button>';
+      h+='<button type="button" class="app-act del" title="'+(a.updatedSystem?'Hapus Pembaruan':'Uninstall')+'" aria-label="Uninstall '+en+'" data-pkg="'+ep+'" data-name="'+en+'" data-upd="'+(a.updatedSystem?'1':'0')+'" onclick="uninstallApp(this.dataset.pkg,this.dataset.name,this.dataset.upd==1)">&#10005;</button>';
     }
     h+='</div>';
   });
@@ -4292,10 +4385,22 @@ function setToggle(id,label,on){
   b.classList.toggle('active-state',!!on);
   b.setAttribute('aria-pressed',on?'true':'false');
 }
-async function load(){
+async function load(force){
+  if(_loadBusy&&!force)return;
+  if(document.hidden&&!force)return;
+  _loadBusy=true;
   var chip=document.getElementById('ramChip'),rt=document.getElementById('ramText'),meta=document.getElementById('connMeta'),rems=document.getElementById('rems');
   try{
-    var r=await fetch('/api/status');var j=await r.json();
+    _loadAbort=window.AbortController?new AbortController():null;
+    var tm=_loadAbort?setTimeout(function(){try{_loadAbort.abort();}catch(e){}},4000):null;
+    var opts={cache:'no-store'};
+    if(_loadAbort)opts.signal=_loadAbort.signal;
+    var r=await fetch('/api/status',opts);
+    if(tm)clearTimeout(tm);
+    _loadAbort=null;
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    var j=await r.json();
+    _loadFails=0;
     chip.classList.add('live');chip.classList.remove('err');
     rt.textContent='RAM '+j.availRamMb+' MB';
     meta.textContent='Terhubung ke '+(j.url||'TV lokal');
@@ -4317,11 +4422,14 @@ async function load(){
     var wr=document.getElementById('wpReset');if(wr){wr.disabled=!j.hasWallpaper;wr.textContent=j.hasWallpaper?'Reset':'Default';}
     window._v2Paired=!!j.v2Paired;
     window._v2Blocked=!!j.v2Blocked;
+    window._rootInputReady=!!j.rootInputReady;
     var vb=document.getElementById('v2Bar'),vt=document.getElementById('v2Txt'),vbtn=document.getElementById('v2Btn');
     if(vb&&vt&&vbtn){
       var vOn=!!(j.v2Paired&&j.v2Connected);
-      vb.classList.toggle('on',vOn);
+      var rOn=!!j.rootInputReady;
+      vb.classList.toggle('on',vOn||rOn);
       if(vOn){vt.textContent='Remote Penuh Aktif (TV v2)';vbtn.textContent='Kelola';}
+      else if(rOn){vt.textContent='Remote Penuh Aktif (Root Input · Semua Aplikasi)';vbtn.textContent='Info';}
       else if(j.v2Blocked){vt.textContent='Mode Aksesibilitas (STB v4.6 blokir port 6466 lokal)';vbtn.textContent='Info';}
       else if(j.v2Paired){vt.textContent='Remote Penuh: Menyambungkan...';vbtn.textContent='Kelola';}
       else{vt.textContent='Remote Penuh: Belum dipasangkan';vbtn.textContent='Pasang PIN';}
@@ -4358,14 +4466,34 @@ async function load(){
       rems.innerHTML=h;
     }
   }catch(e){
-    chip.classList.remove('live');chip.classList.add('err');
-    rt.textContent='Terputus';
-    meta.textContent='TV belum terjangkau di jaringan lokal.';
-    if(rems)rems.innerHTML='<div class="state-msg err">Gagal memuat pengingat. Pastikan TV dan HP di Wi-Fi yang sama.</div>';
+    _loadAbort=null;
+    _loadFails++;
+    if(_loadFails>=2||force){
+      chip.classList.remove('live');chip.classList.add('err');
+      rt.textContent='Terputus · Tap';
+      meta.textContent='Menyambung ulang ke TV lokal... (ketuk RAM/Terputus untuk coba segera)';
+      if(rems&&!rems.children.length)rems.innerHTML='<div class="state-msg err">Gagal memuat pengingat. Pastikan TV dan HP di Wi-Fi yang sama.</div>';
+    }
+  }finally{
+    _loadBusy=false;
   }
 }
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden){
+    if(_kbAbort){try{_kbAbort.abort();}catch(e){}}
+    if(_loadAbort){try{_loadAbort.abort();}catch(e){}}
+  }else{
+    _loadBusy=false;_loadFails=0;
+    load(true);
+    if(_autoKbOn&&!_kbPolling)setTimeout(pollInputFocus,250);
+  }
+});
+window.addEventListener('online',function(){forceReconnect();});
+window.addEventListener('focus',function(){if(!_loadBusy)load(false);});
 if(isWide())sw(3);
-load();loadApps();setInterval(load,4500);
+load(true);
+setTimeout(function(){loadApps();},450);
+setInterval(function(){if(!document.hidden)load(false);},5000);
 </script>
 </body>
 </html>
