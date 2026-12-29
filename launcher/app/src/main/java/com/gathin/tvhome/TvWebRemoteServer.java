@@ -639,19 +639,58 @@ final class TvWebRemoteServer {
                     try { PopupDurations.setSlideMonitorSec(appCtx, Integer.parseInt(params.get("monitor").trim())); }
                     catch (Throwable ignored) {}
                 }
+                if (params.containsKey("prayer")) {
+                    try {
+                        int sp = Integer.parseInt(params.get("prayer").trim());
+                        sp = sp <= 0 ? 0 : Math.max(3, Math.min(120, sp));
+                        PrayerHome.setSlideDurations(appCtx, sp, Math.max(3, sp));
+                    } catch (Throwable ignored) {}
+                }
                 Activity act = activeRef.get();
                 if (act instanceof MainActivity && !act.isFinishing()) {
                     ((MainActivity) act).refreshWidgetSlidesFromRemote();
                 }
                 int sm = PopupDurations.slideMovieSec(appCtx);
                 int sMon = PopupDurations.slideMonitorSec(appCtx);
+                int sPray = PrayerHome.getSlideScheduleSec(appCtx);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         new JSONObject().put("ok", true)
                                 .put("slideMovieSec", sm)
                                 .put("slideMonitorSec", sMon)
+                                .put("slidePrayerSec", sPray)
                                 .put("msg", "Slide Widget diperbarui (Film " + (sm <= 0 ? "Manual" : sm + "d")
-                                        + " · Monitor " + (sMon <= 0 ? "Manual" : sMon + "d") + ")")
+                                        + " · Monitor " + (sMon <= 0 ? "Manual" : sMon + "d")
+                                        + " · Sholat " + (sPray <= 0 ? "Manual" : sPray + "d") + ")")
                                 .toString());
+            } else if ("/api/app_uninstall".equals(path)) {
+                String pkg = params.get("pkg");
+                Intent del = (pkg == null || pkg.trim().isEmpty()) ? null : SystemSettings.uninstallApp(appCtx, pkg.trim());
+                if (del == null) {
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            "{\"ok\":false,\"msg\":\"Aplikasi sistem tidak dapat di-uninstall\"}");
+                } else {
+                    boolean updSys = SystemSettings.isUpdatedSystemApp(appCtx, pkg.trim());
+                    del.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    boolean ok = false;
+                    try { appCtx.startActivity(del); ok = true; } catch (Throwable ignored) {}
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            new JSONObject().put("ok", ok)
+                                    .put("msg", ok
+                                            ? (updSys ? "Konfirmasi hapus pembaruan dibuka di TV"
+                                                    : "Konfirmasi uninstall dibuka di TV")
+                                            : "Gagal membuka dialog uninstall di TV").toString());
+                }
+            } else if ("/api/app_info".equals(path)) {
+                String pkg = params.get("pkg");
+                Intent info = (pkg == null || pkg.trim().isEmpty()) ? null : SystemSettings.appInfo(appCtx, pkg.trim());
+                boolean ok = false;
+                if (info != null) {
+                    info.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try { appCtx.startActivity(info); ok = true; } catch (Throwable ignored) {}
+                }
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok)
+                                .put("msg", ok ? "Membuka Info Aplikasi di TV" : "Info aplikasi tidak tersedia").toString());
             } else if ("/api/reminder_pre_min".equals(path)) {
                 int m = PopupDurations.preReminderMin(appCtx);
                 if (params.containsKey("min")) {
@@ -1425,6 +1464,7 @@ final class TvWebRemoteServer {
             o.put("bootOverride", OpenOnStart.hasOverride(appCtx));
             o.put("slideMovieSec", PopupDurations.slideMovieSec(appCtx));
             o.put("slideMonitorSec", PopupDurations.slideMonitorSec(appCtx));
+            o.put("slidePrayerSec", PrayerHome.getSlideScheduleSec(appCtx));
             o.put("preReminderMin", PopupDurations.preReminderMin(appCtx));
             JSONArray rem = new JSONArray();
             List<ShowReminders.Item> list = ShowReminders.loadAll(appCtx);
@@ -1460,7 +1500,14 @@ final class TvWebRemoteServer {
 
             JSONArray arr = new JSONArray();
             for (Map.Entry<String, String> e : sorted) {
-                arr.put(new JSONObject().put("pkg", e.getKey()).put("name", e.getValue()));
+                String p = e.getKey();
+                boolean canUn = SystemSettings.uninstallApp(appCtx, p) != null;
+                boolean updSys = canUn && SystemSettings.isUpdatedSystemApp(appCtx, p);
+                arr.put(new JSONObject()
+                        .put("pkg", p)
+                        .put("name", e.getValue())
+                        .put("canUninstall", canUn)
+                        .put("updatedSystem", updSys));
             }
             return new JSONObject().put("apps", arr).toString();
         } catch (Throwable e) {
@@ -1949,11 +1996,17 @@ input::placeholder{color:var(--muted);opacity:.85}
 .state-msg{padding:14px 4px;font-size:13px;color:var(--muted);text-align:center}
 .state-msg.err{color:var(--danger-ink)}
 /* App Launcher List */
-.app-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;max-height:320px;overflow-y:auto;padding-right:2px}
-.app-btn{min-height:48px;padding:8px 10px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--bg);color:var(--ink);display:flex;align-items:center;gap:8px;text-align:left;min-width:0;transition:background .1s,border-color .1s}
-.app-btn:hover{background:var(--key);border-color:var(--muted)}
+.app-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;max-height:340px;overflow-y:auto;padding-right:2px}
+.app-card{display:flex;align-items:stretch;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--bg);overflow:hidden;min-width:0}
+.app-card:hover{border-color:var(--muted)}
+.app-btn{flex:1;min-height:48px;padding:8px 8px 8px 10px;border:none;background:transparent;color:var(--ink);display:flex;align-items:center;gap:8px;text-align:left;min-width:0;transition:background .1s}
+.app-btn:hover{background:var(--key)}
 .app-btn img{width:28px;height:28px;border-radius:6px;object-fit:contain;flex-shrink:0;background:var(--surface)}
 .app-btn span{font-size:13px;font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-act{min-width:34px;min-height:48px;padding:0 6px;border:none;border-left:1px solid var(--line);background:transparent;color:var(--muted);font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.app-act:hover{background:var(--key);color:var(--ink)}
+.app-act.del{color:var(--danger-ink)}
+.app-act.del:hover{background:var(--danger-bg)}
 /* Touchpad */
 .pad{height:260px;border-radius:14px;background:var(--bg);border:1px solid var(--line);touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin-bottom:12px;text-align:center;padding:16px;transition:border-color .12s}
 .pad:active,.pad.touching{border-color:var(--accent)}
@@ -2283,7 +2336,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" onclick="post('/api/bmkg_latest')">Info BMKG</button>
           </div>
           <p class="subhead">Durasi Slide Widget &amp; Pre-Alert Pengingat</p>
-          <div class="grid3" style="margin-top:4px">
+          <div class="grid2" style="margin-top:4px">
             <select id="slMovieSel" aria-label="Slide Widget Film" onchange="saveWidgetSlides()">
               <option value="0">Film: Manual</option>
               <option value="5">Film: 5d</option>
@@ -2303,6 +2356,17 @@ input::placeholder{color:var(--muted);opacity:.85}
               <option value="20">Monitor: 20d</option>
               <option value="30">Monitor: 30d</option>
               <option value="60">Monitor: 60d</option>
+            </select>
+            <select id="slPrayerSel" aria-label="Slide Widget Sholat (4 Slide)" onchange="saveWidgetSlides()">
+              <option value="0">Sholat 4-Slide: Manual</option>
+              <option value="5">Sholat 4-Slide: 5d</option>
+              <option value="8">Sholat 4-Slide: 8d</option>
+              <option value="10">Sholat 4-Slide: 10d</option>
+              <option value="15">Sholat 4-Slide: 15d</option>
+              <option value="20">Sholat 4-Slide: 20d</option>
+              <option value="30">Sholat 4-Slide: 30d</option>
+              <option value="45">Sholat 4-Slide: 45d</option>
+              <option value="60">Sholat 4-Slide: 60d</option>
             </select>
             <select id="preMinSel" aria-label="Pre-Alert Pengingat TV" onchange="savePreMin()">
               <option value="0">Pre-Alert: Off</option>
@@ -2418,8 +2482,12 @@ input::placeholder{color:var(--muted);opacity:.85}
         <div class="section">
           <div class="sec-head">
             <h2>Aplikasi Terpasang di STB</h2>
-            <span class="sec-meta" id="appCnt">Memuat</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="sec-meta" id="appCnt">Memuat</span>
+              <button type="button" class="btn" style="min-height:32px;padding:0 10px;font-size:12px" onclick="loadApps()">Muat Ulang</button>
+            </div>
           </div>
+          <p class="sec-desc">Tap nama aplikasi untuk membuka · ⓘ Info · ✕ Uninstall (adaptif untuk aplikasi pengguna).</p>
           <div class="field-group">
             <label class="field-label" for="appQ">Cari aplikasi</label>
             <input id="appQ" type="search" placeholder="Nama atau paket aplikasi" oninput="renderApps()">
@@ -2774,8 +2842,8 @@ function setApkKeep(keep){
 }
 setApkKeep(_apkKeep);
 function saveWidgetSlides(){
-  var m=document.getElementById('slMovieSel'),n=document.getElementById('slMonSel');
-  post('/api/widget_slides','movie='+(m?m.value:8)+'&monitor='+(n?n.value:9));
+  var m=document.getElementById('slMovieSel'),n=document.getElementById('slMonSel'),p=document.getElementById('slPrayerSel');
+  post('/api/widget_slides','movie='+(m?m.value:8)+'&monitor='+(n?n.value:9)+'&prayer='+(p?p.value:15));
 }
 function savePreMin(){
   var p=document.getElementById('preMinSel');
@@ -2868,6 +2936,13 @@ async function loadFiles(){
 }
 function openF(n){post('/api/file_open','name='+encodeURIComponent(n));}
 async function delF(n){await post('/api/file_del','name='+encodeURIComponent(n));loadFiles();}
+function appInfo(pkg){post('/api/app_info','pkg='+encodeURIComponent(pkg));}
+async function uninstallApp(pkg,name,updSys){
+  var msg=(updSys?'Hapus pembaruan aplikasi "':'Uninstall aplikasi "')+name+'" di TV?\n\nDialog konfirmasi sistem akan muncul di layar TV.';
+  if(!window.confirm(msg))return;
+  await post('/api/app_uninstall','pkg='+encodeURIComponent(pkg));
+  setTimeout(loadApps,4500);
+}
 function renderApps(){
   var box=document.getElementById('apps'),cnt=document.getElementById('appCnt');
   if(_appsErr){cnt.textContent='Gagal';box.innerHTML='<div class="state-msg err" style="grid-column:1/-1">Gagal memuat aplikasi STB. Muat ulang halaman untuk mencoba lagi.</div>';return;}
@@ -2878,7 +2953,13 @@ function renderApps(){
   if(!list.length){box.innerHTML='<div class="state-msg" style="grid-column:1/-1">'+(q?'Tidak ada aplikasi yang cocok dengan pencarian.':'Belum ada aplikasi yang terdeteksi di STB.')+'</div>';return;}
   var h='';
   list.forEach(function(a){
-    h+='<button type="button" class="app-btn" data-pkg="'+esc(a.pkg)+'" onclick="go(this.dataset.pkg)"><img width="28" height="28" loading="lazy" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt=""><span>'+esc(a.name)+'</span></button>';
+    var ep=esc(a.pkg),en=esc(a.name);
+    h+='<div class="app-card"><button type="button" class="app-btn" data-pkg="'+ep+'" onclick="go(this.dataset.pkg)"><img width="28" height="28" loading="lazy" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt=""><span>'+en+'</span></button>';
+    h+='<button type="button" class="app-act" title="Info Aplikasi" aria-label="Info '+en+'" data-pkg="'+ep+'" onclick="appInfo(this.dataset.pkg)">&#9432;</button>';
+    if(a.canUninstall){
+      h+='<button type="button" class="app-act del" title="'+(a.updatedSystem?'Hapus Pembaruan':'Uninstall')+'" aria-label="Uninstall '+en+'" data-pkg="'+ep+'" data-name="'+en+'" data-upd="'+(a.updatedSystem?'1':'0')+'" onclick="uninstallApp(this.dataset.pkg,this.dataset.name,this.dataset.upd===\'1\')">&#10005;</button>';
+    }
+    h+='</div>';
   });
   box.innerHTML=h;
 }
@@ -2939,6 +3020,8 @@ async function load(){
     if(smSel&&typeof j.slideMovieSec==='number')smSel.value=String(j.slideMovieSec);
     var snSel=document.getElementById('slMonSel');
     if(snSel&&typeof j.slideMonitorSec==='number')snSel.value=String(j.slideMonitorSec);
+    var spSel=document.getElementById('slPrayerSel');
+    if(spSel&&typeof j.slidePrayerSec==='number')spSel.value=String(j.slidePrayerSec);
     var pmSel=document.getElementById('preMinSel');
     if(pmSel&&typeof j.preReminderMin==='number')pmSel.value=String(j.preReminderMin);
     syncBootSelect();

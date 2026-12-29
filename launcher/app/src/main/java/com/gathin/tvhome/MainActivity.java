@@ -4972,8 +4972,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         handler.post(() -> {
             movieSlideChangedAtMs = SystemClock.elapsedRealtime();
             monitorSlideChangedAtMs = SystemClock.elapsedRealtime();
+            prayerSlideChangedAtMs = SystemClock.elapsedRealtime();
             updateMoviePanel();
             updateMonitorPanel();
+            updatePrayerPanel();
             if (controlCenter != null) controlCenter.refreshDynamicInfo();
         });
     }
