@@ -313,6 +313,7 @@ final class ControlCenter {
         }
         if (drawer != null) {
             drawer.refreshTheme();
+            GlassTheme.enhanceLightReadability(drawer);
         }
         for (Runnable r : themeRefreshers) {
             try { r.run(); } catch (Throwable ignored) {}
@@ -323,17 +324,17 @@ final class ControlCenter {
     private void updateTabStyles() {
         int n = AppNotificationStore.count(ctx);
         boolean dark = GlassTheme.isDark(ctx);
-        int idleFill = dark ? 0x16FFFFFF : 0x30FFFFFF;
-        int idleStroke = dark ? 0x26FFFFFF : 0x5CFFFFFF;
+        int idleFill = dark ? 0x16FFFFFF : 0x4010223A;
+        int idleStroke = dark ? 0x26FFFFFF : 0x7AFFFFFF;
         if (tabControlBtn != null) {
             boolean sel = activeTab == 0;
             boolean foc = tabControlBtn.isFocused();
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(12));
-            bg.setColor(foc ? 0xF2FFFFFF : (sel ? (dark ? 0x3838BDF8 : 0x5438BDF8) : idleFill));
-            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x997DD3FC : idleStroke));
+            bg.setColor(foc ? 0xF2FFFFFF : (sel ? (dark ? 0x3838BDF8 : 0x540EA5E9) : idleFill));
+            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0xB87DD3FC : idleStroke));
             tabControlBtn.setBackground(bg);
-            tabControlBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xD4FFFFFF));
+            tabControlBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xF0FFFFFF));
             tabControlBtn.animate().scaleX(foc ? 1.025f : 1f).scaleY(foc ? 1.025f : 1f).setDuration(120).start();
         }
         if (tabNotifBtn != null) {
@@ -343,10 +344,10 @@ final class ControlCenter {
             boolean foc = tabNotifBtn.isFocused();
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(12));
-            bg.setColor(foc ? 0xF2FFFFFF : (sel ? (dark ? 0x3838BDF8 : 0x5438BDF8) : idleFill));
-            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0x997DD3FC : idleStroke));
+            bg.setColor(foc ? 0xF2FFFFFF : (sel ? (dark ? 0x3838BDF8 : 0x540EA5E9) : idleFill));
+            bg.setStroke(dp(1), foc ? 0xFFFFFFFF : (sel ? 0xB87DD3FC : idleStroke));
             tabNotifBtn.setBackground(bg);
-            tabNotifBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xD4FFFFFF));
+            tabNotifBtn.setTextColor(foc ? 0xFF0A0D14 : (sel ? Color.WHITE : 0xF0FFFFFF));
             tabNotifBtn.animate().scaleX(foc ? 1.025f : 1f).scaleY(foc ? 1.025f : 1f).setDuration(120).start();
         }
     }
@@ -1215,13 +1216,13 @@ final class ControlCenter {
             iv.setImageTintList(ColorStateList.valueOf(0xFF0F172A));
         } else {
             boolean dark = GlassTheme.isDark(ctx);
-            bg.setColor(dark ? 0x16FFFFFF : 0x30FFFFFF);
-            bg.setStroke(dp(1), dark ? 0x26FFFFFF : 0x5CFFFFFF);
+            bg.setColor(dark ? 0x16FFFFFF : 0x3E11233B);
+            bg.setStroke(dp(1), dark ? 0x26FFFFFF : 0x7AFFFFFF);
             title.setTextColor(Color.WHITE);
-            sub.setTextColor(dark ? 0xA6FFFFFF : 0xCCFFFFFF);
+            sub.setTextColor(dark ? 0xB8FFFFFF : 0xEAFFFFFF);
             GradientDrawable ibg = new GradientDrawable();
             ibg.setShape(GradientDrawable.OVAL);
-            ibg.setColor((accent & 0x00FFFFFF) | (dark ? 0x33000000 : 0x42000000));
+            ibg.setColor((accent & 0x00FFFFFF) | (dark ? 0x33000000 : 0x4C000000));
             iconWrap.setBackground(ibg);
             iv.setImageTintList(ColorStateList.valueOf(accent));
         }
@@ -1237,9 +1238,9 @@ final class ControlCenter {
             bg.setColor(0xF2FFFFFF);
             weatherLine.setTextColor(0xFF0A0D14);
         } else {
-            bg.setColor(dark ? 0x16FFFFFF : 0x30FFFFFF);
-            bg.setStroke(dp(1), dark ? 0x26FFFFFF : 0x5CFFFFFF);
-            weatherLine.setTextColor(0xE6FFFFFF);
+            bg.setColor(dark ? 0x16FFFFFF : 0x3E11233B);
+            bg.setStroke(dp(1), dark ? 0x26FFFFFF : 0x7AFFFFFF);
+            weatherLine.setTextColor(0xF5FFFFFF);
         }
         weatherLine.setBackground(bg);
     }
@@ -1254,8 +1255,8 @@ final class ControlCenter {
             tv.setTextColor(0xFF0A0D14);
             iv.setImageTintList(ColorStateList.valueOf(0xFF0A0D14));
         } else {
-            bg.setColor(dark ? 0x18FFFFFF : 0x32FFFFFF);
-            bg.setStroke(dp(1), dark ? 0x28FFFFFF : 0x5EFFFFFF);
+            bg.setColor(dark ? 0x18FFFFFF : 0x4211233B);
+            bg.setStroke(dp(1), dark ? 0x28FFFFFF : 0x7EFFFFFF);
             tv.setTextColor(Color.WHITE);
             iv.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         }
@@ -1352,19 +1353,19 @@ final class ControlCenter {
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             } else {
                 fill.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{0xBE516E94, 0xCC3D577A, 0xD4324866},
+                        new int[]{0xCC3C577B, 0xD82E4666, 0xE0243854},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.36f,
-                        new int[]{0x4CFFFFFF, 0x18FFFFFF, 0x00FFFFFF},
+                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.34f,
+                        new int[]{0x38FFFFFF, 0x12FFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
                 glow.setShader(new RadialGradient(w * 0.2f, h * 0.12f, w * 0.9f,
-                        new int[]{adaptGlow, 0x1C4ADE80, 0x00000000},
+                        new int[]{adaptGlow, 0x164ADE80, 0x00000000},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                 rim.setShader(new LinearGradient(0, 0, w * 0.35f, h,
-                        new int[]{0xCCFFFFFF, 0x52FFFFFF, 0x36FFFFFF, 0x84FFFFFF},
+                        new int[]{0xDCFFFFFF, 0x5CFFFFFF, 0x3CFFFFFF, 0x94FFFFFF},
                         new float[]{0f, 0.25f, 0.78f, 1f}, Shader.TileMode.CLAMP));
                 innerRim.setShader(new LinearGradient(0, h, w * 0.25f, 0,
-                        new int[]{0x46FFFFFF, 0x14FFFFFF, 0x42FFFFFF},
+                        new int[]{0x48FFFFFF, 0x14FFFFFF, 0x44FFFFFF},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             }
         }

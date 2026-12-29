@@ -8126,6 +8126,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private PopupWindow glassPopup(View panel, int width) {
         panel.setBackground(GlassTheme.popupMenuDrawable(this, 20f * density));
+        GlassTheme.enhanceLightReadability(panel);
         final PopupWindow popup = new PopupWindow(panel, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));   // needed for Back to dismiss
         popup.setOutsideTouchable(true);
@@ -8756,6 +8757,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
 
         panel.setBackground(GlassTheme.modalPanelDrawable(this, 20f * density));
+        GlassTheme.enhanceLightReadability(panel);
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(panel);

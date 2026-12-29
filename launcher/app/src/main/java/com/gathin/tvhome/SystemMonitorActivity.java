@@ -371,6 +371,7 @@ public final class SystemMonitorActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
+        GlassTheme.enhanceLightReadability(root);
         updateTabStyles();
         tabBtns[activeTab].post(() -> tabBtns[activeTab].requestFocus());
     }
@@ -550,6 +551,7 @@ public final class SystemMonitorActivity extends Activity {
                 SystemMonitor.AppStat it = items.get(i);
                 listBox.addView(makeAppRow(pm, i, limit, it, maxVal, accentCol));
             }
+            GlassTheme.enhanceLightReadability(listBox);
         }
 
         if (restoreRowIdx >= 0 && restoreRowIdx < listBox.getChildCount()) {
@@ -870,6 +872,7 @@ public final class SystemMonitorActivity extends Activity {
         }
 
         outer.addView(box, new FrameLayout.LayoutParams(dp(490), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        GlassTheme.enhanceLightReadability(outer);
         dlg.setContentView(outer);
         dlg.show();
         int focusIdx = Math.max(0, Math.min(btns.length - 1, curMode));
@@ -1087,6 +1090,7 @@ public final class SystemMonitorActivity extends Activity {
 
         syncLabels.run();
         outer.addView(box, new FrameLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        GlassTheme.enhanceLightReadability(outer);
         dlg.setContentView(outer);
         dlg.show();
         sOlder.post(sOlder::requestFocus);
@@ -1157,17 +1161,8 @@ public final class SystemMonitorActivity extends Activity {
     }
 
     private void stylePill(TextView btn, boolean focused) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(99));
-        if (focused) {
-            bg.setColor(0xF5FFFFFF);
-            btn.setTextColor(0xFF0A0D14);
-        } else {
-            bg.setColor(0x28FFFFFF);
-            bg.setStroke(dp(1), 0x45FFFFFF);
-            btn.setTextColor(Color.WHITE);
-        }
-        btn.setBackground(bg);
+        btn.setBackground(GlassTheme.hubPillDrawable(this, focused));
+        btn.setTextColor(focused ? 0xFF0A0D14 : Color.WHITE);
     }
 
     private TextView tv(String text, float sp, int weight, int color) {

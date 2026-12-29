@@ -334,6 +334,7 @@ public final class WeatherForecastActivity extends Activity {
         root.addView(dailyRow);
 
         setContentView(root);
+        GlassTheme.enhanceLightReadability(root);
         btnBack.post(() -> btnRefresh.requestFocus());
     }
 

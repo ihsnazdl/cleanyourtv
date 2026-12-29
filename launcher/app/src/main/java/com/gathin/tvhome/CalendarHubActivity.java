@@ -428,6 +428,7 @@ public final class CalendarHubActivity extends Activity {
         root.addView(panes, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
+        GlassTheme.enhanceLightReadability(root);
     }
 
     private void stepMonth(int delta) {

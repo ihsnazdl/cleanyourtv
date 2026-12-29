@@ -95,9 +95,9 @@ final class GlassTheme {
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 dark ? new int[]{0xF60A0F1A, 0xFA050810}
-                     : new int[]{0xDE486588, 0xE6364F70});
+                     : new int[]{0xE4395272, 0xEC2B415E});
         bg.setCornerRadius(radiusPx);
-        bg.setStroke(Math.max(1, Math.round(1.1f * d)), dark ? 0x42FFFFFF : 0x9EFFFFFF);
+        bg.setStroke(Math.max(1, Math.round(1.15f * d)), dark ? 0x42FFFFFF : 0xB8FFFFFF);
         return bg;
     }
 
@@ -107,9 +107,9 @@ final class GlassTheme {
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 dark ? new int[]{0xF00B101C, 0xF6060911}
-                     : new int[]{0xD44B688C, 0xDE385172});
+                     : new int[]{0xDE3B5577, 0xE62C4260});
         bg.setCornerRadius(radiusPx);
-        bg.setStroke(Math.max(1, Math.round(1.1f * d)), dark ? 0x42FFFFFF : 0xAAFFFFFF);
+        bg.setStroke(Math.max(1, Math.round(1.15f * d)), dark ? 0x42FFFFFF : 0xBEFFFFFF);
         return bg;
     }
 
@@ -125,11 +125,11 @@ final class GlassTheme {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(radiusPx);
         if (focused) {
-            bg.setColor(dark ? 0x30FFFFFF : 0x46FFFFFF);
+            bg.setColor(dark ? 0x30FFFFFF : 0x44FFFFFF);
             bg.setStroke(Math.max(1, Math.round(1.6f * d)), 0xFFFFFFFF);
         } else {
-            bg.setColor(dark ? 0x14FFFFFF : 0x2AFFFFFF);
-            bg.setStroke(Math.max(1, Math.round(d)), dark ? 0x24FFFFFF : 0x52FFFFFF);
+            bg.setColor(dark ? 0x14FFFFFF : 0x2E102138);
+            bg.setStroke(Math.max(1, Math.round(1.05f * d)), dark ? 0x26FFFFFF : 0x70FFFFFF);
         }
         return bg;
     }
@@ -142,18 +142,71 @@ final class GlassTheme {
         if (focused) {
             bg.setColor(0xF8FFFFFF);
         } else {
-            bg.setColor(dark ? 0x20FFFFFF : 0x36FFFFFF);
-            bg.setStroke(Math.max(1, Math.round(d)), dark ? 0x3CFFFFFF : 0x70FFFFFF);
+            bg.setColor(dark ? 0x20FFFFFF : 0x4210223A);
+            bg.setStroke(Math.max(1, Math.round(1.05f * d)), dark ? 0x3CFFFFFF : 0x8CFFFFFF);
         }
         return bg;
     }
 
     static int idleRowFill(Context ctx) {
-        return isDark(ctx) ? 0x14FFFFFF : 0x2AFFFFFF;
+        return isDark(ctx) ? 0x14FFFFFF : 0x32102138;
     }
 
     static int idleRowStroke(Context ctx) {
-        return isDark(ctx) ? 0x26FFFFFF : 0x54FFFFFF;
+        return isDark(ctx) ? 0x26FFFFFF : 0x72FFFFFF;
+    }
+
+    /**
+     * Boosts text legibility across any View tree when Light Liquid Glass mode is active:
+     * - Lifts low-opacity light text alphas (e.g. 0x80..0xCC white) up to crisp readable opacity (>= 0xEB)
+     * - Adds a tight optical dark halo shadow on non-inverting light labels so text stays razor-sharp
+     *   over frosted crystal glass & specular sheen from TV viewing distance.
+     * - Never touches dark ink (luminance < 0.35) or focusable buttons that invert to dark text on white.
+     */
+    static void enhanceLightReadability(View root) {
+        if (root == null) return;
+        Context ctx = root.getContext();
+        boolean light = !isDark(ctx);
+        float d = ctx.getResources().getDisplayMetrics().density;
+        walkReadability(root, light, d, false);
+    }
+
+    private static void walkReadability(View v, boolean light, float d, boolean insideFocusable) {
+        if (v == null) return;
+        boolean selfFocusable = v.isFocusable() || v.isClickable();
+        if (v instanceof android.widget.TextView) {
+            android.widget.TextView tv = (android.widget.TextView) v;
+            int col = tv.getCurrentTextColor();
+            int a = (col >>> 24) & 0xFF;
+            int r = (col >> 16) & 0xFF;
+            int g = (col >> 8) & 0xFF;
+            int b = col & 0xFF;
+            // Perceived luminance (0..255)
+            int lum = (r * 299 + g * 587 + b * 114) / 1000;
+            if (light && lum >= 145) {
+                // Lift dim translucent white/pastel text so captions & subtitles never wash out on light glass
+                if (a >= 0x55 && a < 0xE8) {
+                    int boosted = Math.min(0xFF, Math.max(0xE8, a + 0x48));
+                    tv.setTextColor((boosted << 24) | (col & 0x00FFFFFF));
+                }
+                // Apply crisp optical text shadow only on non-focusable labels (never on white-invert buttons)
+                if (!selfFocusable && !insideFocusable) {
+                    tv.setShadowLayer(2.6f * d, 0f, 1.0f * d, 0xA8040B16);
+                }
+            } else if (!light && !selfFocusable && !insideFocusable && lum >= 145) {
+                // Keep subtle dark-mode shadow clean
+                if (tv.getShadowRadius() > 0f && tv.getShadowColor() == 0xA8040B16) {
+                    tv.setShadowLayer(0f, 0f, 0f, 0);
+                }
+            }
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) v;
+            boolean childInside = insideFocusable || selfFocusable;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                walkReadability(vg.getChildAt(i), light, d, childInside);
+            }
+        }
     }
 
     /**

@@ -302,8 +302,9 @@ public class PrayerOverlayService extends Service {
         eyebrow.setText(((isImsak ? "WAKTU IMSAK · " : "WAKTU SHOLAT · ") + place).toUpperCase(java.util.Locale.ROOT));
         eyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         eyebrow.setLetterSpacing(0.09f);
-        eyebrow.setTextColor(0x9EFFFFFF);
+        eyebrow.setTextColor(isGlassDark(this) ? 0xB8FFFFFF : 0xF0FFFFFF);
         eyebrow.setTypeface(fontMedium);
+        if (!isGlassDark(this)) eyebrow.setShadowLayer(dp(2.4f), 0f, dp(1), 0xA8040B16);
         eyebrow.setSingleLine(true);
         eyebrow.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         eyebrowRow.addView(eyebrow);
@@ -311,8 +312,9 @@ public class PrayerOverlayService extends Service {
         timerView = new TextView(this);
         timerView.setText(secondsRemaining + "d");
         timerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        timerView.setTextColor(0x80FFFFFF);
+        timerView.setTextColor(isGlassDark(this) ? 0x99FFFFFF : 0xEAFFFFFF);
         timerView.setTypeface(fontRegular);
+        if (!isGlassDark(this)) timerView.setShadowLayer(dp(2.4f), 0f, dp(1), 0xA8040B16);
         timerView.setPadding(dp(8), 0, 0, 0);
         eyebrowRow.addView(timerView);
         col.addView(eyebrowRow);
@@ -328,6 +330,7 @@ public class PrayerOverlayService extends Service {
         nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         nameView.setTextColor(Color.WHITE);
         nameView.setTypeface(fontBold);
+        if (!isGlassDark(this)) nameView.setShadowLayer(dp(2.6f), 0f, dp(1), 0xA8040B16);
         titleRow.addView(nameView);
 
         if (!time.isEmpty()) {
@@ -353,8 +356,9 @@ public class PrayerOverlayService extends Service {
         TextView subView = new TextView(this);
         subView.setText(isImsak ? "10 menit menuju waktu Subuh" : "Telah masuk waktu sholat " + displayName);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        subView.setTextColor(0xC2FFFFFF);
+        subView.setTextColor(isGlassDark(this) ? 0xCCFFFFFF : 0xF4FFFFFF);
         subView.setTypeface(fontRegular);
+        if (!isGlassDark(this)) subView.setShadowLayer(dp(2.4f), 0f, dp(1), 0xA8040B16);
         subView.setSingleLine(true);
         subView.setPadding(0, dp(1), 0, 0);
         col.addView(subView);
@@ -619,19 +623,19 @@ public class PrayerOverlayService extends Service {
             } else {
                 fillPaint.setShader(new LinearGradient(
                         0, 0, 0, h,
-                        new int[]{0xC2567396, 0xCC425B7C, 0xD4344A68},
+                        new int[]{0xD03C5678, 0xDC2E4564, 0xE4243752},
                         new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
                 sheenPaint.setShader(new LinearGradient(
-                        0, 0, 0, h * 0.56f,
-                        new int[]{0x54FFFFFF, 0x1AFFFFFF, 0x00FFFFFF},
+                        0, 0, 0, h * 0.50f,
+                        new int[]{0x38FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
                 glowPaint.setShader(new RadialGradient(
                         w * 0.14f, h * 0.46f, Math.max(w * 0.36f, h * 0.9f),
-                        new int[]{0x3834D399, 0x1410B981, 0x00000000},
+                        new int[]{0x3034D399, 0x1010B981, 0x00000000},
                         new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
                 rimPaint.setShader(new LinearGradient(
                         0, 0, w * 0.35f, h,
-                        new int[]{0xDAFFFFFF, 0x56FFFFFF, 0x38FFFFFF, 0x8CFFFFFF},
+                        new int[]{0xE6FFFFFF, 0x5EFFFFFF, 0x3EFFFFFF, 0x98FFFFFF},
                         new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
             }
         }

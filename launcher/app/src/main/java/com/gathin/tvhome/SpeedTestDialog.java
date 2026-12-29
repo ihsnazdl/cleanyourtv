@@ -524,6 +524,7 @@ final class SpeedTestDialog {
         };
 
         dlg.setOnDismissListener(di -> cancelled.set(true));
+        GlassTheme.enhanceLightReadability(outer);
         dlg.setContentView(outer);
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));

@@ -209,6 +209,7 @@ final class PopupDurations {
         modal.setClipToPadding(false);
         modal.setPadding(dp(d, 26), dp(d, 16), dp(d, 26), dp(d, 16));
         modal.setBackground(GlassTheme.modalPanelDrawable(host, dp(d, 22)));
+        modal.post(() -> GlassTheme.enhanceLightReadability(modal));
 
         TextView kicker = tv(host, LauncherLocale.pick(host,
                 "PUSAT KONTROL · DURASI POPUP & SLIDE WIDGET",

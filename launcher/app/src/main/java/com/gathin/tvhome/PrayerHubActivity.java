@@ -304,6 +304,7 @@ public final class PrayerHubActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(rootFrame);
+        GlassTheme.enhanceLightReadability(rootFrame);
         btnPopup.post(btnBack::requestFocus);
     }
 

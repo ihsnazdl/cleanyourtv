@@ -418,6 +418,7 @@ public class GeminiActivity extends Activity {
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(dp(780), dp(486), Gravity.CENTER);
         root.addView(card, cardLp);
         setContentView(root);
+        GlassTheme.enhanceLightReadability(root);
 
         refreshApiStatus();
         restoreHistoryOrWelcome();

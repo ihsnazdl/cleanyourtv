@@ -427,6 +427,7 @@ public class MovieHubActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
+        GlassTheme.enhanceLightReadability(root);
         if (!tabViews.isEmpty()) tabViews.get(0).requestFocus();
     }
 

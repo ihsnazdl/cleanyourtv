@@ -300,6 +300,7 @@ public class ShowReminderActivity extends Activity {
 
         root.addView(card, new FrameLayout.LayoutParams(dp(780), dp(486), Gravity.CENTER));
         setContentView(root);
+        GlassTheme.enhanceLightReadability(root);
 
         refreshList();
         btnVoice.post(btnVoice::requestFocus);
@@ -560,6 +561,7 @@ public class ShowReminderActivity extends Activity {
         }
 
         outer.addView(box, new FrameLayout.LayoutParams(dp(490), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        GlassTheme.enhanceLightReadability(outer);
         dlg.setContentView(outer);
         dlg.show();
         if (!btns.isEmpty()) btns.get(0).post(btns.get(0)::requestFocus);
@@ -763,6 +765,7 @@ public class ShowReminderActivity extends Activity {
         bOk.setNextFocusUpId(pBtns[pBtns.length - 1].getId()); bOk.setNextFocusLeftId(bCancel.getId()); bOk.setNextFocusRightId(bOk.getId()); bOk.setNextFocusDownId(bOk.getId());
 
         outer.addView(box, new FrameLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        GlassTheme.enhanceLightReadability(outer);
         dlg.setContentView(outer);
         dlg.show();
         bP1.post(bP1::requestFocus);

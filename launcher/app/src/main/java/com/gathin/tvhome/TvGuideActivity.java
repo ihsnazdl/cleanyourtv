@@ -204,6 +204,7 @@ public class TvGuideActivity extends Activity {
         root.addView(outer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        GlassTheme.enhanceLightReadability(root);
     }
 
     private void loadChannels() {

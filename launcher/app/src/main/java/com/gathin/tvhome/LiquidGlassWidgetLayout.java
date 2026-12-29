@@ -99,7 +99,16 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
 
     public void refreshGlassTheme() {
         rebuildShaders(getWidth(), getHeight());
+        GlassTheme.enhanceLightReadability(this);
         invalidate();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (!GlassTheme.isDark(getContext())) {
+            post(() -> GlassTheme.enhanceLightReadability(this));
+        }
     }
 
     public static void refreshTree(View root) {
@@ -157,24 +166,31 @@ public class LiquidGlassWidgetLayout extends LinearLayout {
                     new int[]{0x1EFFFFFF, 0x06FFFFFF, 0x18FFFFFF},
                     new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
         } else {
-            fillPaint.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0x22FFFFFF, 0x12FFFFFF, 0x0DFFFFFF},
-                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+            if (useHomeBackdrop) {
+                fillPaint.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0x22FFFFFF, 0x12FFFFFF, 0x0DFFFFFF},
+                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+            } else {
+                // Hub Light Liquid Glass cards: luminous frosted crystal tint with rich dark backing for crisp white ink
+                fillPaint.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0x3810233B, 0x2A0C1B30, 0x24091526},
+                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+            }
 
             glowPaint.setShader(new RadialGradient(w * glowCenterXRatio, h * 0.14f, Math.max(w, h) * 0.72f,
-                    new int[]{scaleAlpha(glowPrimary, 0.72f), scaleAlpha(glowSecondary, 0.68f), 0x00000000},
+                    new int[]{scaleAlpha(glowPrimary, 0.62f), scaleAlpha(glowSecondary, 0.56f), 0x00000000},
                     new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
 
-            sheenPaint.setShader(new LinearGradient(0, 0, 0, h * 0.50f,
-                    new int[]{0x24FFFFFF, 0x0AFFFFFF, 0x00FFFFFF},
+            sheenPaint.setShader(new LinearGradient(0, 0, 0, h * 0.48f,
+                    new int[]{useHomeBackdrop ? 0x24FFFFFF : 0x2EFFFFFF, 0x0AFFFFFF, 0x00FFFFFF},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
 
             // Double rim specular (balanced crystalline hairline + recessed inner bevel)
             rimPaint.setShader(new LinearGradient(0, 0, w * 0.35f, h,
-                    new int[]{0x7CFFFFFF, 0x2AFFFFFF, 0x1EFFFFFF, 0x4CFFFFFF},
+                    new int[]{useHomeBackdrop ? 0x7CFFFFFF : 0xA8FFFFFF, 0x36FFFFFF, 0x24FFFFFF, 0x5EFFFFFF},
                     new float[]{0f, 0.28f, 0.76f, 1f}, Shader.TileMode.CLAMP));
             innerRimPaint.setShader(new LinearGradient(0, h, w * 0.25f, 0,
-                    new int[]{0x24FFFFFF, 0x08FFFFFF, 0x28FFFFFF},
+                    new int[]{0x2CFFFFFF, 0x0AFFFFFF, 0x30FFFFFF},
                     new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP));
         }
     }

@@ -297,6 +297,7 @@ public class RecentAppsActivity extends Activity {
         root.addView(container, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        GlassTheme.enhanceLightReadability(root);
     }
 
     private void reloadRecentApps() {
@@ -575,6 +576,7 @@ public class RecentAppsActivity extends Activity {
         box.addView(bClose);
 
         outer.addView(box, new FrameLayout.LayoutParams(dp(440), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        GlassTheme.enhanceLightReadability(outer);
         dlg.setContentView(outer);
         dlg.show();
         bOpen.post(bOpen::requestFocus);

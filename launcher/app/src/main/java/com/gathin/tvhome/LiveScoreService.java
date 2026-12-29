@@ -862,6 +862,7 @@ public class LiveScoreService extends Service {
 
         try {
             Marquee.applyTree(card);
+            GlassTheme.enhanceLightReadability(card);
             wm.addView(wrapper, lp);
             overlayRoot = wrapper;
         } catch (Throwable t) {
@@ -1001,19 +1002,19 @@ public class LiveScoreService extends Service {
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             } else {
                 fill.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{0xC2567396, 0xCC425B7C, 0xD4344A68},
+                        new int[]{0xD03C5678, 0xDC2E4564, 0xE4243752},
                         new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.52f,
-                        new int[]{0x54FFFFFF, 0x1AFFFFFF, 0x00FFFFFF},
+                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.50f,
+                        new int[]{0x38FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
                 glow.setShader(new RadialGradient(w * 0.5f, h * 0.15f, w * 0.65f,
-                        new int[]{adaptGlow, 0x26FBBF24, 0x00000000},
+                        new int[]{adaptGlow, 0x20FBBF24, 0x00000000},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                 rim.setShader(new LinearGradient(0, 0, w * 0.35f, h,
-                        new int[]{0xDAFFFFFF, 0x56FFFFFF, 0x38FFFFFF, 0x8CFFFFFF},
+                        new int[]{0xE6FFFFFF, 0x5EFFFFFF, 0x3EFFFFFF, 0x98FFFFFF},
                         new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
                 innerRim.setShader(new LinearGradient(0, h, w * 0.25f, 0,
-                        new int[]{0x48FFFFFF, 0x14FFFFFF, 0x42FFFFFF},
+                        new int[]{0x4CFFFFFF, 0x14FFFFFF, 0x46FFFFFF},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             }
         }
