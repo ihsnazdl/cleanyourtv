@@ -6040,12 +6040,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void applyWeatherContrast() {
+        // Unified high-contrast readability for Clock, Date (Masehi/Hijriah), Weather & Stats over any wallpaper/TV
+        TextView clk = findViewById(R.id.clock);
+        if (clk != null) { clk.setTextColor(0xFFFFFFFF); clk.setShadowLayer(10f, 0f, 2.5f, 0xF2000000); }
+        TextView dt = findViewById(R.id.date);
+        if (dt != null) { dt.setTextColor(0xFFFFFFFF); dt.setShadowLayer(8f, 0f, 2f, 0xF0000000); }
+        if (lunarDate != null) { lunarDate.setTextColor(0xF5FFFFFF); lunarDate.setShadowLayer(7f, 0f, 1.5f, 0xE8000000); }
+        if (stats != null) { stats.setTextColor(0xF0FFFFFF); stats.setShadowLayer(6f, 0f, 1.5f, 0xE6000000); }
+        View cd = findViewById(R.id.clockDivider);
+        if (cd != null) cd.setBackgroundColor(0x85FFFFFF);
         if (weatherHeader == null) return;
-        // Keep stable, high-contrast crisp white typography over the top scrim (never flickers between light/dark)
-        if (weatherTemp != null) { weatherTemp.setTextColor(0xFFFFFFFF); weatherTemp.setShadowLayer(6f, 0f, 1.5f, 0xE6000000); }
-        if (weatherCond != null) { weatherCond.setTextColor(0xF2FFFFFF); weatherCond.setShadowLayer(5f, 0f, 1.5f, 0xD9000000); }
-        if (weatherSub != null) { weatherSub.setTextColor(0xD9FFFFFF); weatherSub.setShadowLayer(5f, 0f, 1.5f, 0xCC000000); }
-        if (weatherDivider != null) weatherDivider.setBackgroundColor(0x55FFFFFF);
+        if (weatherTemp != null) { weatherTemp.setTextColor(0xFFFFFFFF); weatherTemp.setShadowLayer(8f, 0f, 2f, 0xF0000000); }
+        if (weatherCond != null) { weatherCond.setTextColor(0xFAFFFFFF); weatherCond.setShadowLayer(7f, 0f, 1.5f, 0xE8000000); }
+        if (weatherSub != null) { weatherSub.setTextColor(0xF5FFFFFF); weatherSub.setShadowLayer(7f, 0f, 1.5f, 0xE8000000); }
+        if (weatherDivider != null) weatherDivider.setBackgroundColor(0x85FFFFFF);
     }
 
     private void updateWeatherHeader() {
@@ -6077,8 +6085,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 int aqiCol = KeylessWeatherClient.aqiColor(d.usAqi);
                 GradientDrawable bg = new GradientDrawable();
                 bg.setCornerRadius(6f * density);
-                bg.setColor((aqiCol & 0x00FFFFFF) | 0x2E000000);
-                bg.setStroke(Math.max(1, Math.round(density)), (aqiCol & 0x00FFFFFF) | 0x99000000);
+                bg.setColor(0xB8080E18);
+                bg.setStroke(Math.max(1, Math.round(1.2f * density)), (aqiCol & 0x00FFFFFF) | 0xCC000000);
                 weatherAqiBadge.setBackground(bg);
                 weatherAqiBadge.setTextColor(aqiCol);
                 weatherAqiBadge.setText("AQI " + d.usAqi);

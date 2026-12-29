@@ -1433,12 +1433,16 @@
                         android:format12Hour="h:mm"
                         android:format24Hour="HH:mm"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="52sp"
+                        android:textSize="54sp"
                         android:fontFamily="@string/font_medium"
                         android:textStyle="bold"
                         android:letterSpacing="-0.03"
                         android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false" />
+                        android:includeFontPadding="false"
+                        android:shadowColor="#F0000000"
+                        android:shadowDx="0"
+                        android:shadowDy="2.5"
+                        android:shadowRadius="10" />
 
                     <TextClock
                         android:id="@+id/ampm"
@@ -1449,20 +1453,24 @@
                         android:layout_marginBottom="8dp"
                         android:format12Hour="a"
                         android:format24Hour=""
-                        android:textColor="#E0FFFFFF"
-                        android:textSize="15sp"
+                        android:textColor="#F5FFFFFF"
+                        android:textSize="15.5sp"
                         android:fontFamily="@string/font_medium"
                         android:letterSpacing="0.08"
-                        android:textAllCaps="true" />
+                        android:textAllCaps="true"
+                        android:shadowColor="#E6000000"
+                        android:shadowDx="0"
+                        android:shadowDy="2"
+                        android:shadowRadius="8" />
 
                     <View
                         android:id="@+id/clockDivider"
-                        android:layout_width="1dp"
-                        android:layout_height="32dp"
+                        android:layout_width="1.5dp"
+                        android:layout_height="34dp"
                         android:layout_gravity="center_vertical"
                         android:layout_marginStart="14dp"
                         android:layout_marginEnd="14dp"
-                        android:background="#5CFFFFFF" />
+                        android:background="#85FFFFFF" />
 
                     <LinearLayout
                         android:id="@+id/calendarHeader"
@@ -1483,11 +1491,15 @@
                             android:ellipsize="marquee"
                             android:marqueeRepeatLimit="marquee_forever"
                             android:scrollHorizontally="true"
-                            android:textColor="#E6FFFFFF"
-                            android:textSize="14sp"
-                            android:fontFamily="@string/font_regular"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="15sp"
+                            android:fontFamily="@string/font_medium"
                             android:letterSpacing="0.02"
                             android:includeFontPadding="false"
+                            android:shadowColor="#E8000000"
+                            android:shadowDx="0"
+                            android:shadowDy="2"
+                            android:shadowRadius="8"
                             android:visibility="gone" />
 
                         <TextClock
@@ -1502,11 +1514,15 @@
                             android:includeFontPadding="false"
                             android:format12Hour="EEEE, d MMMM yyyy"
                             android:format24Hour="EEEE, d MMMM yyyy"
-                            android:textColor="#F0FFFFFF"
-                            android:textSize="14sp"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="15sp"
                             android:fontFamily="@string/font_medium"
                             android:letterSpacing="0"
-                            android:textAllCaps="false" />
+                            android:textAllCaps="false"
+                            android:shadowColor="#F0000000"
+                            android:shadowDx="0"
+                            android:shadowDy="2"
+                            android:shadowRadius="8" />
 
                         <!-- Lunar date ("17 Rajab 1448 H"), shown when lunar_date is on. -->
                         <TextView
@@ -1520,18 +1536,22 @@
                             android:marqueeRepeatLimit="marquee_forever"
                             android:scrollHorizontally="true"
                             android:includeFontPadding="false"
-                            android:textColor="#D6FFFFFF"
-                            android:textSize="12.5sp"
-                            android:fontFamily="@string/font_regular"
+                            android:textColor="#F5FFFFFF"
+                            android:textSize="13.5sp"
+                            android:fontFamily="@string/font_medium"
                             android:letterSpacing="0"
                             android:textAllCaps="false"
+                            android:shadowColor="#E8000000"
+                            android:shadowDx="0"
+                            android:shadowDy="1.5"
+                            android:shadowRadius="7"
                             android:visibility="gone" />
 
                         <!-- Clean underline focus indicator for CalendarHub (baseline-aligned with WeatherHub underline). -->
                         <View
                             android:id="@+id/calendarFocusUnderline"
                             android:layout_width="match_parent"
-                            android:layout_height="2.5dp"
+                            android:layout_height="3dp"
                             android:layout_marginTop="5dp"
                             android:alpha="0"
                             android:importantForAccessibility="no" />
@@ -1539,12 +1559,12 @@
 
                     <View
                         android:id="@+id/weatherDivider"
-                        android:layout_width="1dp"
-                        android:layout_height="32dp"
+                        android:layout_width="1.5dp"
+                        android:layout_height="34dp"
                         android:layout_gravity="center_vertical"
                         android:layout_marginStart="14dp"
                         android:layout_marginEnd="14dp"
-                        android:background="#5CFFFFFF"
+                        android:background="#85FFFFFF"
                         android:visibility="gone" />
 
                     <!-- Clean 2-line Apple TV-style Weather + color-coded AQI badge beside the Date block.
@@ -1568,8 +1588,8 @@
 
                             <ImageView
                                 android:id="@+id/weatherIcon"
-                                android:layout_width="22dp"
-                                android:layout_height="22dp"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
                                 android:scaleType="fitCenter"
                                 android:importantForAccessibility="no" />
 
@@ -1593,8 +1613,12 @@
                                         android:singleLine="true"
                                         android:includeFontPadding="false"
                                         android:textColor="#FFFFFFFF"
-                                        android:textSize="14sp"
-                                        android:fontFamily="@string/font_medium" />
+                                        android:textSize="15sp"
+                                        android:fontFamily="@string/font_medium"
+                                        android:shadowColor="#F0000000"
+                                        android:shadowDx="0"
+                                        android:shadowDy="2"
+                                        android:shadowRadius="8" />
 
                                     <LinearLayout
                                         android:id="@+id/weatherCondRow"
@@ -1614,9 +1638,13 @@
                                             android:marqueeRepeatLimit="marquee_forever"
                                             android:scrollHorizontally="true"
                                             android:includeFontPadding="false"
-                                            android:textColor="#DCFFFFFF"
-                                            android:textSize="12.5sp"
-                                            android:fontFamily="@string/font_regular" />
+                                            android:textColor="#FAFFFFFF"
+                                            android:textSize="13.5sp"
+                                            android:fontFamily="@string/font_medium"
+                                            android:shadowColor="#E8000000"
+                                            android:shadowDx="0"
+                                            android:shadowDy="1.5"
+                                            android:shadowRadius="7" />
 
                                         <TextView
                                             android:id="@+id/weatherAqiBadge"
@@ -1625,11 +1653,11 @@
                                             android:layout_marginStart="6dp"
                                             android:paddingStart="6dp"
                                             android:paddingEnd="6dp"
-                                            android:paddingTop="1dp"
-                                            android:paddingBottom="1dp"
+                                            android:paddingTop="1.5dp"
+                                            android:paddingBottom="1.5dp"
                                             android:singleLine="true"
                                             android:includeFontPadding="false"
-                                            android:textSize="10.5sp"
+                                            android:textSize="11sp"
                                             android:fontFamily="@string/font_medium"
                                             android:visibility="gone" />
                                     </LinearLayout>
@@ -1645,16 +1673,20 @@
                                     android:marqueeRepeatLimit="marquee_forever"
                                     android:scrollHorizontally="true"
                                     android:includeFontPadding="false"
-                                    android:textColor="#DBFFFFFF"
-                                    android:textSize="12.5sp"
-                                    android:fontFamily="@string/font_regular" />
+                                    android:textColor="#F5FFFFFF"
+                                    android:textSize="13.5sp"
+                                    android:fontFamily="@string/font_medium"
+                                    android:shadowColor="#E8000000"
+                                    android:shadowDx="0"
+                                    android:shadowDy="1.5"
+                                    android:shadowRadius="7" />
                             </LinearLayout>
                         </LinearLayout>
 
                         <View
                             android:id="@+id/weatherFocusUnderline"
                             android:layout_width="match_parent"
-                            android:layout_height="2.5dp"
+                            android:layout_height="3dp"
                             android:layout_marginTop="5dp"
                             android:alpha="0"
                             android:importantForAccessibility="no" />
