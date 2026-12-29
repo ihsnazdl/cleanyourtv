@@ -99,6 +99,16 @@ public final class SystemMonitorActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.hasExtra(EXTRA_TAB)) {
+            int req = Math.max(0, Math.min(2, intent.getIntExtra(EXTRA_TAB, activeTab)));
+            switchTab(req, true);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         TvWebRemoteServer.setActiveActivity(this);
@@ -482,8 +492,10 @@ public final class SystemMonitorActivity extends Activity {
             heroMain.setText(screenQueryBusy && screenRangeMode != 0
                     ? L("Memuat...", "Loading...") : SystemMonitor.formatDuration(totalSt));
             String sinceNote = (screenRangeMode != 0 && earliestRec > 0L && earliestRec > reqStartMs + 3_600_000L)
-                    ? ("  ·  Data STB sejak " + formatShortDate(earliestRec)) : "";
-            heroSub.setText(items.size() + " aplikasi aktif" + sinceNote + "  ·  OK Info App  ·  ◀ Periode");
+                    ? ("  ·  " + L("Riwayat STB sejak ", "STB log since ") + formatShortDateTime(earliestRec)
+                    + L(" (reset saat reboot · arsip lokal aktif)", " (resets on reboot · local log on)")) : "";
+            heroSub.setText(items.size() + L(" aplikasi aktif", " active apps") + sinceNote
+                    + L("  ·  OK Info App  ·  ◀ Periode", "  ·  OK App Info  ·  ◀ Period"));
             setHeroProgress(Math.min(1f, totalSt / (float) (Math.max(1, spanDays) * 6L * 3_600_000L)), accentCol);
             if (!items.isEmpty()) maxVal = Math.max(1L, items.get(0).primaryValue);
         } else if (activeTab == 1) {
@@ -501,28 +513,47 @@ public final class SystemMonitorActivity extends Activity {
         } else {
             accentCol = 0xFF4ADE80;
             long totalQ;
+            long earliestQ = s.earliestQuotaRecordMs;
+            boolean hasEth = s.quotaIncludesEthernet;
+            long reqStartMs = dayStartMs(0);
             if (quotaRangeMode == 0) {
                 totalQ = s.quotaTodayBytes;
                 items = s.quotaTodayApps;
-                heroKicker.setText(L("KUOTA DATA WI-FI · HARI INI", "WI-FI DATA USAGE · TODAY"));
+                reqStartMs = dayStartMs(0);
+                heroKicker.setText((hasEth ? L("KUOTA DATA (WI-FI + LAN)", "DATA USAGE (WI-FI + LAN)")
+                        : L("KUOTA DATA WI-FI", "WI-FI DATA USAGE")) + " · " + L("HARI INI", "TODAY"));
             } else if (quotaRangeMode == 3) {
                 totalQ = s.quota30dBytes;
                 items = s.quota30dApps;
-                heroKicker.setText(L("KUOTA DATA WI-FI · 30 HARI TERAKHIR", "WI-FI DATA USAGE · LAST 30 DAYS"));
+                reqStartMs = dayStartMs(29);
+                heroKicker.setText((hasEth ? L("KUOTA DATA (WI-FI + LAN)", "DATA USAGE (WI-FI + LAN)")
+                        : L("KUOTA DATA WI-FI", "WI-FI DATA USAGE")) + " · " + L("30 HARI TERAKHIR", "LAST 30 DAYS"));
             } else if (customQuotaResult != null) {
                 totalQ = customQuotaResult.totalBytes;
                 items = customQuotaResult.apps;
-                heroKicker.setText("KUOTA DATA WI-FI · " + quotaRangeHeaderLabel());
+                if (customQuotaResult.earliestRecordMs > 0L) earliestQ = customQuotaResult.earliestRecordMs;
+                hasEth = customQuotaResult.includesEthernet;
+                reqStartMs = customQuotaResult.startMs;
+                heroKicker.setText((hasEth ? L("KUOTA DATA (WI-FI + LAN)", "DATA USAGE (WI-FI + LAN)")
+                        : L("KUOTA DATA WI-FI", "WI-FI DATA USAGE")) + " · " + quotaRangeHeaderLabel());
             } else {
                 totalQ = 0L;
                 items = java.util.Collections.emptyList();
-                heroKicker.setText("KUOTA DATA WI-FI · " + quotaRangeHeaderLabel());
+                heroKicker.setText((hasEth ? L("KUOTA DATA (WI-FI + LAN)", "DATA USAGE (WI-FI + LAN)")
+                        : L("KUOTA DATA WI-FI", "WI-FI DATA USAGE")) + " · " + quotaRangeHeaderLabel());
                 if (!quotaQueryBusy) loadCustomQuotaRange();
             }
             heroKicker.setTextColor(accentCol);
             heroMain.setText(quotaQueryBusy && quotaRangeMode != 0 && quotaRangeMode != 3
-                    ? "Memuat..." : SystemMonitor.formatBytes(totalQ));
-            heroSub.setText(items.size() + " aplikasi menggunakan internet  ·  OK Detail  ·  Tombol Periode untuk ubah rentang");
+                    ? L("Memuat...", "Loading...") : SystemMonitor.formatBytes(totalQ));
+            String qNote = "";
+            if (quotaRangeMode != 0 && earliestQ > 0L && earliestQ > reqStartMs + 86_400_000L) {
+                qNote = "  ·  " + L("Data STB sejak ", "STB data since ") + formatShortDate(earliestQ);
+            } else if (!hasEth && Build.VERSION.SDK_INT < 30) {
+                qNote = "  ·  " + L("Wi-Fi saja (LAN butuh root/Android 11+)", "Wi-Fi only (LAN needs root/Android 11+)");
+            }
+            heroSub.setText(items.size() + L(" aplikasi memakai internet", " apps using data") + qNote
+                    + L("  ·  OK Detail  ·  ◀ Periode", "  ·  OK Detail  ·  ◀ Period"));
             setHeroProgress(Math.min(1f, totalQ / (float) (20L * 1024L * 1024L * 1024L)), accentCol);
             if (!items.isEmpty()) maxVal = Math.max(1L, items.get(0).primaryValue);
         }
@@ -736,6 +767,11 @@ public final class SystemMonitorActivity extends Activity {
         return new java.text.SimpleDateFormat("d MMM", new Locale("id", "ID")).format(new java.util.Date(ms));
     }
 
+    private static String formatShortDateTime(long ms) {
+        if (ms <= 0L) return "-";
+        return new java.text.SimpleDateFormat("d MMM HH:mm", new Locale("id", "ID")).format(new java.util.Date(ms));
+    }
+
     private static long dayStartMs(int daysAgo) {
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
@@ -828,10 +864,10 @@ public final class SystemMonitorActivity extends Activity {
         long now = System.currentTimeMillis();
         long start, end;
         if (quotaRangeMode == 1) {
-            start = now - 7L * 86_400_000L;
+            start = dayStartMs(6);
             end = now;
         } else if (quotaRangeMode == 2) {
-            start = now - 14L * 86_400_000L;
+            start = dayStartMs(13);
             end = now;
         } else {
             start = customQuotaStartMs > 0L ? customQuotaStartMs : dayStartMs(customStartDaysAgo);
