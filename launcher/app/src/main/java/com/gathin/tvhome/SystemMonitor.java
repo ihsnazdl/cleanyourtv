@@ -73,6 +73,20 @@ final class SystemMonitor {
         }
     }
 
+    static final class ScreenTimeResult {
+        final long totalMs;
+        final List<AppStat> apps;
+        final long startMs;
+        final long endMs;
+
+        ScreenTimeResult(long totalMs, List<AppStat> apps, long startMs, long endMs) {
+            this.totalMs = totalMs;
+            this.apps = apps;
+            this.startMs = startMs;
+            this.endMs = endMs;
+        }
+    }
+
     static final class Snapshot {
         final boolean usageAccessGranted;
         final long totalScreenTimeMs;
@@ -168,6 +182,67 @@ final class SystemMonitor {
             if (main != null) main.post(() -> cb.accept(res));
             else cb.accept(res);
         });
+    }
+
+    /** Queries real Screen Time (UsageStatsManager) for any custom [startMs, endMs] window on background thread. */
+    void queryScreenTimeRangeAsync(long startMs, long endMs, Handler main, java.util.function.Consumer<ScreenTimeResult> cb) {
+        if (io.isShutdown() || cb == null) return;
+        io.execute(() -> {
+            List<AppStat> out = new ArrayList<>();
+            long total = 0L;
+            try {
+                if (hasUsageAccess(appCtx)) {
+                    PackageManager pm = appCtx.getPackageManager();
+                    String selfPkg = appCtx.getPackageName();
+                    Map<String, String> appLabels = new HashMap<>();
+                    Map<Integer, String> uidToPkg = new HashMap<>();
+                    buildAppMaps(pm, selfPkg, appLabels, uidToPkg, null);
+                    total = collectScreenTimeRange(appCtx, startMs, endMs, appLabels, selfPkg, out);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "queryScreenTimeRange failed: " + t);
+            }
+            ScreenTimeResult res = new ScreenTimeResult(total, out, startMs, endMs);
+            if (main != null) main.post(() -> cb.accept(res));
+            else cb.accept(res);
+        });
+    }
+
+    private static long collectScreenTimeRange(Context ctx, long startMs, long endMs,
+                                               Map<String, String> appLabels, String selfPkg,
+                                               List<AppStat> outList) {
+        long totalScreenMs = 0L;
+        try {
+            UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
+            if (usm == null) return 0L;
+            long spanMs = Math.max(0L, endMs - startMs);
+            int interval = spanMs <= 2L * 86_400_000L
+                    ? UsageStatsManager.INTERVAL_DAILY
+                    : UsageStatsManager.INTERVAL_BEST;
+            List<UsageStats> stats = usm.queryUsageStats(interval, startMs, endMs);
+            if ((stats == null || stats.isEmpty()) && interval != UsageStatsManager.INTERVAL_DAILY) {
+                stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs);
+            }
+            Map<String, Long> perPkg = new HashMap<>();
+            if (stats != null) {
+                for (UsageStats u : stats) {
+                    if (u == null) continue;
+                    String p = u.getPackageName();
+                    if (p == null || p.equals(selfPkg) || isSystemNoise(p)) continue;
+                    if (u.getLastTimeUsed() > 0L && u.getLastTimeUsed() < startMs) continue;
+                    long fg = u.getTotalTimeInForeground();
+                    if (fg < 5_000L) continue;
+                    perPkg.put(p, perPkg.getOrDefault(p, 0L) + fg);
+                }
+            }
+            for (Map.Entry<String, Long> e : perPkg.entrySet()) {
+                totalScreenMs += e.getValue();
+                String lbl = appLabels.getOrDefault(e.getKey(), e.getKey());
+                outList.add(new AppStat(e.getKey(), lbl, e.getValue(), 0, 0, 0));
+            }
+            Collections.sort(outList, (a, b) -> Long.compare(b.primaryValue, a.primaryValue));
+        } catch (Throwable ignored) {}
+        return totalScreenMs;
     }
 
     private static void buildAppMaps(PackageManager pm, String selfPkg,
@@ -288,29 +363,7 @@ final class SystemMonitor {
         long totalScreenMs = 0L;
         List<AppStat> screenList = new ArrayList<>();
         if (granted) {
-            try {
-                UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
-                if (usm != null) {
-                    Map<String, Long> perPkg = new HashMap<>();
-                    List<UsageStats> stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfDay, now);
-                    if (stats != null) {
-                        for (UsageStats u : stats) {
-                            if (u == null) continue;
-                            String p = u.getPackageName();
-                            if (p == null || p.equals(selfPkg) || isSystemNoise(p)) continue;
-                            long fg = u.getTotalTimeInForeground();
-                            if (fg < 5_000L) continue;
-                            perPkg.put(p, perPkg.getOrDefault(p, 0L) + fg);
-                        }
-                    }
-                    for (Map.Entry<String, Long> e : perPkg.entrySet()) {
-                        totalScreenMs += e.getValue();
-                        String lbl = appLabels.getOrDefault(e.getKey(), e.getKey());
-                        screenList.add(new AppStat(e.getKey(), lbl, e.getValue(), 0, 0, 0));
-                    }
-                    Collections.sort(screenList, (a, b) -> Long.compare(b.primaryValue, a.primaryValue));
-                }
-            } catch (Throwable ignored) {}
+            totalScreenMs = collectScreenTimeRange(ctx, startOfDay, now, appLabels, selfPkg, screenList);
         }
 
         // 2. Storage Usage (Overall + Per App via StorageStatsManager)

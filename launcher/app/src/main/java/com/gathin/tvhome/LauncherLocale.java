@@ -255,6 +255,8 @@ final class LauncherLocale {
             {"Upcoming · Press OK to set reminder", "Akan datang · OK untuk pasang peringatan", "قادم · موافق لضبط التذكير", "放送予定 · OK でリマインダー設定", "방송 예정 · OK로 알림 설정", "即将播出 · 按确认设置提醒", "Sắp chiếu · Nhấn OK để đặt lời nhắc"},
             {"+ REMIND", "+ INGATKAN", "+ تذكير", "+ 通知", "+ 알림", "+ 提醒", "+ NHẮC"},
             {"Reminder set: ", "Peringatan ditetapkan: ", "تم ضبط التذكير: ", "リマインダー設定: ", "알림 설정됨: ", "已设置提醒: ", "Đã đặt lời nhắc: "},
+            {"SCREEN TIME · TODAY", "MASA SKRIN · HARI INI", "وقت الشاشة · اليوم", "画面使用時間 · 今日", "화면 사용 시간 · 오늘", "屏幕使用时间 · 今日", "THỜI GIAN MÀN HÌNH · HÔM NAY"},
+            {"Loading...", "Memuatkan...", "جارٍ التحميل...", "読み込み中...", "불러오는 중...", "加载中...", "Đang tải..."},
             {"s", "s", "ث", "秒", "초", "秒", "g"}
     };
 
