@@ -251,10 +251,15 @@ public class HomeKeyService extends AccessibilityService {
             screenOnReceiver = null;
             powerOnUntil = 0;
         }
-        // home_key_service.xml subscribes to no events, so the redirects ask for window changes only when one is on.
+        // Subscribe to lightweight focus/click/window events for instant phone Auto-Keyboard detection
+        // on TV search bars (zero CPU when idle — fires only on real D-pad/click/window transitions).
         AccessibilityServiceInfo info = getServiceInfo();
-        if (info != null && (!stockHome.isEmpty() || !powerOnLiveTv.isEmpty() || watchFront)) {
-            info.eventTypes |= AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        if (info != null) {
+            info.eventTypes |= AccessibilityEvent.TYPE_VIEW_FOCUSED
+                    | AccessibilityEvent.TYPE_VIEW_CLICKED
+                    | AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+            info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                    | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             // setServiceInfo() rewrites flags and drops the XML's flagRequestFilterKeyEvents, so a
             // key_filter build that also uses a window-watching redirect loses key filtering (gear/app
             // keys stop reaching the helper). Re-assert the filter flag here when key_filter is on.
@@ -360,7 +365,13 @@ public class HomeKeyService extends AccessibilityService {
         if (cacheStage > 0) {
             stepCacheClean();
         }
-        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        int et = event.getEventType();
+        if (et == AccessibilityEvent.TYPE_VIEW_FOCUSED
+                || et == AccessibilityEvent.TYPE_VIEW_CLICKED
+                || et == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            scheduleInputFocusProbe(et == AccessibilityEvent.TYPE_VIEW_CLICKED);
+        }
+        if (et != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         // app_keys "front:" entries: only activities count, so a toast or the volume bar doesn't change the app in front.
         if ((!frontAppKeys.isEmpty() || !frontAppScancodes.isEmpty())
                 && event.getPackageName() != null && event.getClassName() != null) {
@@ -732,30 +743,399 @@ public class HomeKeyService extends AccessibilityService {
         }
     }
 
+    static void suppressInputRetrigger(long durationMs) {
+        synchronized (INPUT_FOCUS_LOCK) {
+            suppressRetriggerUntilMs = SystemClock.uptimeMillis() + Math.max(500L, durationMs);
+        }
+    }
+
     static boolean inputTextToFocusedNode(String text) {
+        return inputTextToFocusedNode(text, false);
+    }
+
+    static boolean inputTextToFocusedNode(String text, boolean submit) {
         AccessibilityService s = activeAccessibilityService();
         if (s == null || text == null) return false;
-        android.view.accessibility.AccessibilityNodeInfo root = null;
+        suppressInputRetrigger(2000L);
+        java.util.List<android.view.accessibility.AccessibilityNodeInfo> roots = new java.util.ArrayList<>();
         try {
-            root = s.getRootInActiveWindow();
-            if (root == null) return false;
-            android.view.accessibility.AccessibilityNodeInfo ed = findFocusedNode(root);
-            if (ed == null || !ed.isEditable()) {
-                ed = findFirstEditable(root, 0, new int[]{0});
+            android.view.accessibility.AccessibilityNodeInfo active = s.getRootInActiveWindow();
+            if (active != null) roots.add(active);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                java.util.List<android.view.accessibility.AccessibilityWindowInfo> wins = s.getWindows();
+                if (wins != null) {
+                    for (android.view.accessibility.AccessibilityWindowInfo wi : wins) {
+                        if (wi != null && wi.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
+                            android.view.accessibility.AccessibilityNodeInfo r = wi.getRoot();
+                            if (r != null) roots.add(r);
+                        }
+                    }
+                }
+            }
+            android.view.accessibility.AccessibilityNodeInfo ed = null;
+            for (android.view.accessibility.AccessibilityNodeInfo r : roots) {
+                android.view.accessibility.AccessibilityNodeInfo f = findFocusedNode(r);
+                if (f != null && isNodeEditableInput(f, true)) {
+                    ed = f;
+                    break;
+                }
+                if (f != null) {
+                    android.view.accessibility.AccessibilityNodeInfo childEd = findSearchChildEditable(f);
+                    if (childEd != null) {
+                        ed = childEd;
+                        break;
+                    }
+                }
+            }
+            if (ed == null) {
+                for (android.view.accessibility.AccessibilityNodeInfo r : roots) {
+                    ed = findFirstEditable(r, 0, new int[]{0}, false);
+                    if (ed != null) break;
+                }
+            }
+            if (ed == null) {
+                for (android.view.accessibility.AccessibilityNodeInfo r : roots) {
+                    ed = findFirstEditable(r, 0, new int[]{0}, true);
+                    if (ed != null) break;
+                }
             }
             if (ed == null) return false;
+            ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
             ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS);
             android.os.Bundle args = new android.os.Bundle();
             args.putCharSequence(
                     android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
                     text);
-            return ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            boolean ok = ed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            if (ok && submit) {
+                boolean submitted = false;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    submitted = ed.performAction(
+                            android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                }
+                if (!submitted) {
+                    submitted = tryClickImeOrAppSubmitButton(s, roots);
+                }
+                if (!submitted) {
+                    AtvRemoteV2.sendKey(KeyEvent.KEYCODE_ENTER);
+                }
+            }
+            return ok;
         } catch (Throwable ignored) {
             return false;
         } finally {
-            if (root != null) {
-                try { root.recycle(); } catch (Throwable ignored) {}
+            for (android.view.accessibility.AccessibilityNodeInfo r : roots) {
+                try { r.recycle(); } catch (Throwable ignored) {}
             }
+        }
+    }
+
+    static boolean clearFocusedInputNode() {
+        return inputTextToFocusedNode("", false);
+    }
+
+    private static boolean tryClickImeOrAppSubmitButton(
+            AccessibilityService s,
+            java.util.List<android.view.accessibility.AccessibilityNodeInfo> appRoots) {
+        // 1. First look inside any visible on-screen IME window (Gboard / Leanback Keyboard Search/Enter/Done key)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                java.util.List<android.view.accessibility.AccessibilityWindowInfo> wins = s.getWindows();
+                if (wins != null) {
+                    for (android.view.accessibility.AccessibilityWindowInfo wi : wins) {
+                        if (wi != null && wi.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                            android.view.accessibility.AccessibilityNodeInfo imeRoot = wi.getRoot();
+                            if (imeRoot != null) {
+                                try {
+                                    if (clickSubmitCandidate(imeRoot, 0, new int[]{0}, true)) return true;
+                                } finally {
+                                    try { imeRoot.recycle(); } catch (Throwable ignored) {}
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        // 2. Otherwise look for an explicit Search / Go / Submit button in the active app window
+        for (android.view.accessibility.AccessibilityNodeInfo r : appRoots) {
+            if (clickSubmitCandidate(r, 0, new int[]{0}, false)) return true;
+        }
+        return false;
+    }
+
+    private static boolean clickSubmitCandidate(
+            android.view.accessibility.AccessibilityNodeInfo node, int depth, int[] seen, boolean isIme) {
+        if (node == null || depth > 12 || seen[0] > 180) return false;
+        seen[0]++;
+        if (node.isVisibleToUser() && node.isClickable() && node.isEnabled() && !node.isEditable()) {
+            String t = node.getText() == null ? "" : node.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            String cd = node.getContentDescription() == null ? "" : node.getContentDescription().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            String id = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName().toLowerCase(java.util.Locale.ROOT);
+            boolean match = isIme
+                    ? (cd.equals("search") || cd.equals("telusuri") || cd.equals("cari") || cd.equals("go")
+                            || cd.equals("enter") || cd.equals("done") || cd.equals("selesai")
+                            || cd.equals("next") || cd.equals("berikutnya") || cd.equals("send") || cd.equals("kirim")
+                            || t.equals("search") || t.equals("cari") || t.equals("go") || t.equals("done")
+                            || t.equals("enter") || t.equals("next") || id.contains("action_key") || id.contains("key_pos_ime_action"))
+                    : (id.contains("search_go_btn") || id.contains("search_submit") || id.contains("btn_search")
+                            || t.equals("cari") || t.equals("search") || t.equals("telusuri")
+                            || cd.equals("submit query") || cd.equals("kirim pencarian"));
+            if (match && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                return true;
+            }
+        }
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) {
+            if (clickSubmitCandidate(node.getChild(i), depth + 1, seen, isIme)) return true;
+        }
+        return false;
+    }
+
+    // ---- Real-time TV Search Bar / Editable Input Focus Watcher (for Web & APK Auto-Keyboard) ----
+    private static final Object INPUT_FOCUS_LOCK = new Object();
+    private static boolean inputActive;
+    private static int inputSeq;
+    private static String inputPkg = "";
+    private static String inputApp = "";
+    private static String inputHint = "";
+    private static String inputText = "";
+    private static boolean inputPassword;
+    private static boolean inputImeVisible;
+    private static String lastInputFieldKey = "";
+    private static long lastInputTriggerMs;
+    private static long suppressRetriggerUntilMs;
+    private static long lastProbeUptimeMs;
+    private static final java.util.Map<String, String> APP_LABEL_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private boolean pendingExplicitClick;
+    private final Runnable inputProbeTask = () -> {
+        boolean click = pendingExplicitClick;
+        pendingExplicitClick = false;
+        probeEditableFocusNow(click);
+    };
+
+    private void scheduleInputFocusProbe(boolean explicitClick) {
+        if (explicitClick) pendingExplicitClick = true;
+        long now = SystemClock.uptimeMillis();
+        handler.removeCallbacks(inputProbeTask);
+        long delay = (now - lastProbeUptimeMs < 110L) ? 110L : 25L;
+        handler.postDelayed(inputProbeTask, delay);
+    }
+
+    private static boolean isNodeEditableInput(android.view.accessibility.AccessibilityNodeInfo n, boolean allowCovered) {
+        if (n == null) return false;
+        if (!allowCovered && !n.isVisibleToUser()) return false;
+        if (n.isEditable()) return true;
+        CharSequence cls = n.getClassName();
+        if (cls != null) {
+            String cs = cls.toString();
+            if (cs.contains("EditText") || cs.contains("AutoCompleteTextView")
+                    || cs.contains("SearchEditText") || cs.contains("SearchAutoComplete")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findSearchChildEditable(
+            android.view.accessibility.AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        CharSequence cls = node.getClassName();
+        String cs = cls == null ? "" : cls.toString().toLowerCase(java.util.Locale.ROOT);
+        String id = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName().toLowerCase(java.util.Locale.ROOT);
+        if (cs.contains("search") || id.contains("search") || id.contains("query") || id.contains("input")) {
+            return findFirstEditable(node, 0, new int[]{0});
+        }
+        return null;
+    }
+
+    private static String resolveAppLabel(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "TV";
+        String cached = APP_LABEL_CACHE.get(pkg);
+        if (cached != null) return cached;
+        String lbl = pkg;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            CharSequence cs = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+            if (cs != null && cs.length() > 0) lbl = cs.toString().trim();
+        } catch (Throwable ignored) {}
+        if (APP_LABEL_CACHE.size() < 120) APP_LABEL_CACHE.put(pkg, lbl);
+        return lbl;
+    }
+
+    static void probeEditableFocusStatic() {
+        HomeKeyService s = running;
+        if (s != null) s.probeEditableFocusNow(false);
+    }
+
+    private void probeEditableFocusNow(boolean explicitClick) {
+        lastProbeUptimeMs = SystemClock.uptimeMillis();
+        java.util.List<android.view.accessibility.AccessibilityNodeInfo> roots = new java.util.ArrayList<>();
+        boolean imeVisible = false;
+        String frontPkg = "";
+        try {
+            android.view.accessibility.AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null) {
+                roots.add(active);
+                if (active.getPackageName() != null) frontPkg = active.getPackageName().toString();
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                java.util.List<android.view.accessibility.AccessibilityWindowInfo> wins = getWindows();
+                if (wins != null) {
+                    for (android.view.accessibility.AccessibilityWindowInfo wi : wins) {
+                        if (wi == null) continue;
+                        int wt = wi.getType();
+                        if (wt == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                            android.graphics.Rect wb = new android.graphics.Rect();
+                            wi.getBoundsInScreen(wb);
+                            if (!wb.isEmpty() && wb.height() > 60) imeVisible = true;
+                        } else if (wt == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
+                            android.view.accessibility.AccessibilityNodeInfo r = wi.getRoot();
+                            if (r != null) {
+                                roots.add(r);
+                                if (frontPkg.isEmpty() && r.getPackageName() != null) {
+                                    frontPkg = r.getPackageName().toString();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            android.view.accessibility.AccessibilityNodeInfo ed = null;
+            for (android.view.accessibility.AccessibilityNodeInfo r : roots) {
+                android.view.accessibility.AccessibilityNodeInfo f = findFocusedNode(r);
+                if (f != null) {
+                    if (isNodeEditableInput(f, imeVisible)) {
+                        ed = f;
+                        break;
+                    }
+                    android.view.accessibility.AccessibilityNodeInfo childEd = findSearchChildEditable(f);
+                    if (childEd != null) {
+                        ed = childEd;
+                        break;
+                    }
+                }
+            }
+            // If TV on-screen IME keyboard is open (e.g. YouTube TV / Play Store / bottom EditText covered by IME),
+            // grab the app's editable node even if the IME temporarily covers it on screen.
+            if (ed == null && imeVisible) {
+                for (android.view.accessibility.AccessibilityNodeInfo r : roots) {
+                    ed = findFirstEditable(r, 0, new int[]{0}, true);
+                    if (ed != null) break;
+                }
+            }
+
+            boolean found = (ed != null || imeVisible);
+            long now = SystemClock.uptimeMillis();
+            if (found) {
+                String pkg = (ed != null && ed.getPackageName() != null)
+                        ? ed.getPackageName().toString() : frontPkg;
+                String app = resolveAppLabel(this, pkg);
+                String viewId = (ed != null && ed.getViewIdResourceName() != null) ? ed.getViewIdResourceName() : "";
+                String hint = "";
+                if (ed != null) {
+                    if (Build.VERSION.SDK_INT >= 26 && ed.getHintText() != null) {
+                        hint = ed.getHintText().toString().trim();
+                    }
+                    if (hint.isEmpty() && ed.getContentDescription() != null) {
+                        hint = ed.getContentDescription().toString().trim();
+                    }
+                }
+                boolean isPwd = ed != null && ed.isPassword();
+                String curTxt = "";
+                if (ed != null && !isPwd && ed.getText() != null) {
+                    String raw = ed.getText().toString();
+                    if (!raw.equals(hint)) curTxt = raw;
+                }
+                synchronized (INPUT_FOCUS_LOCK) {
+                    // If IME just slid over an already-active field in the same app without exposing a new node,
+                    // keep the existing fieldKey & hint so we NEVER trigger a duplicate popup!
+                    if (ed == null && imeVisible && inputActive && (pkg.isEmpty() || pkg.equals(inputPkg))) {
+                        inputImeVisible = true;
+                        INPUT_FOCUS_LOCK.notifyAll();
+                        return;
+                    }
+                    if (hint.isEmpty()) hint = imeVisible ? "Ketik untuk layar TV" : "Kolom pencarian / teks";
+                    String fieldKey = pkg + "|" + viewId + "|" + hint;
+                    boolean changedField = !fieldKey.equals(lastInputFieldKey);
+                    boolean shouldBump = !inputActive
+                            || changedField
+                            || (explicitClick && (now - lastInputTriggerMs) > 1500L);
+                    if (shouldBump && (now >= suppressRetriggerUntilMs || changedField)) {
+                        inputSeq++;
+                        lastInputTriggerMs = now;
+                    }
+                    inputActive = true;
+                    lastInputFieldKey = fieldKey;
+                    inputPkg = pkg;
+                    inputApp = app;
+                    inputHint = hint;
+                    inputText = curTxt;
+                    inputPassword = isPwd;
+                    inputImeVisible = imeVisible;
+                    INPUT_FOCUS_LOCK.notifyAll();
+                }
+            } else {
+                synchronized (INPUT_FOCUS_LOCK) {
+                    if (inputActive) {
+                        inputActive = false;
+                        lastInputFieldKey = "";
+                        inputText = "";
+                        inputImeVisible = false;
+                        INPUT_FOCUS_LOCK.notifyAll();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            for (android.view.accessibility.AccessibilityNodeInfo r : roots) {
+                try { r.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    static String waitForInputFocusJson(int sinceSeq, boolean hasPrevActive, boolean prevActive, long waitMs) {
+        long clampedWait = Math.max(0L, Math.min(12_000L, waitMs));
+        probeEditableFocusStatic();
+        long deadline = SystemClock.uptimeMillis() + clampedWait;
+        while (clampedWait > 0L) {
+            synchronized (INPUT_FOCUS_LOCK) {
+                boolean seqChanged = (sinceSeq >= 0 && inputSeq != sinceSeq);
+                boolean activeChanged = (hasPrevActive && inputActive != prevActive);
+                if (seqChanged || activeChanged) break;
+                long rem = deadline - SystemClock.uptimeMillis();
+                if (rem <= 0L) break;
+                try {
+                    INPUT_FOCUS_LOCK.wait(Math.min(rem, 650L));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                seqChanged = (sinceSeq >= 0 && inputSeq != sinceSeq);
+                activeChanged = (hasPrevActive && inputActive != prevActive);
+                if (seqChanged || activeChanged) break;
+            }
+            if (SystemClock.uptimeMillis() >= deadline) break;
+            probeEditableFocusStatic();
+        }
+        try {
+            synchronized (INPUT_FOCUS_LOCK) {
+                return new org.json.JSONObject()
+                        .put("ok", true)
+                        .put("active", inputActive)
+                        .put("seq", inputSeq)
+                        .put("pkg", inputPkg)
+                        .put("app", inputApp)
+                        .put("hint", inputHint)
+                        .put("text", inputText)
+                        .put("password", inputPassword)
+                        .put("ime", inputImeVisible)
+                        .toString();
+            }
+        } catch (Throwable e) {
+            return "{\"ok\":false,\"active\":false,\"seq\":0}";
         }
     }
 
@@ -885,12 +1265,17 @@ public class HomeKeyService extends AccessibilityService {
 
     private static android.view.accessibility.AccessibilityNodeInfo findFirstEditable(
             android.view.accessibility.AccessibilityNodeInfo node, int depth, int[] seen) {
+        return findFirstEditable(node, depth, seen, false);
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo findFirstEditable(
+            android.view.accessibility.AccessibilityNodeInfo node, int depth, int[] seen, boolean allowCovered) {
         if (node == null || depth > 12 || seen[0] > 180) return null;
         seen[0]++;
-        if (node.isEditable() && node.isVisibleToUser()) return node;
+        if (node.isEditable() && (allowCovered || node.isVisibleToUser())) return node;
         int n = node.getChildCount();
         for (int i = 0; i < n; i++) {
-            android.view.accessibility.AccessibilityNodeInfo r = findFirstEditable(node.getChild(i), depth + 1, seen);
+            android.view.accessibility.AccessibilityNodeInfo r = findFirstEditable(node.getChild(i), depth + 1, seen, allowCovered);
             if (r != null) return r;
         }
         return null;
@@ -1047,8 +1432,13 @@ public class HomeKeyService extends AccessibilityService {
         try {
             AccessibilityServiceInfo info = getServiceInfo();
             if (info != null) {
-                info.eventTypes = savedEventTypes;
-                info.flags = savedFlags;
+                info.eventTypes = savedEventTypes
+                        | AccessibilityEvent.TYPE_VIEW_FOCUSED
+                        | AccessibilityEvent.TYPE_VIEW_CLICKED
+                        | AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+                info.flags = savedFlags
+                        | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                        | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
                 setServiceInfo(info);
             }
         } catch (Throwable ignored) {

@@ -75,7 +75,7 @@ final class TvWebRemoteServer {
 
     private final Context appCtx;
     private final Map<String, byte[]> iconCache = new ConcurrentHashMap<>();
-    private final ExecutorService httpPool = Executors.newFixedThreadPool(8);
+    private final ExecutorService httpPool = Executors.newCachedThreadPool();
     private final ExecutorService keyExec = Executors.newSingleThreadExecutor();
     private volatile boolean running;
     private ServerSocket server;
@@ -252,6 +252,23 @@ final class TvWebRemoteServer {
                 sendResponse(out, 200, "text/html; charset=utf-8", getWebUiHtml());
             } else if ("/api/status".equals(path)) {
                 sendResponse(out, 200, "application/json; charset=utf-8", buildStatusJson());
+            } else if ("/api/input_focus".equals(path)) {
+                int since = -1;
+                if (params.containsKey("since")) {
+                    try { since = Integer.parseInt(params.get("since").trim()); } catch (Throwable ignored) {}
+                }
+                boolean hasPrevActive = params.containsKey("active");
+                boolean prevActive = "1".equals(params.get("active"));
+                long waitMs = 0L;
+                if (params.containsKey("wait")) {
+                    try { waitMs = Math.max(0, Math.min(12, Integer.parseInt(params.get("wait").trim()))) * 1000L; }
+                    catch (Throwable ignored) {}
+                }
+                if (waitMs > 0L) {
+                    try { s.setSoTimeout((int) (waitMs + 8_000L)); } catch (Throwable ignored) {}
+                }
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        HomeKeyService.waitForInputFocusJson(since, hasPrevActive, prevActive, waitMs));
             } else if ("/api/apps".equals(path)) {
                 sendResponse(out, 200, "application/json; charset=utf-8", buildInstalledAppsJson());
             } else if ("/api/files".equals(path)) {
@@ -430,14 +447,25 @@ final class TvWebRemoteServer {
                 }
             } else if ("/api/text".equals(path)) {
                 String text = params.get("text");
-                if (text == null || text.isEmpty()) {
+                boolean submit = "1".equals(params.get("submit"));
+                boolean clear = "1".equals(params.get("clear"));
+                if (clear) {
+                    boolean ok = injectTextIntoActiveActivity("", false) || HomeKeyService.clearFocusedInputNode();
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            new JSONObject().put("ok", ok)
+                                    .put("msg", ok ? "Kolom teks dibersihkan" : "Fokuskan kolom teks di TV terlebih dahulu").toString());
+                } else if (text == null || text.isEmpty()) {
                     sendResponse(out, 200, "application/json; charset=utf-8",
                             "{\"ok\":false,\"msg\":\"Teks kosong\"}");
                 } else {
-                    boolean ok = AtvRemoteV2.sendText(text) || HomeKeyService.inputTextToFocusedNode(text);
+                    boolean ok = injectTextIntoActiveActivity(text, submit)
+                            || HomeKeyService.inputTextToFocusedNode(text, submit)
+                            || (AtvRemoteV2.sendText(text) && (!submit || AtvRemoteV2.sendKey(KeyEvent.KEYCODE_ENTER) || true));
                     sendResponse(out, 200, "application/json; charset=utf-8",
                             new JSONObject().put("ok", ok)
-                                    .put("msg", ok ? "Teks dimasukkan ke TV" : "Fokuskan kolom teks di TV terlebih dahulu").toString());
+                                    .put("msg", ok
+                                            ? (submit ? "Teks dikirim & dicari di TV" : "Teks dimasukkan ke TV")
+                                            : "Fokuskan kolom teks di TV terlebih dahulu").toString());
                 }
             } else if ("/api/mouse/move".equals(path)) {
                 float dx = parseFloatSafe(params.get("dx"), 0f);
@@ -1428,6 +1456,36 @@ final class TvWebRemoteServer {
         am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0));
     }
 
+    private boolean injectTextIntoActiveActivity(String text, boolean submit) {
+        Activity act = activeRef.get();
+        if (act == null || act.isFinishing()) return false;
+        HomeKeyService.suppressInputRetrigger(2000L);
+        final boolean[] done = new boolean[]{false};
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        MAIN.post(() -> {
+            try {
+                View focus = act.getCurrentFocus();
+                if (focus instanceof android.widget.EditText) {
+                    android.widget.EditText et = (android.widget.EditText) focus;
+                    et.setText(text);
+                    et.setSelection(text.length());
+                    done[0] = true;
+                    if (submit) {
+                        et.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+                        long t = SystemClock.uptimeMillis();
+                        act.dispatchKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0));
+                        act.dispatchKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0));
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                latch.countDown();
+            }
+        });
+        try { latch.await(800L, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+        return done[0];
+    }
+
     private String buildStatusJson() {
         try {
             JSONObject o = new JSONObject();
@@ -2388,6 +2446,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" id="acBtn" aria-pressed="false" onclick="post('/api/autoclean_toggle')">AutoClean: Memuat</button>
             <button type="button" class="btn" id="glassBtn" aria-pressed="false" onclick="post('/api/glass_mode')">Glass: Memuat</button>
             <button type="button" class="btn" id="perfBtn" aria-pressed="false" onclick="post('/api/perf_mode')">Performa: Memuat</button>
+            <button type="button" class="btn" id="autoKbBtn" aria-pressed="true" style="grid-column:1/-1" onclick="toggleAutoKb()">Auto Keyboard HP (Search TV): Aktif</button>
           </div>
           <p class="subhead">Sistem &amp; Tampilan</p>
           <div class="grid3">
@@ -2558,6 +2617,34 @@ input::placeholder{color:var(--muted);opacity:.85}
       </div>
       <div class="row" style="margin-top:8px">
         <button type="button" class="btn danger" id="pairResetBtn" style="flex:1;display:none" onclick="resetPair()">Putus / Reset Pairing</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="sheet-bg" id="kbBg" role="dialog" aria-modal="true" aria-labelledby="kbTitle" onclick="if(event.target===this)closeKb()">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3 id="kbTitle">Keyboard HP &rarr; TV</h3>
+      <button type="button" class="sheet-close" aria-label="Tutup" onclick="closeKb()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="sheet-desc" id="kbDesc">Kolom pencarian terdeteksi di TV. Ketik di HP lalu tekan Kirim &amp; Cari.</p>
+    <form onsubmit="event.preventDefault();sendKb(true)">
+      <div class="row">
+        <input id="kbIn" type="text" autocomplete="off" placeholder="Ketik teks untuk TV..." oninput="_kbDirty=true">
+        <button type="button" class="mic-btn" id="kbMic" aria-label="Suara ke TV" aria-pressed="false" onclick="toggleKbMic()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+        </button>
+      </div>
+      <div class="sheet-note" id="kbNote" role="status" aria-live="polite"></div>
+      <div class="sheet-foot" style="margin-top:12px">
+        <button type="button" class="btn" onclick="sendKb(false)">Kirim Saja</button>
+        <button type="submit" class="btn primary">Kirim &amp; Cari</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="btn" style="flex:1" onclick="clearKb()">Hapus Teks TV</button>
+        <button type="button" class="btn" style="flex:1" onclick="closeKb()">Tutup</button>
       </div>
     </form>
   </div>
@@ -2793,8 +2880,117 @@ document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){
     if(document.getElementById('cmdBg').classList.contains('open'))closeCmd();
     if(document.getElementById('pairBg').classList.contains('open'))closePair();
+    if(document.getElementById('kbBg').classList.contains('open'))closeKb();
   }
 });
+var _autoKbOn=(function(){try{return localStorage.getItem('tv_auto_kb')!=='0';}catch(e){return true;}})();
+var _kbSeq=-1,_kbActive=false,_kbDirty=false,_kbPolling=false,_kbRecog=null,_kbRecOn=false;
+function syncAutoKbBtn(){
+  var b=document.getElementById('autoKbBtn');if(!b)return;
+  b.textContent='Auto Keyboard HP (Search TV): '+(_autoKbOn?'Aktif':'Mati');
+  b.classList.toggle('active-state',_autoKbOn);
+  b.setAttribute('aria-pressed',_autoKbOn?'true':'false');
+}
+function toggleAutoKb(){
+  _autoKbOn=!_autoKbOn;
+  try{localStorage.setItem('tv_auto_kb',_autoKbOn?'1':'0');}catch(e){}
+  syncAutoKbBtn();
+  tip('Auto Keyboard HP: '+(_autoKbOn?'Aktif':'Mati'));
+  if(_autoKbOn&&!_kbPolling)pollInputFocus();
+}
+function openKbSheet(j){
+  var bg=document.getElementById('kbBg'),tt=document.getElementById('kbTitle'),dd=document.getElementById('kbDesc'),inp=document.getElementById('kbIn'),nt=document.getElementById('kbNote');
+  if(!bg||!inp)return;
+  tt.textContent='Keyboard HP → '+(j.app||'TV');
+  dd.textContent=j.hint?('Kolom terdeteksi: "'+j.hint+'" · Ketik di HP untuk langsung dikirim ke TV.'):'Kolom pencarian terdeteksi di TV. Ketik di HP lalu tekan Kirim & Cari.';
+  inp.type=j.password?'password':'text';
+  inp.value=j.password?'':(j.text||'');
+  inp.placeholder=j.hint||'Ketik teks untuk TV...';
+  _kbDirty=false;
+  if(nt){nt.textContent='';nt.classList.remove('err');}
+  bg.classList.add('open');
+  pulse();
+  try{inp.focus();inp.select();}catch(e){}
+  setTimeout(function(){try{inp.focus();}catch(e){}},120);
+}
+function closeKb(){
+  stopKbMic();
+  var bg=document.getElementById('kbBg');if(bg)bg.classList.remove('open');
+  _kbDirty=false;
+}
+function stopKbMic(){
+  _kbRecOn=false;
+  var b=document.getElementById('kbMic');if(b){b.classList.remove('rec');b.setAttribute('aria-pressed','false');}
+  if(_kbRecog){try{_kbRecog.stop();}catch(e){}_kbRecog=null;}
+}
+function toggleKbMic(){
+  var inp=document.getElementById('kbIn'),nt=document.getElementById('kbNote'),b=document.getElementById('kbMic');
+  if(_kbRecOn){stopKbMic();return;}
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR||!window.isSecureContext){
+    if(inp)inp.focus();
+    if(nt){nt.textContent='Gunakan ikon mikrofon pada keyboard HP untuk mendikte teks.';nt.classList.remove('err');}
+    return;
+  }
+  try{
+    var rec=new SR();_kbRecog=rec;
+    var vl=getVoiceLang();if(vl&&vl!=='auto')rec.lang=vl;
+    rec.interimResults=true;rec.maxAlternatives=1;
+    _kbRecOn=true;if(b){b.classList.add('rec');b.setAttribute('aria-pressed','true');}
+    if(nt){nt.textContent='Mendengarkan suara...';nt.classList.remove('err');}
+    rec.onresult=function(ev){var t='';for(var i=0;i<ev.results.length;i++)t+=ev.results[i][0].transcript;if(inp){inp.value=t.trim();_kbDirty=true;}};
+    rec.onerror=function(){stopKbMic();if(nt){nt.textContent='Gunakan mikrofon keyboard HP.';nt.classList.add('err');}};
+    rec.onend=function(){var had=_kbRecOn&&inp&&inp.value.trim().length>0;stopKbMic();if(had)sendKb(true);};
+    rec.start();
+  }catch(e){stopKbMic();}
+}
+async function sendKb(submit){
+  var inp=document.getElementById('kbIn'),nt=document.getElementById('kbNote');
+  var v=(inp?inp.value:'').trim();
+  if(!v){if(nt){nt.textContent='Ketik teks terlebih dahulu.';nt.classList.add('err');}if(inp)inp.focus();return;}
+  stopKbMic();
+  if(nt){nt.textContent='Mengirim ke TV...';nt.classList.remove('err');}
+  try{
+    var r=await fetch('/api/text',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'text='+encodeURIComponent(v)+'&submit='+(submit?'1':'0')});
+    var j=await r.json();
+    tip(j.msg,j.ok===false);
+    if(j.ok!==false){closeKb();}
+    else if(nt){nt.textContent=j.msg||'Gagal mengirim teks.';nt.classList.add('err');}
+  }catch(e){if(nt){nt.textContent='Gagal terhubung ke TV.';nt.classList.add('err');}}
+}
+async function clearKb(){
+  var inp=document.getElementById('kbIn');if(inp){inp.value='';_kbDirty=false;inp.focus();}
+  await post('/api/text','clear=1');
+}
+async function pollInputFocus(){
+  if(_kbPolling)return;
+  _kbPolling=true;
+  while(_autoKbOn){
+    try{
+      var q='/api/input_focus?wait=10'+(_kbSeq>=0?('&since='+_kbSeq+'&active='+(_kbActive?1:0)):'');
+      var r=await fetch(q,{cache:'no-store'});
+      var j=await r.json();
+      if(j&&j.ok){
+        var first=(_kbSeq<0);
+        var prevSeq=_kbSeq;
+        _kbSeq=j.seq||0;
+        _kbActive=!!j.active;
+        var kbOpen=document.getElementById('kbBg').classList.contains('open');
+        var otherOpen=document.getElementById('cmdBg').classList.contains('open')||document.getElementById('pairBg').classList.contains('open');
+        if(_autoKbOn&&_kbActive&&!otherOpen&&((first&&_kbActive)||(_kbSeq>prevSeq))){
+          openKbSheet(j);
+        }else if(!_kbActive&&kbOpen&&!_kbDirty){
+          closeKb();
+        }
+      }
+    }catch(e){
+      await new Promise(function(res){setTimeout(res,2500);});
+    }
+  }
+  _kbPolling=false;
+}
+syncAutoKbBtn();
+if(_autoKbOn)setTimeout(pollInputFocus,600);
 function go(p){post('/api/launch','pkg='+encodeURIComponent(p));}
 function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
 function med(c){post('/api/media','cmd='+encodeURIComponent(c),true);}
