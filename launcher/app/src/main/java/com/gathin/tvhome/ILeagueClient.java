@@ -155,11 +155,17 @@ final class ILeagueClient {
             CompData cd = CACHE.get(slugs[i]);
             if (cd == null || cd.upcoming.isEmpty()) continue;
             int added = 0;
+            long anchorStart = -1L;
             for (Fixture f : cd.upcoming) {
                 if (added >= maxPerComp) break;
                 // Keep matches currently live (started up to 2h ago) or upcoming within 25 days
                 if (f.startMs > 0 && f.startMs < nowMs - 2 * 3600_000L) continue;
                 if (f.startMs > nowMs + 25L * 24 * 3600_000L) continue;
+                if (anchorStart < 0L) {
+                    anchorStart = f.startMs;
+                } else if (f.startMs > nowMs && f.startMs > anchorStart + 24 * 3600_000L) {
+                    break;
+                }
                 String title = f.home + " vs " + f.away;
                 long endMs = f.startMs + 2 * 3600_000L;
                 out.add(new GameDay.Turn(title, "", f.startMs, endMs, colors[i], cd.leagueName));

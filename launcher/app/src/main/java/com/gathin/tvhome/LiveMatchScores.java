@@ -43,7 +43,7 @@ final class LiveMatchScores {
     private static final long POLL_LIVE_MS = 15_000L;
     private static final long POLL_GLOBAL_MS = 30_000L;
     private static final long HOST_COOLDOWN_MS = 120_000L;
-    private static final int MAX_POPULAR_LIVE = 6;
+    private static final int MAX_POPULAR_LIVE = 12;
 
     private static final String[] FS_HOSTS = {
             "https://37.flashscore.ninja/37/x/feed/",
@@ -229,9 +229,9 @@ final class LiveMatchScores {
         }
         // Append official upcoming Indonesian matches (BRI Super League, Pegadaian Championship, I.League Cup)
         try {
-            List<GameDay.Turn> indo = ILeagueClient.upcomingTurns(nowMs, 2);
+            List<GameDay.Turn> indo = ILeagueClient.upcomingTurns(nowMs, 6);
             for (GameDay.Turn it : indo) {
-                if (out.size() >= cap + 4) break;
+                if (out.size() >= cap + 10) break;
                 String[] parts = it.topLine.split(" vs ", 2);
                 String k = parts.length == 2 ? pairKey(parts[0], parts[1]) : it.topLine.toLowerCase(Locale.ROOT);
                 if (seen.contains(k)) continue;

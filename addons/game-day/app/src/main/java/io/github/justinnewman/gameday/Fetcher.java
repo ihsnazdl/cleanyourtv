@@ -32,8 +32,8 @@ import org.json.JSONObject;
  */
 final class Fetcher {
     static final int MAX_BYTES = 5 * 1024 * 1024;
-    static final long STALE_MS = 24 * 3_600_000L;
-    static final long RETRY_MS = 3_600_000L;
+    static final long STALE_MS = 6 * 3_600_000L;
+    static final long RETRY_MS = 1_800_000L;
     static final int MAX_REDIRECTS = 5;
 
     private static final Instant ALL_FROM = Instant.EPOCH;

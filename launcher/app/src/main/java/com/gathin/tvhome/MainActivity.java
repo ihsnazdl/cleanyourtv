@@ -6528,8 +6528,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 weatherAqiBadge.setVisibility(View.GONE);
             }
         }
-        // Keep AQI badge snugly right next to weatherCond when short, while capping weatherCond
-        // so long conditions marquee cleanly without ever clipping the AQI badge.
+        // Adapt weatherCond size (13.5sp -> 12.5sp -> 11.5sp) to fit cleanly beside the AQI badge
+        // without mid-word clipping, leaving a clear gap and smooth fade-marquee only for extreme strings.
         View condRow = findViewById(R.id.weatherCondRow);
         if (condRow != null && weatherCond != null) {
             Runnable clampCond = () -> {
@@ -6539,9 +6539,30 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (weatherAqiBadge != null && weatherAqiBadge.getVisibility() == View.VISIBLE) {
                     int mw = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
                     weatherAqiBadge.measure(mw, mw);
-                    bw = weatherAqiBadge.getMeasuredWidth() + Math.round(6f * density);
+                    bw = weatherAqiBadge.getMeasuredWidth() + Math.round(7f * density);
                 }
                 int maxW = Math.max(Math.round(48f * density), rw - bw);
+                CharSequence txt = weatherCond.getText();
+                String s = txt == null ? "" : txt.toString();
+                float scaledDensity = getResources().getDisplayMetrics().scaledDensity;
+                float chosenSp = 13.5f;
+                if (!s.isEmpty()) {
+                    float[] candidates = {13.5f, 12.5f, 11.5f};
+                    chosenSp = candidates[candidates.length - 1];
+                    android.text.TextPaint p = new android.text.TextPaint(weatherCond.getPaint());
+                    for (float sp : candidates) {
+                        p.setTextSize(sp * scaledDensity);
+                        if (p.measureText(s) <= maxW) {
+                            chosenSp = sp;
+                            break;
+                        }
+                    }
+                }
+                float currentPx = weatherCond.getTextSize();
+                float targetPx = chosenSp * scaledDensity;
+                if (Math.abs(currentPx - targetPx) > 0.5f) {
+                    weatherCond.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, chosenSp);
+                }
                 if (weatherCond.getMaxWidth() != maxW) {
                     weatherCond.setMaxWidth(maxW);
                 }
@@ -7370,7 +7391,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         // Automatically prepend popular ongoing LIVE matches (deduplicated against Game Day calendar)
         if (liveMatchScores != null) {
-            List<GameDay.Turn> popLive = liveMatchScores.livePopularTurns(now, 6);
+            List<GameDay.Turn> popLive = liveMatchScores.livePopularTurns(now, 12);
             if (!popLive.isEmpty()) {
                 java.util.Set<String> existingKeys = new java.util.HashSet<>();
                 for (GameDay.Turn g : mergedGames) {
@@ -7524,6 +7545,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             racePanel.setVisibility(View.VISIBLE);
         }
         showPager(turns.size(), on);
+        int sameSlotCount = 0;
+        String activeLeague = normalizeLeagueName(t.calendar);
+        for (GameDay.Turn other : turns) {
+            if (other.f1) continue;
+            if (other.startMs == t.startMs && activeLeague.equalsIgnoreCase(normalizeLeagueName(other.calendar))) {
+                sameSlotCount++;
+            }
+        }
+        TextView raceHint = findViewById(R.id.raceHint);
+        if (raceHint != null) {
+            String baseHint = getString(R.string.widget_hint_open_switch);
+            StringBuilder meta = new StringBuilder();
+            if (turns.size() > 1) {
+                meta.append(on + 1).append('/').append(turns.size());
+            }
+            if (sameSlotCount > 1) {
+                if (meta.length() > 0) meta.append(" · ");
+                meta.append(sameSlotCount).append(LauncherLocale.pick(this, " serentak", " live together"));
+            }
+            raceHint.setText(meta.length() == 0 ? baseHint : (meta + "  ·  " + baseHint));
+        }
         if (turns.size() > 1 && !stopped && seconds > 0) handler.postDelayed(turnTick, GameDay.delayToNextTurn(since, seconds));
         if (anyLive && !stopped) handler.postDelayed(liveScoreTick, 15_000L);
     }
@@ -7590,30 +7632,35 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private static String broadcastAppFor(String league) {
         String l = league == null ? "" : league.toLowerCase(Locale.ROOT);
-        // Official verified 2026–2027 Indonesian broadcast rights:
+        // Verified 2026–2027 Indonesian TV & streaming broadcast rights:
         if (l.contains("timnas") || l.contains("aff") || l.contains("asean") || l.contains("wcq")) {
-            return "Tonton di RCTI / Vision+";
+            return "Tonton di RCTI / GTV / Vision+";
         }
-        if (isILeagueCup(l) || isIndoTopLeague(l) || isIndoSecondLeague(l)) {
+        if (isIndoSecondLeague(l)) {
+            return "Tonton di Indosiar / Vidio / Sin Po TV";
+        }
+        if (isILeagueCup(l) || isIndoTopLeague(l)) {
             return "Tonton di Indosiar / Vidio";
         }
-        if (l.contains("premier")) return "Tonton di SCTV / Moji / Vidio";
+        if (l.contains("premier")) return "Tonton di SCTV / Vidio";
         if (l.contains("fa cup")) return "Tonton di Vidio / beIN";
+        if (l.contains("carabao") || l.contains("efl")) return "Tonton di Vidio";
         if (l.contains("champions") || l.contains("europa") || l.contains("conference")) {
-            return l.contains("afc") ? "Tonton di RCTI / Vision+" : "Tonton di SCTV / Vidio / beIN";
+            return l.contains("afc") ? "Tonton di RCTI / GTV / Vision+" : "Tonton di SCTV / Vidio / beIN";
         }
         if (l.contains("bundesliga")) return "Tonton di RCTI / iNews / Vision+";
-        if (l.contains("la liga") || l.contains("serie a") || l.contains("ligue 1")) {
-            return "Tonton di beIN / Vision+ / Vidio";
+        if (l.contains("la liga")) return "Tonton di beIN / Vidio / Vision+";
+        if (l.contains("serie a")) return "Tonton di Vidio / beIN";
+        if (l.contains("ligue 1") || l.contains("eredivisie")) {
+            return "Tonton di Vidio";
         }
-        if (l.contains("eredivisie")) return "Tonton di Vidio";
-        if (l.contains("saudi")) return "Tonton di SPOTV / Vision+";
+        if (l.contains("saudi")) return "Tonton di SPOTV / Vidio / Vision+";
         if (l.contains("mls")) return "Tonton di Apple TV";
-        if (l.contains("nba")) return "Tonton di Disney+ / ESPN";
+        if (l.contains("nba")) return "Tonton di Disney+ / ESPN / Prime Video";
         if (l.contains("proliga") || l.contains("voli") || l.contains("volley")) return "Tonton di Moji / Vidio";
-        if (l.contains("bwf") || l.contains("badminton")) return "Tonton di SPOTV / Vision+ / TVRI";
-        if (l.contains("motogp")) return "Tonton di Trans7 / SPOTV / Vision+";
-        if (l.contains("formula 1") || l.equals("f1")) return "Tonton di beIN / Vidio";
+        if (l.contains("bwf") || l.contains("badminton")) return "Tonton di Vidio / RCTI / Vision+";
+        if (l.contains("motogp")) return "Tonton di Trans7 / SPOTV / Vidio / Vision+";
+        if (l.contains("formula 1") || l.equals("f1")) return "Tonton di beIN / Vidio / Vision+";
         return "";
     }
 
@@ -7625,16 +7672,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         raceBar.setLayoutParams(lp);
     }
 
-    /** One dot per turn, the active one bright; none for a single turn. */
+    /** Sliding window of up to 7 dots so large simultaneous matchdays never crowd or clip the widget footer. */
     private void showPager(int count, int on) {
         if (count < 2) {
             racePager.setVisibility(View.GONE);
             return;
         }
-        if (racePager.getChildCount() != count) {
+        int maxDots = 7;
+        int visible = Math.min(count, maxDots);
+        int start = 0;
+        if (count > maxDots) {
+            start = Math.max(0, Math.min(count - maxDots, on - (maxDots / 2)));
+        }
+        if (racePager.getChildCount() != visible) {
             racePager.removeAllViews();
             int size = Math.round(5 * density);
-            for (int k = 0; k < count; k++) {
+            for (int k = 0; k < visible; k++) {
                 View dot = new View(this);
                 GradientDrawable d = new GradientDrawable();
                 d.setShape(GradientDrawable.OVAL);
@@ -7645,7 +7698,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 racePager.addView(dot, lp);
             }
         }
-        for (int k = 0; k < count; k++) racePager.getChildAt(k).setAlpha(k == on ? 0.9f : 0.3f);
+        for (int k = 0; k < visible; k++) {
+            int realIdx = start + k;
+            boolean active = realIdx == on;
+            boolean edgeEllipsis = (k == 0 && start > 0) || (k == visible - 1 && start + visible < count);
+            View dot = racePager.getChildAt(k);
+            dot.setAlpha(active ? 0.95f : (edgeEllipsis ? 0.18f : 0.34f));
+            float s = active ? 1.2f : (edgeEllipsis ? 0.72f : 1f);
+            dot.setScaleX(s);
+            dot.setScaleY(s);
+        }
         racePager.setVisibility(View.VISIBLE);
     }
 

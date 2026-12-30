@@ -204,7 +204,9 @@ final class GameDay {
             long key = f1.live == null && f1.next != null ? f1.next.start.toEpochMilli() : nowMs;
             out.add(new Turn("", "", key, Long.MAX_VALUE, 0, "Formula 1", true));
         }
-        Collections.sort(out, Comparator.comparingLong(t -> t.startMs));
+        Collections.sort(out, Comparator.comparingLong((Turn t) -> t.startMs)
+                .thenComparing(t -> t.calendar == null ? "" : t.calendar)
+                .thenComparing(t -> t.topLine == null ? "" : t.topLine));
         return out;
     }
 

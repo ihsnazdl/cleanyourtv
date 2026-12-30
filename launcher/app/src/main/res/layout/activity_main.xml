@@ -1632,7 +1632,7 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentStart="true"
                 android:layout_toStartOf="@+id/topButtons"
-                android:layout_marginEnd="10dp"
+                android:layout_marginEnd="8dp"
                 android:orientation="vertical">
 
                 <!-- The header texts use gravity left, not start: the launcher lays out left to right
@@ -1703,8 +1703,8 @@
                         android:layout_width="1.5dp"
                         android:layout_height="34dp"
                         android:layout_gravity="center_vertical"
-                        android:layout_marginStart="14dp"
-                        android:layout_marginEnd="14dp"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginEnd="10dp"
                         android:background="#85FFFFFF" />
 
                     <LinearLayout
@@ -1797,8 +1797,8 @@
                         android:layout_width="1.5dp"
                         android:layout_height="34dp"
                         android:layout_gravity="center_vertical"
-                        android:layout_marginStart="14dp"
-                        android:layout_marginEnd="14dp"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginEnd="10dp"
                         android:background="#85FFFFFF"
                         android:visibility="gone" />
 
@@ -1823,8 +1823,8 @@
 
                             <ImageView
                                 android:id="@+id/weatherIcon"
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
                                 android:scaleType="fitCenter"
                                 android:importantForAccessibility="no" />
 
@@ -1832,7 +1832,7 @@
                                 android:layout_width="0dp"
                                 android:layout_weight="1"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="7dp"
+                                android:layout_marginStart="5dp"
                                 android:orientation="vertical">
 
                                 <LinearLayout
@@ -1860,7 +1860,7 @@
                                         android:layout_width="0dp"
                                         android:layout_weight="1"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginStart="6dp"
+                                        android:layout_marginStart="5dp"
                                         android:gravity="center_vertical|start"
                                         android:orientation="horizontal">
 
@@ -1872,6 +1872,8 @@
                                             android:ellipsize="marquee"
                                             android:marqueeRepeatLimit="marquee_forever"
                                             android:scrollHorizontally="true"
+                                            android:requiresFadingEdge="horizontal"
+                                            android:fadingEdgeLength="10dp"
                                             android:includeFontPadding="false"
                                             android:textColor="#FAFFFFFF"
                                             android:textSize="13.5sp"
@@ -1885,9 +1887,9 @@
                                             android:id="@+id/weatherAqiBadge"
                                             android:layout_width="wrap_content"
                                             android:layout_height="wrap_content"
-                                            android:layout_marginStart="6dp"
-                                            android:paddingStart="6dp"
-                                            android:paddingEnd="6dp"
+                                            android:layout_marginStart="5dp"
+                                            android:paddingStart="5dp"
+                                            android:paddingEnd="5dp"
                                             android:paddingTop="1.5dp"
                                             android:paddingBottom="1.5dp"
                                             android:singleLine="true"
