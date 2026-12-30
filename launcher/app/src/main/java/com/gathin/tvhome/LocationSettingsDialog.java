@@ -31,7 +31,11 @@ final class LocationSettingsDialog {
     };
 
     static void show(Activity act, Runnable onUpdated) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        show(act, onUpdated, null);
+    }
+
+    static AlertDialog show(Activity act, Runnable onUpdated, Runnable onDismiss) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return null;
         DeviceLocation.Info cur = DeviceLocation.get(act);
         String status = String.format(Locale.US, "%s (%s · %.3f, %.3f)",
                 cur.displayPlace(), cur.modeLabel(), cur.lat, cur.lon);
@@ -42,7 +46,8 @@ final class LocationSettingsDialog {
                 "Pilih dari Daftar Kota Indonesia..."
         };
 
-        new AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
+        final boolean[] subOpened = {false};
+        AlertDialog dlg = new AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Lokasi TV · " + cur.city)
                 .setItems(items, (d, which) -> {
                     if (which == 0) {
@@ -52,24 +57,33 @@ final class LocationSettingsDialog {
                             if (onUpdated != null) onUpdated.run();
                         });
                     } else if (which == 1) {
-                        showManualInput(act, onUpdated);
+                        subOpened[0] = true;
+                        showManualInput(act, onUpdated, onDismiss);
                     } else if (which == 2) {
-                        showPresetPicker(act, onUpdated);
+                        subOpened[0] = true;
+                        showPresetPicker(act, onUpdated, onDismiss);
                     }
                 })
                 .setNeutralButton(status, null)
                 .setNegativeButton("Tutup", null)
-                .show();
+                .create();
+        if (onDismiss != null) {
+            dlg.setOnDismissListener(di -> {
+                if (!subOpened[0]) onDismiss.run();
+            });
+        }
+        dlg.show();
+        return dlg;
     }
 
-    private static void showManualInput(Activity act, Runnable onUpdated) {
+    private static void showManualInput(Activity act, Runnable onUpdated, Runnable onDismiss) {
         EditText input = new EditText(act);
         input.setHint("Contoh: Pematangsiantar, Medan, Bandung...");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         input.setText(DeviceLocation.get(act).city);
         input.setSelection(input.getText().length());
 
-        new AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
+        AlertDialog dlg = new AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Setel Kota Manual")
                 .setView(input)
                 .setPositiveButton("Simpan", (d, w) -> {
@@ -82,15 +96,17 @@ final class LocationSettingsDialog {
                     });
                 })
                 .setNegativeButton("Batal", null)
-                .show();
+                .create();
+        if (onDismiss != null) dlg.setOnDismissListener(di -> onDismiss.run());
+        dlg.show();
     }
 
-    private static void showPresetPicker(Activity act, Runnable onUpdated) {
+    private static void showPresetPicker(Activity act, Runnable onUpdated, Runnable onDismiss) {
         String[] labels = new String[PRESETS.length];
         for (int i = 0; i < PRESETS.length; i++) {
             labels[i] = PRESETS[i][0] + " · " + PRESETS[i][1];
         }
-        new AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
+        AlertDialog dlg = new AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Pilih Kota Manual")
                 .setItems(labels, (d, which) -> {
                     String[] p = PRESETS[which];
@@ -102,6 +118,8 @@ final class LocationSettingsDialog {
                             });
                 })
                 .setNegativeButton("Kembali", null)
-                .show();
+                .create();
+        if (onDismiss != null) dlg.setOnDismissListener(di -> onDismiss.run());
+        dlg.show();
     }
 }

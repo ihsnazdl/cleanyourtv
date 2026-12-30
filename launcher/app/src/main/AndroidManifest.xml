@@ -189,6 +189,7 @@
         <activity
             android:name=".GeminiActivity"
             android:exported="false"
+            android:taskAffinity=""
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize"
@@ -196,6 +197,7 @@
         <activity
             android:name=".ShowReminderActivity"
             android:exported="false"
+            android:taskAffinity=""
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize"
@@ -203,6 +205,7 @@
         <activity
             android:name=".RecentAppsActivity"
             android:exported="false"
+            android:taskAffinity=""
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />

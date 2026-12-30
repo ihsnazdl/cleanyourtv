@@ -146,6 +146,7 @@ public class GeminiActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        overridePendingTransition(0, 0);
         density = getResources().getDisplayMetrics().density;
 
         FrameLayout root = new FrameLayout(this);
@@ -1654,6 +1655,6 @@ public class GeminiActivity extends Activity {
     @Override
     public void finish() {
         super.finish();
-        MotionFX.finishHub(this);
+        overridePendingTransition(0, 0);
     }
 }

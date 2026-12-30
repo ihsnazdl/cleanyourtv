@@ -124,7 +124,11 @@ public class LiveScoreService extends Service {
     }
 
     static void showFilterDialog(android.app.Activity host, Runnable onSaved) {
-        if (host == null || host.isFinishing()) return;
+        showFilterDialog(host, onSaved, null);
+    }
+
+    static android.app.Dialog showFilterDialog(android.app.Activity host, Runnable onSaved, Runnable onDismiss) {
+        if (host == null || host.isFinishing()) return null;
         final float d = host.getResources().getDisplayMetrics().density;
         final android.app.Dialog dlg = new android.app.Dialog(host, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
@@ -266,8 +270,12 @@ public class LiveScoreService extends Service {
         mlp.gravity = Gravity.CENTER;
         outer.addView(modal, mlp);
         dlg.setContentView(outer);
+        if (onDismiss != null) {
+            dlg.setOnDismissListener(di -> onDismiss.run());
+        }
         dlg.show();
         evBtns[0].post(evBtns[0]::requestFocus);
+        return dlg;
     }
 
     private static TextView filterChip(Context ctx, float d, String text, boolean active) {

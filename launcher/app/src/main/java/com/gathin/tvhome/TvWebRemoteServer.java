@@ -814,6 +814,12 @@ final class TvWebRemoteServer {
                 LiveScoreService.showTestPreview(appCtx);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         "{\"ok\":true,\"msg\":\"Preview Live Score tampil di TV!\"}");
+            } else if ("/api/prayer_test".equals(path)) {
+                boolean ok = RemoteDialogHostActivity.previewPrayerPopupStatic(appCtx);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", ok)
+                                .put("msg", ok ? "Preview Popup Sholat tampil di TV!" : "Aplikasi Jadwal Sholat belum terpasang")
+                                .toString());
             } else if ("/api/launcher_lang".equals(path)) {
                 String lang = params.get("lang");
                 String safe = "";
@@ -1319,9 +1325,9 @@ final class TvWebRemoteServer {
                     ((MainActivity) act).openControlCenterFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "Control Center");
                 }
-                boolean ok = launchHomeRemoteAction("CC");
-                return out.put("ok", ok).put("mode", "home_action")
-                        .put("msg", ok ? "Membuka Control Center..." : "Gagal membuka Control Center");
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_CONTROL_CENTER);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "Control Center" : "Gagal membuka Control Center");
             }
             if ("LAUNCHER_MENU".equals(c)) {
                 Activity act = activeRef.get();
@@ -1329,9 +1335,9 @@ final class TvWebRemoteServer {
                     ((MainActivity) act).openLauncherMenuFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "Menu Home");
                 }
-                boolean ok = launchHomeRemoteAction("LAUNCHER_MENU");
-                return out.put("ok", ok).put("mode", "home_action")
-                        .put("msg", ok ? "Membuka Menu Home..." : "Gagal membuka Menu Home");
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_LAUNCHER_MENU);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "Menu Home" : "Gagal membuka Menu Home");
             }
             if ("APP_LIBRARY".equals(c)) {
                 Activity act = activeRef.get();
@@ -1339,9 +1345,9 @@ final class TvWebRemoteServer {
                     ((MainActivity) act).openAppLibraryFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "Pustaka Aplikasi");
                 }
-                boolean ok = launchHomeRemoteAction("APP_LIBRARY");
-                return out.put("ok", ok).put("mode", "home_action")
-                        .put("msg", ok ? "Membuka Pustaka Aplikasi..." : "Gagal membuka Pustaka Aplikasi");
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_APP_LIBRARY);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "Pustaka Aplikasi" : "Gagal membuka Pustaka Aplikasi");
             }
             if ("QR_DIALOG".equals(c)) {
                 Activity act = activeRef.get();
@@ -1372,6 +1378,21 @@ final class TvWebRemoteServer {
                 boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_POPUP_DURATIONS);
                 return out.put("ok", ok).put("mode", "floating")
                         .put("msg", ok ? "Membuka Popup & Slide di TV..." : "Gagal membuka Popup & Slide");
+            }
+            if ("CHANNEL_SOURCES".equals(c)) {
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_CHANNEL_SOURCES);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "Sumber Saluran TV" : "Gagal membuka Saluran TV");
+            }
+            if ("LIVESCORE_FILTER".equals(c)) {
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_LIVESCORE_FILTER);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "Filter Popup Bola" : "Gagal membuka Filter Bola");
+            }
+            if ("LOCATION_DIALOG".equals(c)) {
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_LOCATION);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "Lokasi TV" : "Gagal membuka Lokasi TV");
             }
 
             int keyCode = mapKeyCode(c);
@@ -2557,6 +2578,9 @@ final class TvWebRemoteServer {
             } else if ("_screensaver".equals(target)) {
                 i = new Intent(Intent.ACTION_MAIN);
                 i.setClassName("com.android.systemui", "com.android.systemui.Somnambulator");
+            } else if ("_sleeptimer".equals(target)) {
+                i = appCtx.getPackageManager().getLeanbackLaunchIntentForPackage("io.github.luyzfernando08.sleeptimer");
+                if (i == null) i = appCtx.getPackageManager().getLaunchIntentForPackage("io.github.luyzfernando08.sleeptimer");
             } else if ("_home".equals(target)) {
                 i = new Intent(Intent.ACTION_MAIN);
                 i.addCategory(Intent.CATEGORY_HOME);
@@ -3427,6 +3451,7 @@ input::placeholder{color:var(--muted);opacity:.85}
         <div class="section">
           <h2>Pintasan &amp; Pengaturan TV</h2>
           <div class="grid3">
+            <button type="button" class="btn primary" onclick="k('CC')">Control Center</button>
             <button type="button" class="btn" onclick="go('_sports')">Klasemen Bola</button>
             <button type="button" class="btn" onclick="go('_movies')">Katalog Film</button>
             <button type="button" class="btn" onclick="go('_tvguide')">Jadwal TV</button>
@@ -3443,6 +3468,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" onclick="k('SPEED_TEST')">Speed Test</button>
             <button type="button" class="btn" onclick="k('POPUP_DURATIONS')">Popup &amp; Slide</button>
             <button type="button" class="btn" onclick="post('/api/bmkg_latest')">Info BMKG</button>
+            <button type="button" class="btn" onclick="go('_sleeptimer')">Sleep Timer</button>
           </div>
           <p class="subhead">Durasi Slide Widget &amp; Pre-Alert Pengingat</p>
           <div class="grid2" style="margin-top:4px">
@@ -3515,15 +3541,21 @@ input::placeholder{color:var(--muted);opacity:.85}
           </div>
           <p class="subhead">Sistem &amp; Tampilan</p>
           <div class="grid3">
-            <button type="button" class="btn" onclick="post('/api/livescore_test')">Tes Skor</button>
-            <button type="button" class="btn" onclick="k('QR_DIALOG')">QR TV</button>
             <button type="button" class="btn" onclick="k('LAUNCHER_MENU')">Menu Home</button>
             <button type="button" class="btn" onclick="k('APP_LIBRARY')">Pustaka App</button>
+            <button type="button" class="btn" onclick="k('QR_DIALOG')">QR TV</button>
+            <button type="button" class="btn" onclick="k('CHANNEL_SOURCES')">Saluran TV</button>
+            <button type="button" class="btn" onclick="k('LIVESCORE_FILTER')">Filter Bola</button>
+            <button type="button" class="btn" onclick="k('LOCATION_DIALOG')">Lokasi di TV</button>
+            <button type="button" class="btn" onclick="post('/api/livescore_test')">Tes Skor</button>
+            <button type="button" class="btn" onclick="post('/api/prayer_test')">Tes Sholat</button>
+            <button type="button" class="btn" onclick="go('_screensaver')">Screensaver</button>
             <button type="button" class="btn" onclick="go('_wifi')">Wi-Fi</button>
             <button type="button" class="btn" onclick="go('_bluetooth')">Bluetooth</button>
             <button type="button" class="btn" onclick="go('_storage')">Penyimpanan</button>
             <button type="button" class="btn" onclick="go('_settings')">Setelan TV</button>
             <button type="button" class="btn" onclick="go('_launcher_settings')">Setelan UI</button>
+            <button type="button" class="btn" onclick="k('RECENTS')">Aplikasi Baru</button>
           </div>
         </div>
 

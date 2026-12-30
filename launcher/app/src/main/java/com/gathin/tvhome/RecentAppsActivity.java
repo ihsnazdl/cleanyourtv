@@ -113,6 +113,7 @@ public class RecentAppsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        overridePendingTransition(0, 0);
         density = getResources().getDisplayMetrics().density;
         buildUi();
         reloadRecentApps();
@@ -931,6 +932,6 @@ public class RecentAppsActivity extends Activity {
     @Override
     public void finish() {
         super.finish();
-        MotionFX.finishHub(this);
+        overridePendingTransition(0, 0);
     }
 }

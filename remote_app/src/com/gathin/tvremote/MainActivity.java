@@ -1251,30 +1251,32 @@ public class MainActivity extends Activity {
         LinearLayout sCard = card();
         sCard.addView(label("Pintasan & Pengaturan TV", 15.5f, Typeface.BOLD, INK));
         sCard.addView(buttonGrid(3, new String[]{
-                "Klasemen Bola", "Katalog Film", "Jadwal TV",
-                "Cuaca 5 Hari", "Kalender Hub", "Jadwal Sholat",
-                "Lirik TV", "Monitor TV", "Recent Apps",
-                "Pengingat TV", "Gemini AI", "Asisten Google",
-                "Boost RAM", "Speed Test", "Popup & Slide",
-                "Info BMKG"
+                "Control Center", "Klasemen Bola", "Katalog Film",
+                "Jadwal TV", "Cuaca 5 Hari", "Kalender Hub",
+                "Jadwal Sholat", "Lirik TV", "Monitor TV",
+                "Recent Apps", "Pengingat TV", "Gemini AI",
+                "Asisten Google", "Boost RAM", "Speed Test",
+                "Popup & Slide", "Info BMKG", "Sleep Timer"
         }, idx -> {
             switch (idx) {
-                case 0: launch("_sports"); break;
-                case 1: launch("_movies"); break;
-                case 2: launch("_tvguide"); break;
-                case 3: launch("_weather"); break;
-                case 4: launch("_calendar"); break;
-                case 5: launch("_prayer"); break;
-                case 6: launch("_lyrics"); break;
-                case 7: launch("_monitor"); break;
-                case 8: launch("_recent"); break;
-                case 9: openAiInput("reminder"); http.post("/api/focus_tv", "target=reminder", null); break;
-                case 10: openAiInput("gemini"); http.post("/api/focus_tv", "target=gemini", null); break;
-                case 11: openAiInput("assistant"); break;
-                case 12: http.post("/api/boost", "", (ok, j, m) -> showToast(m, !ok)); break;
-                case 13: http.postKey("SPEED_TEST", (ok, j, m) -> showToast(m, !ok)); break;
-                case 14: http.postKey("POPUP_DURATIONS", (ok, j, m) -> showToast(m, !ok)); break;
-                case 15: http.post("/api/bmkg_latest", "", (ok, j, m) -> showToast(m, !ok)); break;
+                case 0: http.postKey("CC", (ok, j, m) -> showToast(m, !ok)); break;
+                case 1: launch("_sports"); break;
+                case 2: launch("_movies"); break;
+                case 3: launch("_tvguide"); break;
+                case 4: launch("_weather"); break;
+                case 5: launch("_calendar"); break;
+                case 6: launch("_prayer"); break;
+                case 7: launch("_lyrics"); break;
+                case 8: launch("_monitor"); break;
+                case 9: launch("_recent"); break;
+                case 10: openAiInput("reminder"); http.post("/api/focus_tv", "target=reminder", null); break;
+                case 11: openAiInput("gemini"); http.post("/api/focus_tv", "target=gemini", null); break;
+                case 12: openAiInput("assistant"); break;
+                case 13: http.post("/api/boost", "", (ok, j, m) -> showToast(m, !ok)); break;
+                case 14: http.postKey("SPEED_TEST", (ok, j, m) -> showToast(m, !ok)); break;
+                case 15: http.postKey("POPUP_DURATIONS", (ok, j, m) -> showToast(m, !ok)); break;
+                case 16: http.post("/api/bmkg_latest", "", (ok, j, m) -> showToast(m, !ok)); break;
+                case 17: launch("_sleeptimer"); break;
             }
         }), lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(8)));
 
@@ -1346,20 +1348,28 @@ public class MainActivity extends Activity {
 
         sCard.addView(sub("Sistem & Tampilan"), lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(10)));
         sCard.addView(buttonGrid(3, new String[]{
-                "Tes Skor", "QR TV", "Menu Home",
-                "Pustaka App", "Wi-Fi", "Bluetooth",
-                "Penyimpanan", "Setelan TV", "Setelan UI"
+                "Menu Home", "Pustaka App", "QR TV",
+                "Saluran TV", "Filter Bola", "Lokasi di TV",
+                "Tes Skor", "Tes Sholat", "Screensaver",
+                "Wi-Fi", "Bluetooth", "Penyimpanan",
+                "Setelan TV", "Setelan UI", "Aplikasi Baru"
         }, idx -> {
             switch (idx) {
-                case 0: http.post("/api/livescore_test", "", (ok, j, m) -> showToast(m, !ok)); break;
-                case 1: http.postKey("QR_DIALOG", (ok, j, m) -> showToast(m, !ok)); break;
-                case 2: http.postKey("LAUNCHER_MENU", (ok, j, m) -> showToast(m, !ok)); break;
-                case 3: http.postKey("APP_LIBRARY", (ok, j, m) -> showToast(m, !ok)); break;
-                case 4: launch("_wifi"); break;
-                case 5: launch("_bluetooth"); break;
-                case 6: launch("_storage"); break;
-                case 7: launch("_settings"); break;
-                case 8: launch("_launcher_settings"); break;
+                case 0: http.postKey("LAUNCHER_MENU", (ok, j, m) -> showToast(m, !ok)); break;
+                case 1: http.postKey("APP_LIBRARY", (ok, j, m) -> showToast(m, !ok)); break;
+                case 2: http.postKey("QR_DIALOG", (ok, j, m) -> showToast(m, !ok)); break;
+                case 3: http.postKey("CHANNEL_SOURCES", (ok, j, m) -> showToast(m, !ok)); break;
+                case 4: http.postKey("LIVESCORE_FILTER", (ok, j, m) -> showToast(m, !ok)); break;
+                case 5: http.postKey("LOCATION_DIALOG", (ok, j, m) -> showToast(m, !ok)); break;
+                case 6: http.post("/api/livescore_test", "", (ok, j, m) -> showToast(m, !ok)); break;
+                case 7: http.post("/api/prayer_test", "", (ok, j, m) -> showToast(m, !ok)); break;
+                case 8: launch("_screensaver"); break;
+                case 9: launch("_wifi"); break;
+                case 10: launch("_bluetooth"); break;
+                case 11: launch("_storage"); break;
+                case 12: launch("_settings"); break;
+                case 13: launch("_launcher_settings"); break;
+                case 14: http.postKey("RECENTS", (ok, j, m) -> showToast(m, !ok)); break;
             }
         }), lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(4)));
         p.addView(sCard, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(12)));

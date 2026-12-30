@@ -2322,8 +2322,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     static final String EXTRA_ASSIST_QUERY = "extra_assist_query";
     static final String EXTRA_REMOTE_ACTION = "extra_remote_action";
+    private static volatile boolean overlayNeedsRecreate = false;
+    private static volatile boolean overlaySettingsDirty = false;
     private String pendingAssistQuery = null;
     private String pendingRemoteAction = null;
+
+    static void markOverlayDirty(boolean needRecreate) {
+        if (needRecreate) overlayNeedsRecreate = true;
+        else overlaySettingsDirty = true;
+    }
 
     private boolean captureRemoteAction(Intent intent) {
         if (intent == null || !intent.hasExtra(EXTRA_REMOTE_ACTION)) return false;
@@ -2428,9 +2435,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Something changed in Launcher settings: rebuild with it, however the settings were left. Only Back
         // delivered their RESULT_OK; Home (the remote's button) clears them off this task and the result comes
         // back cancelled, so a new wallpaper or layout waited for the next process start.
+        if (overlayNeedsRecreate) {
+            overlayNeedsRecreate = false;
+            overlaySettingsDirty = false;
+            recreate();
+            return;
+        }
         if (Config.settingsChanged(settingsRevision, settingsRevision())) {
             recreate();
             return;
+        }
+        if (overlaySettingsDirty) {
+            overlaySettingsDirty = false;
+            TopFade.applyLayer(grid);
+            if (glass != null) glass.invalidate();
+            if (grid != null) {
+                grid.invalidateItemDecorations();
+                grid.invalidate();
+            }
+            if (controlCenter != null) {
+                controlCenter.refreshGlassTheme();
+                controlCenter.refreshDynamicInfo();
+            }
+            if (wallpaperPlayer != null) wallpaperPlayer.reloadCustomWallpaper();
+            if (tvChannels != null && !singleRow) tvChannels.load(this::applyChannels);
+            if (weatherHome != null) weatherHome.read();
+            if (prayerHome != null) prayerHome.read();
+            reloadApps(false);
         }
         restartIdleClock();
         promptsPaused = false;
@@ -5229,50 +5260,148 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     static android.app.Dialog showWebRemoteDialog(Activity act, Runnable onDismiss) {
         if (act == null || act.isFinishing()) return null;
         float d = act.getResources().getDisplayMetrics().density;
+        boolean dark = GlassTheme.isDark(act);
         String url = TvWebRemoteServer.localUrl(act);
 
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        int pad = Math.round(22 * d);
-        box.setPadding(pad, pad, pad, pad);
-        box.setBackground(GlassTheme.modalPanelDrawable(act, 20f * d));
+        android.app.Dialog dlg = new android.app.Dialog(act, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(GlassTheme.modalBackdropColor(act)));
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+
+        FrameLayout outer = new FrameLayout(act);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
+        outer.setOnClickListener(v -> dlg.dismiss());
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setClickable(true);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
+        card.setPadding(Math.round(28 * d), Math.round(22 * d), Math.round(28 * d), Math.round(20 * d));
+        card.setBackground(GlassTheme.modalPanelDrawable(act, 24f * d));
+
+        android.graphics.Typeface tfBold = null;
+        try {
+            android.graphics.Typeface base = act.getResources().getFont(R.font.google_sans_flex);
+            tfBold = Build.VERSION.SDK_INT >= 28 ? android.graphics.Typeface.create(base, 700, false) : base;
+        } catch (Throwable ignored) {
+            tfBold = android.graphics.Typeface.DEFAULT_BOLD;
+        }
+
+        TextView kicker = new TextView(act);
+        kicker.setText(LauncherLocale.pick(act, "REMOTE WEB HP · WI-FI LOKAL", "PHONE WEB REMOTE · LOCAL WI-FI"));
+        kicker.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        kicker.setLetterSpacing(0.15f);
+        kicker.setTextColor(dark ? 0xFF7DD3FC : 0xFF0284C7);
+        kicker.setTypeface(tfBold);
+        card.addView(kicker);
+
+        TextView hdr = new TextView(act);
+        hdr.setText(LauncherLocale.pick(act, "QR Code · Smart Remote TV", "QR Code · Smart TV Remote"));
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+        hdr.setTextColor(dark ? Color.WHITE : 0xFF0F172A);
+        hdr.setTypeface(tfBold);
+        hdr.setPadding(0, Math.round(4 * d), 0, Math.round(14 * d));
+        card.addView(hdr);
+
+        // Pure white quiet-zone container so every phone camera scans the QR instantly
+        FrameLayout qrFrame = new FrameLayout(act);
+        GradientDrawable qrBg = new GradientDrawable();
+        qrBg.setColor(Color.WHITE);
+        qrBg.setCornerRadius(18f * d);
+        qrBg.setStroke(Math.round(1.5f * d), dark ? 0x33FFFFFF : 0x260F172A);
+        qrFrame.setBackground(qrBg);
+        int qPad = Math.round(14 * d);
+        qrFrame.setPadding(qPad, qPad, qPad, qPad);
 
         ImageView qrImg = new ImageView(act);
-        int qrPx = Math.round(220 * d);
-        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(qrPx, qrPx);
-        qlp.bottomMargin = Math.round(14 * d);
+        int qrPx = Math.round(216 * d);
         qrImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
         qrImg.setImageBitmap(QrCode.renderBitmap(url, qrPx));
-        box.addView(qrImg, qlp);
+        qrFrame.addView(qrImg, new FrameLayout.LayoutParams(qrPx, qrPx, Gravity.CENTER));
+        LinearLayout.LayoutParams qflp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qflp.bottomMargin = Math.round(14 * d);
+        card.addView(qrFrame, qflp);
 
-        TextView caption = new TextView(act);
-        caption.setGravity(Gravity.CENTER);
-        caption.setTextColor(Color.WHITE);
-        caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        caption.setText(url);
-        box.addView(caption);
+        TextView urlPill = new TextView(act);
+        urlPill.setGravity(Gravity.CENTER);
+        urlPill.setTextColor(dark ? 0xFF7DD3FC : 0xFF0369A1);
+        urlPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        urlPill.setTypeface(tfBold);
+        urlPill.setText(url);
+        urlPill.setPadding(Math.round(16 * d), Math.round(7 * d), Math.round(16 * d), Math.round(7 * d));
+        GradientDrawable urlBg = new GradientDrawable();
+        urlBg.setCornerRadius(99f * d);
+        urlBg.setColor(dark ? 0x1EFFFFFF : 0x140284C7);
+        urlBg.setStroke(Math.round(d), dark ? 0x337DD3FC : 0x330284C7);
+        urlPill.setBackground(urlBg);
+        card.addView(urlPill, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView sub = new TextView(act);
         sub.setGravity(Gravity.CENTER);
-        sub.setTextColor(0xB3FFFFFF);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        sub.setPadding(0, Math.round(5 * d), 0, 0);
+        sub.setTextColor(dark ? 0xCCFFFFFF : 0xCC334155);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+        sub.setPadding(0, Math.round(10 * d), 0, Math.round(16 * d));
         sub.setText(LauncherLocale.pick(act,
                 "Scan QR dengan kamera HP di Wi-Fi yang sama untuk membuka Smart Remote TV",
                 "Scan this QR with your phone on the same Wi-Fi to open Smart Remote TV"));
-        box.addView(sub);
+        card.addView(sub, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        GlassTheme.enhanceLightReadability(box);
-        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("QR Code · Remote Web HP")
-                .setView(box)
-                .setPositiveButton(LauncherLocale.pick(act, "Tutup", "Close"), null)
-                .create();
+        TextView btnClose = new TextView(act);
+        btnClose.setText(LauncherLocale.pick(act, "Tutup", "Close"));
+        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        btnClose.setTypeface(tfBold);
+        btnClose.setGravity(Gravity.CENTER);
+        btnClose.setFocusable(true);
+        btnClose.setClickable(true);
+        btnClose.setPadding(Math.round(34 * d), Math.round(9 * d), Math.round(34 * d), Math.round(9 * d));
+        Runnable styleClose = () -> {
+            boolean f = btnClose.isFocused();
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(99f * d);
+            if (f) {
+                bg.setColor(dark ? 0xF5FFFFFF : 0xFF0F172A);
+                btnClose.setTextColor(dark ? 0xFF0A0D14 : Color.WHITE);
+            } else {
+                bg.setColor(dark ? 0x26FFFFFF : 0x180F172A);
+                bg.setStroke(Math.round(d), dark ? 0x45FFFFFF : 0x330F172A);
+                btnClose.setTextColor(dark ? Color.WHITE : 0xFF0F172A);
+            }
+            btnClose.setBackground(bg);
+        };
+        styleClose.run();
+        btnClose.setOnFocusChangeListener((v, f) -> {
+            styleClose.run();
+            v.animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f).setDuration(100).start();
+        });
+        btnClose.setOnClickListener(v -> dlg.dismiss());
+        card.addView(btnClose, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                Math.round(450 * d), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        outer.addView(card, clp);
+
+        dlg.setContentView(outer);
+        dlg.setOnKeyListener((di, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                dlg.dismiss();
+                return true;
+            }
+            return false;
+        });
         if (onDismiss != null) {
             dlg.setOnDismissListener(di -> onDismiss.run());
         }
         dlg.show();
+        btnClose.post(btnClose::requestFocus);
         return dlg;
     }
 
@@ -8430,6 +8559,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         addQuickMenuRow(rows, popup, R.drawable.ic_settings, "Setelan Wi-Fi Android", "", false,
                 this::openNetworkPill);
 
+        GlassTheme.enhanceLightReadability(panel);
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max((int) (290 * density), Math.min((int) (410 * density), panel.getMeasuredWidth())));
         dropIn(popup, panel, anchor, getResources().getBoolean(R.bool.rtl_menu_bar)
@@ -8468,6 +8598,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         addQuickMenuRow(rows, popup, R.drawable.ic_settings, "Setelan Bluetooth Android", "", false,
                 this::openBluetoothSettings);
 
+        GlassTheme.enhanceLightReadability(panel);
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max((int) (290 * density), Math.min((int) (410 * density), panel.getMeasuredWidth())));
         dropIn(popup, panel, anchor, getResources().getBoolean(R.bool.rtl_menu_bar)
@@ -8693,8 +8824,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             child.setMinimumHeight(rowMinH);
             child.setPadding(rowPadH, rowPadV, rowPadH, rowPadV);
             TextView tv = child.findViewById(R.id.title);
-            if (tv != null) tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            if (tv != null) {
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                tv.setSingleLine(true);
+                Marquee.apply(tv);
+            }
         }
+        GlassTheme.enhanceLightReadability(panel);
 
         // Compute exact safe height below the top-bar anchor so the popup NEVER overflows the screen edge.
         int[] anchorLoc = new int[2];
@@ -8704,11 +8840,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         int maxPanelH = Math.max((int) (200 * density), availH);
 
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        int targetW = Math.max((int) (220 * density), panel.getMeasuredWidth());
+        int targetW = Math.max((int) (310 * density),
+                Math.min((int) (460 * density), panel.getMeasuredWidth() + (int) (22 * density)));
         int measuredH = panel.getMeasuredHeight();
         if (measuredH > maxPanelH && panel instanceof LinearLayout) {
             LinearLayout panelLl = (LinearLayout) panel;
             panelLl.removeView(rows);
+            rows.setPadding(rows.getPaddingLeft(), rows.getPaddingTop(),
+                    rows.getPaddingRight() + (int) (12 * density), rows.getPaddingBottom());
             FrameLayout scrollWrap = new FrameLayout(this);
             android.widget.ScrollView sv = new android.widget.ScrollView(this);
             sv.setVerticalScrollBarEnabled(false);

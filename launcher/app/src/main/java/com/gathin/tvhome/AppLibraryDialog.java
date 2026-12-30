@@ -162,13 +162,15 @@ final class AppLibraryDialog {
         panel = new LinearLayout(activity);
         panel.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(12), dp(8), dp(12), dp(12));
-        panel.setBackground(GlassTheme.popupMenuDrawable(activity, dp(20)));
-        GlassTheme.enhanceLightReadability(panel);
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
+        panel.setPadding(dp(16), dp(12), dp(16), dp(14));
+        panel.setBackground(GlassTheme.popupMenuDrawable(activity, dp(22)));
         View decor = activity.getWindow().getDecorView();
-        catalogWidth = Math.min(dp(800), Math.max(dp(200), decor.getWidth() - dp(64)));
+        int winW = decor.getWidth() > 0 ? decor.getWidth() : activity.getResources().getDisplayMetrics().widthPixels;
+        catalogWidth = Math.min(dp(820), Math.max(dp(260), winW - dp(64)));
         int width = catalogWidth;
-        int height = dp(280);
+        int height = dp(316);
         popup = new PopupWindow(panel, width, height, true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
@@ -197,7 +199,13 @@ final class AppLibraryDialog {
     }
 
     private void reveal() {
-        popup.showAtLocation(activity.getWindow().getDecorView(), Gravity.CENTER, 0, 0);
+        if (closed || activity.isFinishing() || activity.isDestroyed()) return;
+        View decor = activity.getWindow().getDecorView();
+        if (decor.getWindowToken() == null) {
+            decor.post(this::reveal);
+            return;
+        }
+        popup.showAtLocation(decor, Gravity.CENTER, 0, 0);
         View container = panel.getRootView();
         if (container.getLayoutParams() instanceof WindowManager.LayoutParams) {
             WindowManager.LayoutParams params = (WindowManager.LayoutParams) container.getLayoutParams();
@@ -207,6 +215,17 @@ final class AppLibraryDialog {
         }
         panel.setAlpha(0f);
         panel.animate().alpha(1f).setDuration(reducedMotion ? Motion.REDUCED_MS : 180).start();
+        Runnable focusFirst = () -> {
+            if (closed || catalog == null || !popup.isShowing()) return;
+            int target = Math.max(0, Math.min(selectedPosition, Math.max(0, apps.size() - 1)));
+            RecyclerView.ViewHolder h = catalog.findViewHolderForAdapterPosition(target);
+            if (h != null) {
+                h.itemView.requestFocus();
+                highlight(h.itemView, false);
+            }
+        };
+        panel.post(focusFirst);
+        panel.postDelayed(focusFirst, 110L);
     }
 
     /** Called by the activity's existing package receiver; an uninstall cannot leave a stale action. */
@@ -351,19 +370,20 @@ final class AppLibraryDialog {
 
     private void showCatalog() {
         stopHighlight();
-        resize(catalogWidth, dp(280));
+        resize(catalogWidth, dp(316));
         panel.removeAllViews();
+        boolean dark = GlassTheme.isDark(activity);
         LinearLayout header = new LinearLayout(activity);
         header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(4), dp(8), dp(4));
-        TextView title = text(activity.getString(R.string.app_library), 22, Color.WHITE);
+        TextView title = text(activity.getString(R.string.app_library), 22, dark ? Color.WHITE : 0xFF0F172A);
         header.addView(title, new LinearLayout.LayoutParams(0, dp(36), 1));
         title.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
         title.setSingleLine(true);
         Marquee.apply(title);
         TextView count = text(activity.getResources().getQuantityString(
-                R.plurals.library_app_count, totalApps, totalApps), 13, 0xA6FFFFFF);
+                R.plurals.library_app_count, totalApps, totalApps), 13, dark ? 0xB8FFFFFF : 0xB8334155);
         count.setSingleLine(true);
         header.addView(count, new LinearLayout.LayoutParams(-2, -2));
         // The launcher has no global supportsRtl: explicitly mirror this horizontal row.
@@ -373,7 +393,7 @@ final class AppLibraryDialog {
             count.setPadding(0, 0, dp(12), 0);
         }
         panel.addView(header, new LinearLayout.LayoutParams(-1, dp(44)));
-        instructions = text(hint(false), 13, 0xBBFFFFFF);
+        instructions = text(hint(false), 13, dark ? 0xCCFFFFFF : 0xCC334155);
         instructions.setSingleLine(true);
         Marquee.apply(instructions);
         instructions.setPadding(dp(12), 0, dp(12), dp(6));
@@ -390,6 +410,7 @@ final class AppLibraryDialog {
         // The glass uses physical x coordinates; only the catalogue mirrors its item order.
         shelf.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         shelf.setClipChildren(false);
+        shelf.setClipToPadding(false);
         RecyclerView list = new RecyclerView(activity);
         list.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         catalog = list;
@@ -398,8 +419,9 @@ final class AppLibraryDialog {
         });
         list.setItemAnimator(null);
         list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        list.setClipChildren(false);
         list.setClipToPadding(false);
-        list.setPadding(dp(10), dp(8), dp(10), dp(8));
+        list.setPadding(dp(12), dp(12), dp(12), dp(12));
         list.setAdapter(new Catalog());
         shelf.addView(list, new FrameLayout.LayoutParams(-1, -1));
         highlight = new GlassView(activity, null);
@@ -525,7 +547,6 @@ final class AppLibraryDialog {
         View menuPanel = activity.getLayoutInflater().inflate(R.layout.popup_inputs, panel, false);
         LinearLayout rows = menuPanel.findViewById(R.id.rows);
         menuPanel.setBackground(GlassTheme.popupMenuDrawable(activity, dp(18)));
-        GlassTheme.enhanceLightReadability(menuPanel);
         PopupWindow menu = new PopupWindow(menuPanel, dp(220), ViewGroup.LayoutParams.WRAP_CONTENT, true);
         actionPopup = menu;
         menu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -563,6 +584,7 @@ final class AppLibraryDialog {
             });
         }
         int menuWidth = dp(220);
+        GlassTheme.enhanceLightReadability(menuPanel);
         for (int i = 0; i < rows.getChildCount(); i++) {
             TextView title = rows.getChildAt(i).findViewById(R.id.title);
             menuWidth = Math.max(menuWidth, (int) Math.ceil(title.getPaint().measureText(title.getText().toString())) + dp(58));
@@ -661,15 +683,21 @@ final class AppLibraryDialog {
             ResolveInfo app = apps.get(position);
             String pkg = app.activityInfo.packageName;
             bindIcon(holder.itemView.findViewById(R.id.icon), app);
+            boolean dark = GlassTheme.isDark(activity);
             TextView name = holder.itemView.findViewById(R.id.title);
             name.setText(label(app));
+            name.setTextColor(dark ? Color.WHITE : 0xFF0F172A);
             Marquee.apply(name);
             TextView status = holder.itemView.findViewById(R.id.status);
             boolean home = onHome.test(pkg);
             boolean recent = !selectionMode && LibraryApps.recent(installTimes.getOrDefault(pkg, 0L), catalogTime);
             status.setText(home ? R.string.library_on_home : recent ? R.string.library_recent : R.string.library_add_home);
+            status.setTextColor(dark ? 0xBBFFFFFF : 0xCC334155);
             status.setVisibility(home || !okOpens ? View.VISIBLE : View.INVISIBLE);
-            holder.itemView.setBackground(surface(home ? 0x1475BBA4 : 0x0CFFFFFF, 18));
+            GradientDrawable cardBg = surface(
+                    dark ? (home ? 0x1875BBA4 : 0x10FFFFFF) : (home ? 0x2610B981 : 0x140F172A), 18);
+            cardBg.setStroke(dp(1), dark ? 0x22FFFFFF : 0x280F172A);
+            holder.itemView.setBackground(cardBg);
             View check = holder.itemView.findViewById(R.id.dot);
             check.getLayoutParams().width = dp(home ? 18 : 8);
             check.getLayoutParams().height = dp(home ? 18 : 8);
