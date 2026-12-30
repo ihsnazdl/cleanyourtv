@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "updated": "2026-12-30",
+  "source": "ihsnazdl/cleanyourtv",
+  "rules": [
+    {
+      "match": ["timnas", "aff", "asean", "wcq"],
+      "label": "Tonton di RCTI / GTV / Vision+"
+    },
+    {
+      "match": ["i.league cup", "i-league cup", "ileague cup", "piala liga indonesia"],
+      "label": "Tonton di YouTube Liga1Match"
+    },
+    {
+      "match": ["pegadaian", "liga 2 indonesia"],
+      "exact": ["liga 2"],
+      "notMatch": ["thai", "inggris", "england", "scotland", "skotlandia"],
+      "label": "Tonton di Indosiar / Vidio / Sin Po TV"
+    },
+    {
+      "match": ["bri super", "liga 1 indonesia"],
+      "exact": ["liga 1", "super league"],
+      "notMatch": ["thai", "malaysia", "vietnam", "singap", "iran", "iraq"],
+      "label": "Tonton di Indosiar / Vidio"
+    },
+    {
+      "match": ["premier"],
+      "label": "Tonton di SCTV / Moji / Vidio"
+    },
+    {
+      "match": ["fa cup", "carabao", "efl"],
+      "label": "Tonton di Vidio"
+    },
+    {
+      "match": ["afc"],
+      "label": "Tonton di RCTI / GTV / Vision+"
+    },
+    {
+      "match": ["champions", "europa", "conference"],
+      "label": "Tonton di SCTV / Vidio / beIN"
+    },
+    {
+      "match": ["bundesliga"],
+      "label": "Tonton di RCTI / iNews / Vision+"
+    },
+    {
+      "match": ["la liga"],
+      "label": "Tonton di beIN / Vidio / Vision+"
+    },
+    {
+      "match": ["serie a"],
+      "label": "Tonton di ANTV / Vidio"
+    },
+    {
+      "match": ["eredivisie"],
+      "label": "Tonton di KompasTV / Vidio"
+    },
+    {
+      "match": ["ligue 1"],
+      "label": "Tonton di Vidio"
+    },
+    {
+      "match": ["saudi"],
+      "label": "Tonton di SPOTV / Vidio / Vision+"
+    },
+    {
+      "match": ["mls"],
+      "label": "Tonton di Apple TV"
+    },
+    {
+      "match": ["nba"],
+      "label": "Tonton di Disney+ / ESPN / Prime Video"
+    },
+    {
+      "match": ["proliga", "voli", "volley"],
+      "label": "Tonton di Moji / Vidio"
+    },
+    {
+      "match": ["bwf", "badminton"],
+      "label": "Tonton di Vidio / RCTI / Vision+"
+    },
+    {
+      "match": ["motogp"],
+      "label": "Tonton di Trans7 / SPOTV / Vidio / Vision+",
+      "validUntil": "2026-12-31",
+      "afterLabel": "Tonton di SPOTV / Vidio / Vision+"
+    },
+    {
+      "match": ["formula 1"],
+      "exact": ["f1"],
+      "label": "Tonton di beIN / Vidio / Vision+"
+    }
+  ]
+}

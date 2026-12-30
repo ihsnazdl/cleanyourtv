@@ -2513,6 +2513,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (showStats) startStats();
         if (gameDay != null) gameDay.start();
+        BroadcastRights.ensureLoadedAndRefresh(this, () -> handler.post(() -> {
+            if (!stopped) updateSportsPanel();
+        }));
         if (prayerHome != null) prayerHome.start();
         if (nowPlaying != null) nowPlaying.start();
         if (weatherHome != null) weatherHome.start();
@@ -7631,38 +7634,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private static String broadcastAppFor(String league) {
-        String l = league == null ? "" : league.toLowerCase(Locale.ROOT);
-        // Verified 2026–2027 Indonesian TV & streaming broadcast rights:
-        if (l.contains("timnas") || l.contains("aff") || l.contains("asean") || l.contains("wcq")) {
-            return "Tonton di RCTI / GTV / Vision+";
-        }
-        if (isILeagueCup(l)) {
-            return "Tonton di YouTube Liga1Match";
-        }
-        if (isIndoSecondLeague(l)) {
-            return "Tonton di Indosiar / Vidio / Sin Po TV";
-        }
-        if (isIndoTopLeague(l)) {
-            return "Tonton di Indosiar / Vidio";
-        }
-        if (l.contains("premier")) return "Tonton di SCTV / Moji / Vidio";
-        if (l.contains("fa cup") || l.contains("carabao") || l.contains("efl")) return "Tonton di Vidio";
-        if (l.contains("champions") || l.contains("europa") || l.contains("conference")) {
-            return l.contains("afc") ? "Tonton di RCTI / GTV / Vision+" : "Tonton di SCTV / Vidio / beIN";
-        }
-        if (l.contains("bundesliga")) return "Tonton di RCTI / iNews / Vision+";
-        if (l.contains("la liga")) return "Tonton di beIN / Vidio / Vision+";
-        if (l.contains("serie a")) return "Tonton di ANTV / Vidio";
-        if (l.contains("eredivisie")) return "Tonton di KompasTV / Vidio";
-        if (l.contains("ligue 1")) return "Tonton di Vidio";
-        if (l.contains("saudi")) return "Tonton di SPOTV / Vidio / Vision+";
-        if (l.contains("mls")) return "Tonton di Apple TV";
-        if (l.contains("nba")) return "Tonton di Disney+ / ESPN / Prime Video";
-        if (l.contains("proliga") || l.contains("voli") || l.contains("volley")) return "Tonton di Moji / Vidio";
-        if (l.contains("bwf") || l.contains("badminton")) return "Tonton di Vidio / RCTI / Vision+";
-        if (l.contains("motogp")) return "Tonton di Trans7 / SPOTV / Vidio / Vision+";
-        if (l.contains("formula 1") || l.equals("f1")) return "Tonton di beIN / Vidio / Vision+";
-        return "";
+        return BroadcastRights.resolve(league);
     }
 
     /** 13dp beside the F1 kicker; the full height of the top line and start time on a game turn. */
