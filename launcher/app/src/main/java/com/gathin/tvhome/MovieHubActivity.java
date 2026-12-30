@@ -519,8 +519,12 @@ public class MovieHubActivity extends Activity {
         grid.scrollToPosition(target);
         grid.post(() -> {
             RecyclerView.ViewHolder nh = grid.findViewHolderForAdapterPosition(target);
-            if (nh != null) nh.itemView.requestFocus();
-            else grid.requestFocus();
+            if (nh != null && nh.itemView.requestFocus()) return;
+            grid.postOnAnimation(() -> {
+                RecyclerView.ViewHolder nh2 = grid.findViewHolderForAdapterPosition(target);
+                if (nh2 != null && nh2.itemView.requestFocus()) return;
+                grid.requestFocus();
+            });
         });
     }
 

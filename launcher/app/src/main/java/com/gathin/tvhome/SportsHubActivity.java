@@ -210,7 +210,9 @@ public class SportsHubActivity extends Activity {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (kc == KeyEvent.KEYCODE_DPAD_UP) return true;
                 if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    View targetPane = (lastFocusedPane == 1 && scScrollRef != null) ? scScrollRef : stScrollRef;
+                    int pane = (activeLeague >= 0 && activeLeague < lastPaneByLeague.length)
+                            ? lastPaneByLeague[activeLeague] : lastFocusedPane;
+                    View targetPane = (pane == 1 && scScrollRef != null) ? scScrollRef : stScrollRef;
                     if (targetPane != null) targetPane.requestFocus();
                     return true;
                 }
@@ -269,7 +271,10 @@ public class SportsHubActivity extends Activity {
         stScroll.setClipToOutline(true);
         stScroll.setFocusable(true);
         stScroll.setOnFocusChangeListener((v, f) -> {
-            if (f) lastFocusedPane = 0;
+            if (f) {
+                lastFocusedPane = 0;
+                if (activeLeague >= 0 && activeLeague < lastPaneByLeague.length) lastPaneByLeague[activeLeague] = 0;
+            }
             leftCard.setHighlightBorder(f);
         });
         stScroll.setOnKeyListener((v, kc, ev) -> {
@@ -325,7 +330,10 @@ public class SportsHubActivity extends Activity {
         scScroll.setClipToOutline(true);
         scScroll.setFocusable(true);
         scScroll.setOnFocusChangeListener((v, f) -> {
-            if (f) lastFocusedPane = 1;
+            if (f) {
+                lastFocusedPane = 1;
+                if (activeLeague >= 0 && activeLeague < lastPaneByLeague.length) lastPaneByLeague[activeLeague] = 1;
+            }
             rightCard.setHighlightBorder(f);
         });
         scScroll.setOnKeyListener((v, kc, ev) -> {
@@ -364,6 +372,7 @@ public class SportsHubActivity extends Activity {
     }
 
     private int lastFocusedPane = 0;
+    private final int[] lastPaneByLeague = new int[LEAGUES.length];
     private ScrollView stScrollRef;
     private ScrollView scScrollRef;
 

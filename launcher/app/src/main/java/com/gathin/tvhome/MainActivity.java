@@ -352,6 +352,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private int lastFocusedWidgetId = View.NO_ID;
     private int lastNowPlayingBtnIdx = 1;
     private int lastSparklePos = 0;
+    private int lastHomeSection = 0; // 0=dock/grid, 1=widget, 2=topHeader, 3=sparkleShelf, 4=previewChannel
+    private int lastPreviewChannelIdx = -1;
+    private int lastDockSlot = 0;
+    private int lastGridAppSlot = -1;
+    private boolean returningFromStop;
     private final android.util.SparseIntArray lastChannelPosByIndex = new android.util.SparseIntArray();
     private CharSequence assistFullLabel = "Google Search";
     private CharSequence wifiFullLabel = "";
@@ -978,7 +983,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                             && sparkleShelfAdapter.getItemCount() > 0) {
                         focusSparkleShelf();
                     } else {
-                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                        focusTile(singleRow ? lastFocused
+                            : (dockRow && adapter != null && adapter.dockFilled() > 0
+                                    ? Math.max(0, Math.min(lastDockSlot, adapter.dockFilled() - 1))
+                                    : lastFocused));
                     }
                     return true;
                 }
@@ -1043,7 +1051,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                             && sparkleShelfAdapter.getItemCount() > 0) {
                         focusSparkleShelf();
                     } else {
-                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                        focusTile(singleRow ? lastFocused
+                            : (dockRow && adapter != null && adapter.dockFilled() > 0
+                                    ? Math.max(0, Math.min(lastDockSlot, adapter.dockFilled() - 1))
+                                    : lastFocused));
                     }
                     return true;
                 }
@@ -1115,7 +1126,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                             && sparkleShelfAdapter.getItemCount() > 0) {
                         focusSparkleShelf();
                     } else {
-                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                        focusTile(singleRow ? lastFocused
+                            : (dockRow && adapter != null && adapter.dockFilled() > 0
+                                    ? Math.max(0, Math.min(lastDockSlot, adapter.dockFilled() - 1))
+                                    : lastFocused));
                     }
                     return true;
                 }
@@ -1203,7 +1217,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                             && sparkleShelfAdapter.getItemCount() > 0) {
                         focusSparkleShelf();
                     } else {
-                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                        focusTile(singleRow ? lastFocused
+                            : (dockRow && adapter != null && adapter.dockFilled() > 0
+                                    ? Math.max(0, Math.min(lastDockSlot, adapter.dockFilled() - 1))
+                                    : lastFocused));
                     }
                     return true;
                 }
@@ -1312,7 +1329,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                             && sparkleShelfAdapter.getItemCount() > 0) {
                         focusSparkleShelf();
                     } else {
-                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                        focusTile(singleRow ? lastFocused
+                            : (dockRow && adapter != null && adapter.dockFilled() > 0
+                                    ? Math.max(0, Math.min(lastDockSlot, adapter.dockFilled() - 1))
+                                    : lastFocused));
                     }
                     return true;
                 }
@@ -1389,7 +1409,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                             && sparkleShelfAdapter.getItemCount() > 0) {
                         focusSparkleShelf();
                     } else {
-                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                        focusTile(singleRow ? lastFocused
+                            : (dockRow && adapter != null && adapter.dockFilled() > 0
+                                    ? Math.max(0, Math.min(lastDockSlot, adapter.dockFilled() - 1))
+                                    : lastFocused));
                     }
                     return true;
                 }
@@ -1456,7 +1479,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                             && sparkleShelfAdapter.getItemCount() > 0) {
                         focusSparkleShelf();
                     } else {
-                        focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                        focusTile(singleRow ? lastFocused
+                            : (dockRow && adapter != null && adapter.dockFilled() > 0
+                                    ? Math.max(0, Math.min(lastDockSlot, adapter.dockFilled() - 1))
+                                    : lastFocused));
                     }
                     return true;
                 }
@@ -2035,7 +2061,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         && sparkleShelfAdapter.getItemCount() > 0) {
                     focusSparkleShelf();
                 } else {
-                    focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                    focusTile(singleRow ? lastFocused
+                            : (dockRow && adapter != null && adapter.dockFilled() > 0
+                                    ? Math.max(0, Math.min(lastDockSlot, adapter.dockFilled() - 1))
+                                    : lastFocused));
                 }
                 return true;
             }
@@ -2067,12 +2096,28 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             return false;
         };
-        // Remember last focused item in the entire Top Header row (Calendar, Weather, and all topButtons)
-        if (topButtonsRoot != null) {
-            topButtonsRoot.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
+        // Remember last focused item in the entire Top Header row & track which Home section owns focus
+        // so returning from ANY Hub (Widget, Top Bar, Recent Channels, Preview Channel, or App Dock/Grid)
+        // restores focus straight back to the exact element the user left from!
+        if (root != null) {
+            root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
                 if (newFocus == null) return;
-                if (newFocus == calendarHeader || newFocus == weatherHeader || isDescendantOf(newFocus, topButtonsRoot)) {
+                if (newFocus == calendarHeader || newFocus == weatherHeader
+                        || (topButtonsRoot != null && isDescendantOf(newFocus, topButtonsRoot))) {
                     lastTopHeaderFocus = newFocus;
+                    lastHomeSection = 2;
+                } else if (newFocus == racePanel || newFocus == prayerPanel || newFocus == moviePanel
+                        || newFocus == monitorPanel || newFocus == nowPlayingCard
+                        || (widgetShelf != null && isDescendantOf(newFocus, widgetShelf))) {
+                    lastHomeSection = 1;
+                } else if (sparkleShelf != null && (newFocus == sparkleShelf || isDescendantOf(newFocus, sparkleShelf))) {
+                    lastHomeSection = 3;
+                } else if (grid != null && isDescendantOf(newFocus, grid)) {
+                    if (newFocus.getId() == R.id.programCard) {
+                        lastHomeSection = 4;
+                    } else if (newFocus.getId() == R.id.card) {
+                        lastHomeSection = 0;
+                    }
                 }
             });
         }
@@ -2296,14 +2341,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (nowPlaying != null && !stopped) nowPlaying.refreshSessions();
         if (weatherHome != null && !stopped) weatherHome.read();
         if (tvChannels != null && !singleRow && !stopped) tvChannels.load(this::applyChannels);
-        grid.scrollToPosition(0);
-        lastFocused = 0;
-        lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
-        if (stopped) {
+        if (stopped || !inFront) {
+            // Returning to Home from another app or Hub via Home button (note: onStart() may run before
+            // onNewIntent() and clear `stopped`, whereas `inFront` stays false until onResume()):
+            // KEEP lastHomeSection, lastFocused, lastFocusedKey, and widget/channel focus!
             tileRefresh.onHomeAgain();
         } else {
-            // Still on screen (the quick panel was over it, or Home was already in front): the tiles are current,
-            // so only go back to the first one; rebuilding would replay the entrance animation for nothing.
+            // Already on Home: pressing Home gently jumps back to the first Dock/Grid tile.
+            grid.scrollToPosition(0);
+            lastHomeSection = 0;
+            lastFocused = 0;
+            lastDockSlot = 0;
+            lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
             grid.post(() -> focusTile(0));
         }
     }
@@ -2311,6 +2360,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onStart() {
         super.onStart();
+        returningFromStop = stopped;
         stopped = false;
         started = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -2355,7 +2405,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             root.post(() -> MotionFX.animateReturnIfNeeded((ViewGroup) root));
         }
         if (grid.getAdapter() == null) grid.setAdapter(adapter);   // dropped by onTrimMemory
-        switch (tileRefresh.onResume(packagesChangedSinceRebuild())) {
+        final boolean wasStopped = returningFromStop;
+        returningFromStop = false;
+        TileRefresh.Action refreshAct = tileRefresh.onResume(packagesChangedSinceRebuild());
+        switch (refreshAct) {
             case REBUILD:
                 tilesReady = false;
                 reloadApps(true);
@@ -2366,6 +2419,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 reloadApps(true, false, false);
                 break;
             default:
+                if (wasStopped && appLibrary == null) {
+                    // Returning from a Hub or external app without rebuild: ensure focus stays in lastHomeSection
+                    // (e.g. the exact Widget / Top Bar / Recent Channel opened) instead of slipping to Dock!
+                    root.post(this::restoreLastHomeSectionFocus);
+                }
                 break;
         }
         if (openLiveTvAfterBoot()) return;
@@ -2560,21 +2618,66 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     /**
-     * Return to the app we left from, or the same slot if that app is gone. Always refocus: after
-     * reload() the view that holds focus may no longer show the app it had.
+     * Return to the exact Home element we left from (Widget, Top Bar button, Recent Channel,
+     * Preview Channel, App Library, or App Dock/Grid tile) instead of always dumping focus to the Dock.
      */
     private void restoreFocus() {
         final boolean returnToLibrary = libraryFocusPending;
         final String returnKey = lastFocusedKey;
         final int returnSlot = lastFocused;
         grid.post(() -> {
-            int pos = adapter.positionOf(returnKey);
-            if (returnToLibrary || libraryFocusPending) focusLibrary();
-            else focusTile(pos >= 0 ? pos : returnSlot);
+            if (returnToLibrary || libraryFocusPending) {
+                focusLibrary();
+            } else if (!restoreNonGridSectionFocus()) {
+                int pos = adapter.positionOf(returnKey);
+                focusTile(pos >= 0 ? pos : returnSlot);
+            }
             tilesReady = true;
             startPendingSettingsReorder();
             showCardPrompt();
         });
+    }
+
+    /** Restores focus to Widget / Top Bar / Recent Channel / Preview Channel if that's where the user left Home from. */
+    private boolean restoreNonGridSectionFocus() {
+        if (lastHomeSection == 1 && focusLastWidget()) {
+            return true;
+        }
+        if (lastHomeSection == 2 && focusLastTopHeader(null)) {
+            return true;
+        }
+        if (lastHomeSection == 3 && sparkleShelf != null && sparkleShelf.getVisibility() == View.VISIBLE
+                && sparkleShelfAdapter != null && sparkleShelfAdapter.getItemCount() > 0) {
+            focusSparkleShelf();
+            return true;
+        }
+        if (lastHomeSection == 4 && lastPreviewChannelIdx >= 0 && adapter != null
+                && lastPreviewChannelIdx < adapter.channelCount()) {
+            focusChannelRow(lastPreviewChannelIdx);
+            return true;
+        }
+        return false;
+    }
+
+    private void restoreLastHomeSectionFocus() {
+        if (isFinishing() || appLibrary != null || (controlCenter != null && controlCenter.isOpen())) return;
+        if (lastHomeSection == 1) {
+            View cur = getCurrentFocus();
+            boolean alreadyOnWidget = cur != null && (cur == racePanel || cur == prayerPanel
+                    || cur == moviePanel || cur == monitorPanel || cur == nowPlayingCard
+                    || (widgetShelf != null && isDescendantOf(cur, widgetShelf)));
+            if (!alreadyOnWidget) focusLastWidget();
+        } else if (lastHomeSection == 2) {
+            View cur = getCurrentFocus();
+            View tb = findViewById(R.id.topButtons);
+            boolean alreadyOnTop = cur != null && (cur == calendarHeader || cur == weatherHeader
+                    || (tb != null && isDescendantOf(cur, tb)));
+            if (!alreadyOnTop) focusLastTopHeader(null);
+        } else if (lastHomeSection == 3) {
+            View cur = getCurrentFocus();
+            boolean alreadyOnSparkle = cur != null && sparkleShelf != null && isDescendantOf(cur, sparkleShelf);
+            if (!alreadyOnSparkle) focusSparkleShelf();
+        }
     }
 
     /** Any key on Home restarts the countdown to the idle clock. */
@@ -3250,6 +3353,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         activeChannelCard = null;
         activeChannelIndex = Integer.MIN_VALUE;
         lastFocused = position;
+        if (position < COLUMNS) lastDockSlot = position;
+        else lastGridAppSlot = position;
         lastFocusedKey = adapter.keyAt(position);
         String focusedPkg = adapter.packageAt(position);
         if (dockRow && !singleRow && position < COLUMNS) {
@@ -5321,7 +5426,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return false;
     }
 
-    private boolean isDescendantOf(View child, ViewGroup ancestor) {
+    private boolean isDescendantOf(View child, View ancestor) {
         if (child == null || ancestor == null) return false;
         android.view.ViewParent p = child.getParent();
         while (p instanceof View) {
@@ -5390,13 +5495,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (focusListItemAt(sparkleShelfList, targetPos)) return;
         sparkleShelfList.scrollToPosition(targetPos);
         sparkleShelfList.post(() -> {
-            if (!focusListItemAt(sparkleShelfList, targetPos)) {
-                View first = sparkleShelfList.getChildCount() > 0 ? sparkleShelfList.getChildAt(0) : null;
-                if (first != null) {
-                    View card = first.findViewById(R.id.programCard);
-                    if (card != null) card.requestFocus();
+            if (focusListItemAt(sparkleShelfList, targetPos)) return;
+            sparkleShelfList.postOnAnimation(() -> {
+                if (!focusListItemAt(sparkleShelfList, targetPos)) {
+                    View first = sparkleShelfList.getChildCount() > 0 ? sparkleShelfList.getChildAt(0) : null;
+                    if (first != null) {
+                        View card = first.findViewById(R.id.programCard);
+                        if (card != null) card.requestFocus();
+                    }
                 }
-            }
+            });
         });
     }
 
@@ -5416,7 +5524,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 int rowPos = findRowAdapterPosition(card);
                 if (rowPos >= 0) {
                     if (channelIndex == -1) lastSparklePos = rowPos;
-                    else lastChannelPosByIndex.put(channelIndex, rowPos);
+                    else {
+                        lastPreviewChannelIdx = channelIndex;
+                        lastChannelPosByIndex.put(channelIndex, rowPos);
+                    }
                 }
                 showChannelGlowOn(channelIndex, card);
                 // Re-sync after horizontal safe-edge auto-scroll settles (cancel stale callback first!)
@@ -5446,12 +5557,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (channelIndex == -2) {
                 // Pinned "Lanjutkan Menonton" (Watch Next) row directly below the Dock:
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    focusTile(Math.min(lastFocused % COLUMNS, Math.max(0, adapter.dockFilled() - 1)));
+                    int dockMax = Math.max(0, adapter.dockFilled() - 1);
+                    focusTile(Math.max(0, Math.min(lastDockSlot, dockMax)));
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (adapter.appCount() > COLUMNS) {
-                        focusTile(COLUMNS);
+                        int target = (lastGridAppSlot >= COLUMNS && lastGridAppSlot < adapter.appCount())
+                                ? lastGridAppSlot : COLUMNS;
+                        focusTile(target);
                     } else if (adapter.isLibraryAt(adapter.libraryPosition())) {
                         focusLibrary();
                     } else if (adapter.channelCount() > 0) {
@@ -5463,7 +5577,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             if (channelIndex == -1) {
                 // Sparkle TV Recent Channels shelf ABOVE the dock:
-                // UP -> Now Playing (when visible) else top bar, DOWN -> Dock!
+                // UP -> Last Widget (when visible) else top bar, DOWN -> Last Dock slot!
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                     if (!focusLastWidget()) {
                         focusLastTopHeader(null);
@@ -5471,7 +5585,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    focusTile(Math.min(lastFocused % COLUMNS, Math.max(0, adapter.dockFilled() - 1)));
+                    int dockMax = Math.max(0, adapter.dockFilled() - 1);
+                    focusTile(Math.max(0, Math.min(lastDockSlot, dockMax)));
                     return true;
                 }
                 return false;
@@ -5481,8 +5596,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     if (adapter.isLibraryAt(adapter.libraryPosition())) {
                         focusLibrary();
                     } else if (adapter.appCount() > 0) {
-                        int lastRow = ((adapter.appCount() - 1) / COLUMNS) * COLUMNS;
-                        focusTile(Math.min(lastRow + lastFocused % COLUMNS, adapter.appCount() - 1));
+                        if (lastGridAppSlot >= 0 && lastGridAppSlot < adapter.appCount()) {
+                            focusTile(lastGridAppSlot);
+                        } else {
+                            int lastRow = ((adapter.appCount() - 1) / COLUMNS) * COLUMNS;
+                            focusTile(Math.min(lastRow + lastFocused % COLUMNS, adapter.appCount() - 1));
+                        }
                     }
                     return true;
                 }

@@ -296,6 +296,7 @@ public class TvGuideActivity extends Activity {
         int target = Math.max(0, Math.min(saved, showRows.size() - 1));
         View v = showRows.get(target);
         v.requestFocus();
+        ensureRowVisible(showScroll, v);
     }
 
     private void selectChannel(int idx) {
