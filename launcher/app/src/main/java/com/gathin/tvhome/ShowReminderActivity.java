@@ -988,4 +988,10 @@ public class ShowReminderActivity extends Activity {
     private int dp(float v) {
         return Math.round(v * density);
     }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionFX.finishHub(this);
+    }
 }

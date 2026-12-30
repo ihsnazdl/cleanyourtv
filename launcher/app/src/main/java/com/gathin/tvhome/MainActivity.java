@@ -511,6 +511,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final BroadcastReceiver wakeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            MotionFX.animateHomeWake(root);
             openStartAppOnWake();
         }
     };
@@ -944,9 +945,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             ((LiquidGlassWidgetLayout) racePanel).setLiquidAccent(0x1838BDF8, 0x08E0F2FE, 0.18f);
         }
         if (racePanel != null) {
-            racePanel.setOnClickListener(v -> {
-                try { startActivity(new Intent(MainActivity.this, SportsHubActivity.class)); } catch (Throwable ignored) {}
-            });
+            racePanel.setOnClickListener(v ->
+                    MotionFX.openHub(MainActivity.this, new Intent(MainActivity.this, SportsHubActivity.class), v));
             racePanel.setOnLongClickListener(v -> {
                 stepSportsCard(1);
                 return true;
@@ -1013,10 +1013,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             ((LiquidGlassWidgetLayout) prayerPanel).setLiquidAccent(0x184ADE80, 0x08FEF3C7, 0.82f);
         }
         if (prayerPanel != null) {
-            prayerPanel.setOnClickListener(v -> {
-                try { startActivity(new Intent(MainActivity.this, PrayerHubActivity.class)); }
-                catch (Throwable t) { launchPackage("com.majnioui.tv.prayer"); }
-            });
+            prayerPanel.setOnClickListener(v ->
+                    MotionFX.openHub(MainActivity.this, new Intent(MainActivity.this, PrayerHubActivity.class), v));
             prayerPanel.setOnLongClickListener(v -> { stepPrayerSlide(1); return true; });
             prayerPanel.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
@@ -1163,7 +1161,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             monitorPanel.setOnClickListener(v -> {
                 Intent mi = new Intent(MainActivity.this, SystemMonitorActivity.class);
                 mi.putExtra(SystemMonitorActivity.EXTRA_TAB, monitorSlide);
-                startActivity(mi);
+                MotionFX.openHub(MainActivity.this, mi, v);
             });
             monitorPanel.setOnLongClickListener(v -> {
                 stepMonitorCard(1);
@@ -1354,10 +1352,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             calendarFocusUnderline.setAlpha(0f);
         }
         if (calendarHeader != null) {
-            calendarHeader.setOnClickListener(v -> {
-                try { startActivity(new Intent(MainActivity.this, CalendarHubActivity.class)); }
-                catch (Throwable ignored) {}
-            });
+            calendarHeader.setOnClickListener(v ->
+                    MotionFX.openHub(MainActivity.this, new Intent(MainActivity.this, CalendarHubActivity.class), v));
             calendarHeader.setOnFocusChangeListener((v, focused) -> {
                 if (focused) {
                     hideGlass();
@@ -1417,10 +1413,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             weatherFocusUnderline.setAlpha(0f);
         }
         if (weatherHeader != null) {
-            weatherHeader.setOnClickListener(v -> {
-                try { startActivity(new Intent(MainActivity.this, WeatherForecastActivity.class)); }
-                catch (Throwable ignored) {}
-            });
+            weatherHeader.setOnClickListener(v ->
+                    MotionFX.openHub(MainActivity.this, new Intent(MainActivity.this, WeatherForecastActivity.class), v));
             weatherHeader.setOnLongClickListener(v -> {
                 BmkgQuakeMonitor.showLatestNow(MainActivity.this);
                 return true;
@@ -1799,9 +1793,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         btnGemini = findViewById(R.id.btnGemini);
         btnGemini.setOnClickListener(v -> openGeminiAssistant());
         btnReminder = findViewById(R.id.btnReminder);
-        btnReminder.setOnClickListener(v -> {
-            try { startActivity(new Intent(this, RecentAppsActivity.class)); } catch (Throwable ignored) {}
-        });
+        btnReminder.setOnClickListener(v ->
+                MotionFX.openHub(MainActivity.this, new Intent(this, RecentAppsActivity.class), v));
         btnReminder.setOnLongClickListener(v -> {
             openShowReminders();
             return true;
@@ -1897,7 +1890,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 return TvWebRemoteServer.localUrl(MainActivity.this);
             }
             @Override public void openWeatherForecast() {
-                try { startActivity(new Intent(MainActivity.this, WeatherForecastActivity.class)); } catch (Throwable ignored) {}
+                MotionFX.openHub(MainActivity.this, new Intent(MainActivity.this, WeatherForecastActivity.class), null);
             }
             @Override public void openBmkgLatest() { BmkgQuakeMonitor.showLatestNow(MainActivity.this); }
             @Override public void openWifi() { showWifiMenu(); }
@@ -1913,19 +1906,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         Toast.LENGTH_SHORT).show();
             }
             @Override public void openSportsHub() {
-                try { startActivity(new Intent(MainActivity.this, SportsHubActivity.class)); } catch (Throwable ignored) {}
+                MotionFX.openHub(MainActivity.this, new Intent(MainActivity.this, SportsHubActivity.class), null);
             }
             @Override public void testLiveScore() { LiveScoreService.showTestPreview(MainActivity.this); }
             @Override public void showWebRemoteInfo() { showWebRemoteDialog(); }
             @Override public void openTvGuide() {
-                try { startActivity(new Intent(MainActivity.this, TvGuideActivity.class)); } catch (Throwable ignored) {}
+                MotionFX.openHub(MainActivity.this, new Intent(MainActivity.this, TvGuideActivity.class), null);
             }
             @Override public void openShowReminders() {
                 MainActivity.this.openShowReminders();
             }
             @Override public void openPrayerApp() {
-                try { startActivity(new Intent(MainActivity.this, PrayerHubActivity.class)); }
-                catch (Throwable t) { launchPackage("com.majnioui.tv.prayer"); }
+                MotionFX.openHub(MainActivity.this, new Intent(MainActivity.this, PrayerHubActivity.class), null);
             }
             @Override public void previewPrayerPopup() { previewPrayerOverlay(); }
             @Override public void openSleepTimer() { launchPackage("io.github.luyzfernando08.sleeptimer"); }
@@ -2359,6 +2351,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         restartIdleClock();
         promptsPaused = false;
+        if (root instanceof ViewGroup) {
+            root.post(() -> MotionFX.animateReturnIfNeeded((ViewGroup) root));
+        }
         if (grid.getAdapter() == null) grid.setAdapter(adapter);   // dropped by onTrimMemory
         switch (tileRefresh.onResume(packagesChangedSinceRebuild())) {
             case REBUILD:
@@ -2609,6 +2604,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Only Home's own share is dropped: a key service that saw the same DOWN keeps its hold.
         RemoteKeys.release(this);
         cancelHoldOk();
+        if (root instanceof ViewGroup) MotionFX.cancelReturnOverlay((ViewGroup) root);
         root.removeCallbacks(showIdleClock);
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
@@ -2663,17 +2659,37 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // changes. Read the level now that Home is gone, so the tiles go even when the callback came too early.
         android.app.ActivityManager.RunningAppProcessInfo state = new android.app.ActivityManager.RunningAppProcessInfo();
         android.app.ActivityManager.getMyMemoryState(state);
-        if (MemoryTrimPolicy.shouldRelease(state.lastTrimLevel, started)) onTrimMemory(state.lastTrimLevel);
+        if (MemoryTrimPolicy.shouldRelease(state.lastTrimLevel, started)) {
+            onTrimMemory(state.lastTrimLevel);
+        } else if (MemoryTrimPolicy.isAutoTrimEnabled(this)) {
+            releaseBackgroundCaches();
+        }
+    }
+
+    /** Evicts RAM bitmap caches while Home is in background without losing scroll/focus state. */
+    private void releaseBackgroundCaches() {
+        heroArtCache.clear();
+        heroArtKey = null;
+        channelGlowCache.evictAll();
+        wallpaperPlayer.releaseForMemoryPressure();
+        if (tvChannels != null) tvChannels.clearMemory();
+        if (appBackdropProvider != null) appBackdropProvider.clearMemory();
+        if (tmdbCatalog != null) tmdbCatalog.clearMemory();
+        if (teamLogos != null) teamLogos.clearMemory();
     }
 
     /**
      * Another app needs the memory while Home is in the background: let go of every tile's artwork, and
-     * rebuild it when Home comes back. Not at UI_HIDDEN, the ordinary trip to an app, where keeping the
-     * tiles is what makes the return instant.
+     * rebuild it when Home comes back. When Auto RAM Trim is enabled, UI_HIDDEN also evicts bitmap caches
+     * immediately while keeping focus position intact.
      */
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        if (!started && level == TRIM_MEMORY_UI_HIDDEN && MemoryTrimPolicy.isAutoTrimEnabled(this)) {
+            releaseBackgroundCaches();
+            return;
+        }
         // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
         // process in the foreground; never blank the screen the owner is looking at.
         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
@@ -2682,10 +2698,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // they hold) would stay attached until Home comes back. setAdapter(null) recycles them now.
         grid.setAdapter(null);
         grid.getRecycledViewPool().clear();
-        heroArtCache.clear();
-        heroArtKey = null;
-        wallpaperPlayer.releaseForMemoryPressure();
-        if (tvChannels != null) tvChannels.clearMemory();
+        releaseBackgroundCaches();
         tileRefresh.invalidate();
     }
 
@@ -4960,20 +4973,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void openGeminiAssistant() {
         hideGlass();
-        try {
-            startActivity(new Intent(this, GeminiActivity.class));
-        } catch (Throwable t) {
-            Toast.makeText(this, "Gagal membuka Gemini AI", Toast.LENGTH_SHORT).show();
-        }
+        MotionFX.openHub(this, new Intent(this, GeminiActivity.class), btnGemini);
     }
 
     private void openShowReminders() {
         hideGlass();
-        try {
-            startActivity(new Intent(this, ShowReminderActivity.class));
-        } catch (Throwable t) {
-            Toast.makeText(this, "Gagal membuka Pengingat Tayangan", Toast.LENGTH_SHORT).show();
-        }
+        MotionFX.openHub(this, new Intent(this, ShowReminderActivity.class), null);
     }
 
     private void runRamBoost() {
@@ -4999,7 +5004,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (nowPlaying != null && nowPlaying.isActivelyPlayingMusic()) {
             Intent i = new Intent(this, LyricsActivity.class);
             i.putExtra(LyricsActivity.EXTRA_AMBIENT, true);
-            try { startActivity(i); } catch (Throwable ignored) {}
+            MotionFX.openHub(this, i, null);
         }
     };
 
@@ -6705,7 +6710,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             i.putExtra(MovieHubActivity.EXTRA_SOURCE, item.sourceName);
             i.putExtra(MovieHubActivity.EXTRA_WATCH, item.watchLabel);
         }
-        startActivity(i);
+        MotionFX.openHub(MainActivity.this, i, moviePanel);
     }
 
     private void centerInWidgetShelf(View slot) {
@@ -7832,11 +7837,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void open(Intent i) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(i);
-        } catch (ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
-        }
+        MotionFX.openApp(this, i, null, () ->
+                Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show());
     }
 
     /** `input_sources` in config.xml or a theme: "HW5=23" maps the framework input whose id ends in /HW5 to a vendor
@@ -8472,6 +8474,30 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                          : LauncherLocale.pick(MainActivity.this,
                             "Mode Regular aktif (efek Liquid Glass penuh)",
                             "Regular Mode active (full Liquid Glass effects)"),
+                    Toast.LENGTH_SHORT).show();
+        });
+        addSettingsMenuTextRow(rows, popup, LauncherLocale.pick(this,
+                "Trim RAM Otomatis: ", "Auto RAM Trim: ") + MemoryTrimPolicy.label(this), () -> {
+            boolean on = MemoryTrimPolicy.toggleAutoTrim(MainActivity.this);
+            Toast.makeText(MainActivity.this,
+                    on ? LauncherLocale.pick(MainActivity.this,
+                            "Trim RAM Otomatis aktif (cache RAM dilepas saat buka app lain)",
+                            "Auto RAM Trim enabled (RAM cache freed when switching apps)")
+                       : LauncherLocale.pick(MainActivity.this,
+                            "Trim RAM Otomatis mati (kembali ke Beranda lebih instan)",
+                            "Auto RAM Trim disabled (faster return to Home)"),
+                    Toast.LENGTH_SHORT).show();
+        });
+        addSettingsMenuTextRow(rows, popup, LauncherLocale.pick(this,
+                "Animasi Transisi: ", "Transition Animations: ") + MotionFX.label(this), () -> {
+            boolean on = MotionFX.toggle(MainActivity.this);
+            Toast.makeText(MainActivity.this,
+                    on ? LauncherLocale.pick(MainActivity.this,
+                            "Animasi Transisi ala tvOS aktif",
+                            "tvOS-style Transition Animations enabled")
+                       : LauncherLocale.pick(MainActivity.this,
+                            "Animasi Transisi dimatikan (buka instan)",
+                            "Transition Animations disabled (instant open)"),
                     Toast.LENGTH_SHORT).show();
         });
         // Firmware that ships its own settings app next to the AOSP one (Xiaomi China is one): the

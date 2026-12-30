@@ -584,6 +584,37 @@ final class HttpBridge {
         });
     }
 
+    void fetchChannelLogo(String logoPath, BitmapCb cb) {
+        if (logoPath == null || logoPath.isEmpty() || cb == null) return;
+        final String key = "ch:" + logoPath;
+        Bitmap cached = iconCache.get(key);
+        if (cached != null) {
+            cb.onBitmap(cached);
+            return;
+        }
+        exec.execute(() -> {
+            HttpURLConnection c = null;
+            try {
+                String full = logoPath.startsWith("http") ? logoPath : (baseUrl() + logoPath);
+                c = (HttpURLConnection) new URL(full).openConnection();
+                c.setConnectTimeout(2500);
+                c.setReadTimeout(5000);
+                if (c.getResponseCode() == 200) {
+                    try (InputStream is = c.getInputStream()) {
+                        Bitmap b = BitmapFactory.decodeStream(is);
+                        if (b != null) {
+                            iconCache.put(key, b);
+                            cb.onBitmap(b);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        });
+    }
+
     static String enc(String v) {
         try {
             return URLEncoder.encode(v == null ? "" : v, "UTF-8");
@@ -596,8 +627,8 @@ final class HttpBridge {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(baseUrl() + path).openConnection();
-            c.setConnectTimeout(2500);
-            c.setReadTimeout(4500);
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(path.startsWith("/api/tv_channels") ? 14000 : 5000);
             c.setRequestMethod("GET");
             readJson(c, cb);
         } catch (Throwable t) {

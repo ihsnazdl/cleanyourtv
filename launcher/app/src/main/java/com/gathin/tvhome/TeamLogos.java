@@ -110,6 +110,10 @@ final class TeamLogos {
         this.cacheDir.mkdirs();
     }
 
+    void clearMemory() {
+        memCache.evictAll();
+    }
+
     void bindLeague(ImageView view, String leagueName) {
         if (view == null) return;
         view.setBackground(null);

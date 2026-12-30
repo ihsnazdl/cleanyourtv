@@ -653,10 +653,7 @@ final class NowPlaying {
         if (intent == null) intent = pm.getLaunchIntentForPackage(pkg);
         if (intent != null) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                ctx.startActivity(intent);
-            } catch (Exception ignored) {
-            }
+            MotionFX.openApp(ctx, intent, card, null);
         }
     }
 
@@ -736,8 +733,10 @@ final class NowPlaying {
             }
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.os.Bundle b = MotionFX.hubOpenBundle(ctx);
         try {
-            ctx.startActivity(i);
+            if (b != null) ctx.startActivity(i, b);
+            else ctx.startActivity(i);
         } catch (Throwable ignored) {
         }
     }

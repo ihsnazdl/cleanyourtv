@@ -79,12 +79,24 @@ final class TvChannelLogos {
         t.setDaemon(true);
         return t;
     });
+    static final class LogoStyle {
+        final boolean lightCard;
+        final int accentColor;
+        LogoStyle(boolean lightCard, int accentColor) {
+            this.lightCard = lightCard;
+            this.accentColor = accentColor;
+        }
+    }
+
+    private static volatile TvChannelLogos latestInstance;
+
     private final LruCache<String, Bitmap> mem = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
             return value.getByteCount();
         }
     };
+    private final Map<String, LogoStyle> styleCache = new ConcurrentHashMap<>();
     private final Map<String, String> bundled = new HashMap<>(1024);
     private final Map<String, String> dynamicIndex = new ConcurrentHashMap<>();
     private final Set<String> failedKeys = Collections.synchronizedSet(new HashSet<>());
@@ -93,13 +105,119 @@ final class TvChannelLogos {
 
     TvChannelLogos(Context ctx, Handler mainHandler, Runnable onIndexReady) {
         this.appCtx = ctx.getApplicationContext();
-        this.cacheDir = new File(appCtx.getCacheDir(), "tv_ch_logos_v3");
+        this.cacheDir = new File(appCtx.getCacheDir(), "tv_ch_logos_v6");
         if (!cacheDir.exists()) cacheDir.mkdirs();
-        this.indexFile = new File(appCtx.getCacheDir(), "tv_logos_idx_v2.txt");
+        this.indexFile = new File(appCtx.getCacheDir(), "tv_logos_idx_v3.txt");
         this.main = mainHandler;
         this.onIndexReady = onIndexReady;
+        latestInstance = this;
         loadBundledSync();
+        cleanupOldCacheDirsAsync();
         ensureIndexAsync();
+    }
+
+    private void cleanupOldCacheDirsAsync() {
+        exec.execute(() -> {
+            for (String old : new String[]{"tv_ch_logos_v2", "tv_ch_logos_v3", "tv_ch_logos_v4", "tv_ch_logos_v5"}) {
+                try {
+                    File d = new File(appCtx.getCacheDir(), old);
+                    if (d.exists() && d.isDirectory()) {
+                        File[] files = d.listFiles();
+                        if (files != null) {
+                            for (File f : files) {
+                                //noinspection ResultOfMethodCallIgnored
+                                f.delete();
+                            }
+                        }
+                        //noinspection ResultOfMethodCallIgnored
+                        d.delete();
+                    }
+                } catch (Throwable ignored) {}
+            }
+            try {
+                File oldIdx = new File(appCtx.getCacheDir(), "tv_logos_idx_v2.txt");
+                //noinspection ResultOfMethodCallIgnored
+                if (oldIdx.exists()) oldIdx.delete();
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    /** Returns PNG bytes of the station logo for Web/APK Remote (/api/ch_logo), loading & caching on demand. */
+    static byte[] loadLogoPngBytes(Context ctx, String channelName, String epgIconUrl) {
+        if (ctx == null || channelName == null || channelName.trim().isEmpty()) return null;
+        String key = normaliseChannelKey(channelName);
+        if (key.isEmpty()) return null;
+        TvChannelLogos inst = latestInstance;
+        if (inst == null) {
+            inst = new TvChannelLogos(ctx.getApplicationContext(),
+                    new Handler(android.os.Looper.getMainLooper()), null);
+        }
+        File f = new File(inst.cacheDir, key + ".png");
+        if (f.exists() && f.length() > 100) {
+            byte[] disk = readFileBytes(f);
+            if (disk != null && disk.length > 100) return disk;
+        }
+        List<String> urls = inst.resolveUrls(channelName, key, null, epgIconUrl);
+        if (urls.isEmpty()) return null;
+        Bitmap bmp = inst.loadFromDiskOrUrls(key, urls);
+        if (bmp != null) {
+            LogoStyle st = analyzeLogoStyle(bmp);
+            inst.mem.put(key, bmp);
+            inst.styleCache.put(key, st);
+            if (f.exists() && f.length() > 100) {
+                byte[] disk = readFileBytes(f);
+                if (disk != null && disk.length > 100) return disk;
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(4096);
+            bmp.compress(Bitmap.CompressFormat.PNG, 92, bos);
+            return bos.toByteArray();
+        }
+        return null;
+    }
+
+    /** True if this channel's cached logo is dark-colored (e.g. MNCTV, Kompas TV) and needs a light frosted card/pill background. */
+    static boolean isLightBgNeeded(Context ctx, String channelName) {
+        if (ctx == null || channelName == null || channelName.trim().isEmpty()) return false;
+        String key = normaliseChannelKey(channelName);
+        if (key.isEmpty()) return false;
+        TvChannelLogos inst = latestInstance;
+        if (inst != null) {
+            LogoStyle cached = inst.styleCache.get(key);
+            if (cached != null) return cached.lightCard;
+            Bitmap bmp = inst.mem.get(key);
+            if (bmp != null) {
+                LogoStyle st = analyzeLogoStyle(bmp);
+                inst.styleCache.put(key, st);
+                return st.lightCard;
+            }
+            File f = new File(inst.cacheDir, key + ".png");
+            if (f.exists() && f.length() > 100) {
+                Bitmap diskBmp = decodeLogoFile(f);
+                if (diskBmp != null) {
+                    LogoStyle st = analyzeLogoStyle(diskBmp);
+                    inst.mem.put(key, diskBmp);
+                    inst.styleCache.put(key, st);
+                    return st.lightCard;
+                }
+            }
+        }
+        // Fast hint before first download for well-known dark/low-contrast ID logos on dark cards
+        return "mnctv".equals(key) || "kompastv".equals(key) || "cnbcindonesia".equals(key)
+                || "cnbcid".equals(key) || "cnnindonesia".equals(key) || "cnnid".equals(key)
+                || "tvri".equals(key) || "ntv".equals(key) || "nusantaratv".equals(key)
+                || "sindonews".equals(key) || "sindonewstv".equals(key);
+    }
+
+    private static byte[] readFileBytes(File f) {
+        try (FileInputStream fis = new FileInputStream(f)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream((int) Math.min(f.length(), 262144));
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private void loadBundledSync() {
@@ -193,9 +311,14 @@ final class TvChannelLogos {
 
                     String normKey = normaliseChannelKey(cid.substring(0, dot));
                     if (normKey.length() < 2) continue;
-                    int score = (".id".equals(suffix) ? 40 : ((".my".equals(suffix) || ".sg".equals(suffix)) ? 25 : 10))
+                    boolean isSea = ".id".equals(suffix) || ".my".equals(suffix) || ".sg".equals(suffix);
+                    // Prevent foreign countries (e.g. German n-tv, Russian RTVi, Canadian GTV) from ever
+                    // hijacking Indonesian bundled channels or short ambiguous <=4-char acronyms!
+                    if (!isSea && (bundled.containsKey(normKey) || normKey.length() <= 4)) continue;
+                    int score = (".id".equals(suffix) ? 50 : (isSea ? 30 : 10))
                             + ("PNG".equals(fmt) || lowUrl.endsWith(".png") ? 10 : 0)
-                            + (lowUrl.contains("i.imgur.com") ? 6 : (lowUrl.contains("wikimedia.org") ? 4 : 0));
+                            + (lowUrl.contains("wikimedia.org") || lowUrl.contains("githubusercontent.com") ? 10
+                            : (lowUrl.contains("i.imgur.com") ? -4 : 0));
                     Integer cur = prio.get(normKey);
                     if (cur == null || score > cur) {
                         prio.put(normKey, score);
@@ -226,16 +349,23 @@ final class TvChannelLogos {
 
     void clearMemory() {
         mem.evictAll();
+        styleCache.clear();
         failedKeys.clear();
     }
 
     void shutdown() {
         exec.shutdownNow();
         mem.evictAll();
+        styleCache.clear();
     }
 
     void bind(ImageView logoView, TextView titleView, String channelName,
               String directHttpUrl, String epgIconUrl) {
+        bind(logoView, titleView, null, null, null, channelName, directHttpUrl, epgIconUrl);
+    }
+
+    void bind(ImageView logoView, TextView titleView, View cardBgView, TextView badgeView, TextView epgView,
+              String channelName, String directHttpUrl, String epgIconUrl) {
         if (logoView == null) return;
         String key = normaliseChannelKey(channelName);
         logoView.setTag(key);
@@ -250,6 +380,12 @@ final class TvChannelLogos {
             logoView.setImageBitmap(hit);
             logoView.setVisibility(View.VISIBLE);
             if (titleView != null) titleView.setVisibility(View.GONE);
+            LogoStyle st = styleCache.get(key);
+            if (st == null) {
+                st = analyzeLogoStyle(hit);
+                styleCache.put(key, st);
+            }
+            applyAdaptiveCardBg(cardBgView, badgeView, titleView, epgView, st);
             return;
         }
         logoView.setImageBitmap(null);
@@ -266,13 +402,17 @@ final class TvChannelLogos {
         exec.execute(() -> {
             Bitmap bmp = loadFromDiskOrUrls(key, candidates);
             if (bmp != null) {
+                LogoStyle st = analyzeLogoStyle(bmp);
                 mem.put(key, bmp);
+                styleCache.put(key, st);
                 final Bitmap ready = bmp;
+                final LogoStyle readyStyle = st;
                 main.post(() -> {
                     if (key.equals(logoView.getTag())) {
                         logoView.setImageBitmap(ready);
                         logoView.setVisibility(View.VISIBLE);
                         if (titleView != null) titleView.setVisibility(View.GONE);
+                        applyAdaptiveCardBg(cardBgView, badgeView, titleView, epgView, readyStyle);
                     }
                 });
             } else {
@@ -280,6 +420,53 @@ final class TvChannelLogos {
                 if (indexLoaded) failedKeys.add(key);
             }
         });
+    }
+
+    private static void applyAdaptiveCardBg(View cardBgView, TextView badgeView, TextView titleView,
+                                            TextView epgView, LogoStyle style) {
+        // ONLY adapt card background for dark colored logos (e.g. MNCTV, Kompas TV, CNBC ID, TVRI)
+        // that previously needed a white sticker pill. Leave bright/normal logos (ANTV, Indosiar,
+        // tvOne, RCTI, SCTV, RTV, etc.) 100% untouched on their original sleek dark card!
+        if (cardBgView == null || style == null || !style.lightCard) return;
+        float d = cardBgView.getResources().getDisplayMetrics().density;
+        int acc = style.accentColor;
+        int topCol = blendRgb(0xF4F1F6FE, acc, 0.12f, 0xEC);
+        int botCol = blendRgb(0xECE1ECFA, acc, 0.18f, 0xE4);
+        if (badgeView != null) badgeView.setTextColor(darkenColor(acc, 0.65f));
+        if (epgView != null) epgView.setTextColor(0xE00F172A);
+        if (titleView != null) titleView.setTextColor(0xFF0F172A);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{topCol, botCol});
+        bg.setCornerRadius(14f * d);
+        cardBgView.setBackground(bg);
+    }
+
+    private static int blendRgb(int base, int accent, float ratio, int alpha) {
+        int br = Color.red(base), bg = Color.green(base), bb = Color.blue(base);
+        int ar = Color.red(accent), ag = Color.green(accent), ab = Color.blue(accent);
+        int r = Math.round(br * (1f - ratio) + ar * ratio);
+        int g = Math.round(bg * (1f - ratio) + ag * ratio);
+        int b = Math.round(bb * (1f - ratio) + ab * ratio);
+        return Color.argb(alpha, Math.max(0, Math.min(255, r)),
+                Math.max(0, Math.min(255, g)), Math.max(0, Math.min(255, b)));
+    }
+
+    private static int darkenColor(int col, float factor) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(col, hsv);
+        hsv[1] = Math.max(hsv[1], 0.45f);
+        hsv[2] = Math.min(hsv[2] * factor, 0.52f);
+        return Color.HSVToColor(0xFF, hsv);
+    }
+
+    private static int brightenColor(int col) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(col, hsv);
+        if (hsv[1] < 0.18f) return 0xFF5CE1E6;
+        hsv[1] = Math.min(0.85f, Math.max(0.45f, hsv[1]));
+        hsv[2] = Math.max(0.88f, hsv[2]);
+        return Color.HSVToColor(0xFF, hsv);
     }
 
     private List<String> resolveUrls(String rawName, String primaryKey, String directHttpUrl, String epgIconUrl) {
@@ -290,7 +477,9 @@ final class TvChannelLogos {
             String u = bundled.get(k);
             if (u != null) urls.add(u);
         }
-        if (!dynamicIndex.isEmpty()) {
+        // Only consult global dynamicIndex when no bundled Indonesian/regional logo matched,
+        // so a temporary network hiccup NEVER falls back to a foreign channel with the same acronym!
+        if (urls.isEmpty() && !dynamicIndex.isEmpty()) {
             for (String k : keys) {
                 String u = dynamicIndex.get(k);
                 if (u != null) urls.add(u);
@@ -308,11 +497,13 @@ final class TvChannelLogos {
                 }
             }
         }
-        if (directHttpUrl != null && (directHttpUrl.startsWith("http://") || directHttpUrl.startsWith("https://"))) {
-            urls.add(directHttpUrl);
-        }
         if (epgIconUrl != null && (epgIconUrl.startsWith("http://") || epgIconUrl.startsWith("https://"))) {
             urls.add(epgIconUrl);
+        }
+        if (directHttpUrl != null && (directHttpUrl.startsWith("http://")
+                || directHttpUrl.startsWith("https://")
+                || directHttpUrl.startsWith("content://"))) {
+            urls.add(directHttpUrl);
         }
         return new ArrayList<>(urls);
     }
@@ -392,7 +583,9 @@ final class TvChannelLogos {
             if (cached != null) return cached;
         }
         for (String urlStr : urls) {
-            Bitmap decoded = downloadAndDecode(urlStr);
+            Bitmap decoded = urlStr.startsWith("content://")
+                    ? loadContentUriAndDecode(appCtx, urlStr)
+                    : downloadAndDecode(urlStr);
             if (decoded != null) {
                 try (FileOutputStream fos = new FileOutputStream(f)) {
                     decoded.compress(Bitmap.CompressFormat.PNG, 92, fos);
@@ -402,6 +595,25 @@ final class TvChannelLogos {
             }
         }
         return null;
+    }
+
+    private static Bitmap loadContentUriAndDecode(Context ctx, String uriStr) {
+        try (InputStream in = ctx.getContentResolver().openInputStream(android.net.Uri.parse(uriStr))) {
+            if (in == null) return null;
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n, total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > 1536 * 1024) return null;
+                bos.write(buf, 0, n);
+            }
+            byte[] bytes = bos.toByteArray();
+            if (bytes.length < 100) return null;
+            return decodeAndEnhance(bytes);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static Bitmap downloadAndDecode(String urlStr) {
@@ -475,9 +687,12 @@ final class TvChannelLogos {
             bmp = scaled;
         }
 
+        // Pure dark monochrome wordmarks (e.g., all-black HBO) -> crisp white.
+        // All other logos (ANTV, Indosiar, tvOne, RCTI, SCTV, MNCTV, Kompas TV, etc.) keep their
+        // original untouched transparent PNG pixels — dark colored ones adapt the card background
+        // instead of adding a white rectangular sticker behind the logo!
         int darkMode = classifyDarkness(bmp);
         if (darkMode == 1) {
-            // Pure dark monochrome wordmark (e.g. black HBO) -> crisp white
             Bitmap white = Bitmap.createBitmap(bmp.getWidth(), bmp.getHeight(), Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(white);
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -485,36 +700,50 @@ final class TvChannelLogos {
             c.drawBitmap(bmp, 0, 0, p);
             bmp.recycle();
             return white;
-        } else if (darkMode == 2) {
-            // Dark colored logo (e.g. dark-navy CNBC Indonesia, TVRI) -> subtle light-frosted pill so it pops on dark cards
-            int padX = Math.max(12, Math.round(bmp.getWidth() * 0.10f));
-            int padY = Math.max(7, Math.round(bmp.getHeight() * 0.12f));
-            int pw = Math.min(248, bmp.getWidth() + padX * 2);
-            int ph = Math.min(88, bmp.getHeight() + padY * 2);
-            Bitmap pill = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(pill);
-            Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-            bg.setColor(0xE8F2F6FC);
-            float rad = Math.min(14f, ph * 0.24f);
-            c.drawRoundRect(0, 0, pw, ph, rad, rad, bg);
-            float left = (pw - bmp.getWidth()) * 0.5f;
-            float top = (ph - bmp.getHeight()) * 0.5f;
-            Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            c.drawBitmap(bmp, left, top, imgPaint);
-            bmp.recycle();
-            return pill;
         }
         return bmp;
     }
 
+    private static LogoStyle analyzeLogoStyle(Bitmap bmp) {
+        int darkMode = classifyDarkness(bmp);
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        int stepX = Math.max(1, w / 24), stepY = Math.max(1, h / 14);
+        double rSum = 0, gSum = 0, bSum = 0, wSum = 0;
+        float[] hsv = new float[3];
+        for (int y = 0; y < h; y += stepY) {
+            for (int x = 0; x < w; x += stepX) {
+                int px = bmp.getPixel(x, y);
+                if (Color.alpha(px) < 110) continue;
+                int r = Color.red(px), g = Color.green(px), b = Color.blue(px);
+                Color.RGBToHSV(r, g, b, hsv);
+                if (hsv[1] < 0.20f || hsv[2] < 0.14f) continue;
+                double weight = hsv[1] * (0.4 + hsv[2]);
+                rSum += r * weight;
+                gSum += g * weight;
+                bSum += b * weight;
+                wSum += weight;
+            }
+        }
+        int accent = 0xFF38BDF8;
+        if (wSum > 0.5) {
+            accent = Color.rgb(
+                    Math.max(0, Math.min(255, (int) Math.round(rSum / wSum))),
+                    Math.max(0, Math.min(255, (int) Math.round(gSum / wSum))),
+                    Math.max(0, Math.min(255, (int) Math.round(bSum / wSum))));
+        }
+        return new LogoStyle(darkMode == 2, accent);
+    }
+
     /**
-     * Returns 0 = bright/opaque enough as-is, 1 = dark monochrome (tint white),
-     * 2 = dark colored on transparent background (needs light-frosted pill).
+     * Returns 0 = bright/high-contrast enough on dark card as-is,
+     * 1 = pure dark monochrome (tint crisp white),
+     * 2 = dark or deep-toned colored logo on transparent background (e.g. MNCTV, Kompas TV,
+     *     CNN Indonesia 2023 red, Nusantara TV navy, CNBC ID, SindoNews) -> adapt card to light frosted.
      */
     private static int classifyDarkness(Bitmap bmp) {
         int w = bmp.getWidth(), h = bmp.getHeight();
-        int stepX = Math.max(1, w / 20);
-        int stepY = Math.max(1, h / 12);
+        int stepX = Math.max(1, w / 36);
+        int stepY = Math.max(1, h / 20);
         long opaque = 0, total = 0, darkOpaque = 0;
         double sumLum = 0, sumSat = 0;
         for (int y = 0; y < h; y += stepY) {
@@ -538,7 +767,7 @@ final class TvChannelLogos {
         double avgSat = sumSat / opaque;
         double darkRatio = (double) darkOpaque / opaque;
         if (avgLum < 0.28 && avgSat < 0.22) return 1;
-        if (avgLum < 0.27 || (avgLum < 0.34 && darkRatio > 0.62)) return 2;
+        if (avgLum < 0.27 || (avgLum < 0.42 && darkRatio > 0.62)) return 2;
         return 0;
     }
 }

@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
     private static final int[] WP_INTERVALS = {5, 15, 30, 60, 360, 1440};
     private static final String[] WP_INTERVAL_LABELS = {"5 Menit", "15 Menit", "30 Menit", "1 Jam", "6 Jam", "24 Jam"};
     private EditText webUrlInput, ytInput, textSendInput, msgInput, locInput, appSearchInput;
-    private TextView lsBtn, bmkgBtn, ambBtn, acBtn, glassBtn, perfBtn, autoKbBtn, hwVolBtn, locBadge, locInfo, locAutoBtn, appCountTv;
+    private TextView lsBtn, bmkgBtn, ambBtn, acBtn, glassBtn, perfBtn, trimBtn, motionBtn, autoKbBtn, hwVolBtn, locBadge, locInfo, locAutoBtn, appCountTv;
     private boolean autoKbOn = true;
     private boolean hwVolOn = true;
     private String ssSaveMode = "hp"; // "hp", "both", "stb"
@@ -165,6 +165,8 @@ public class MainActivity extends Activity {
     private TextView ssOptHpBtn, ssOptBothBtn, ssOptStbBtn, ssModeBadge;
     private TextView castQualFastBtn, castQualHdBtn;
     private TextView castStopBanner;
+    private LinearLayout liveTvBar;
+    private TextView liveTvBarTitle;
     private LinearLayout npCard;
     private TextView npTitleTv, npSubTv, npBadgeTv, npPlayBtn, npMvBtn, npHubBtn;
     private boolean npHubOpenNow;
@@ -499,6 +501,11 @@ public class MainActivity extends Activity {
         castStopBanner.setOnClickListener(v -> { haptic(v); stopPhoneCast(); });
         castStopBanner.setVisibility(PhoneCastService.isCasting() ? View.VISIBLE : View.GONE);
         p.addView(castStopBanner, lpTop(dp(40), dp(8)));
+
+        // Dynamic Live TV Channel Switcher Shortcut (auto-visible when Sparkle TV / default TV app is active!)
+        liveTvBar = buildLiveTvBar();
+        liveTvBar.setVisibility(View.GONE);
+        p.addView(liveTvBar, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(8)));
 
         // Dynamic Now Playing Music Control Card (auto-visible when Now Playing Hub / music is active!)
         npCard = buildNowPlayingCard();
@@ -1013,6 +1020,10 @@ public class MainActivity extends Activity {
         ssActRow.addView(gpOpenBtn, gpolp);
         mediaUtilCard.addView(ssActRow, lpTop(dp(44), dp(8)));
 
+        TextView chListShortcut = pillBtn("📺 Daftar Seluruh Siaran TV (Ganti Channel)", BLUE_DIM, BLUE, BLUE, 12f);
+        chListShortcut.setOnClickListener(v -> { haptic(v); showTvChannelsDialog(); });
+        mediaUtilCard.addView(chListShortcut, lpTop(dp(42), dp(8)));
+
         mediaUtilCard.addView(sub("Lokasi Penyimpanan Screenshot"), lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(8)));
         LinearLayout ssModeRow = new LinearLayout(this);
         ssModeRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1305,6 +1316,8 @@ public class MainActivity extends Activity {
         acBtn = addToggleBtn(tg, 3, "AutoClean: —", "/api/autoclean_toggle");
         glassBtn = addToggleBtn(tg, 4, "Glass: —", "/api/glass_mode");
         perfBtn = addToggleBtn(tg, 5, "Performa: —", "/api/perf_mode");
+        trimBtn = addToggleBtn(tg, 6, "Trim RAM: —", "/api/auto_trim_toggle");
+        motionBtn = addToggleBtn(tg, 7, "Animasi: —", "/api/motion_toggle");
         sCard.addView(tg, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(4)));
 
         autoKbBtn = pillBtn("", BG, LINE, INK, 12f);
@@ -1842,6 +1855,8 @@ public class MainActivity extends Activity {
                     perfBtn.setBackground(rippleRect(pl ? GREEN_DIM : BG, dp(10), pl ? GREEN : LINE, dp(1)));
                     perfBtn.setTextColor(pl ? GREEN : INK);
                 }
+                setToggle(trimBtn, "Trim RAM", j.optBoolean("autoTrimRam", false));
+                setToggle(motionBtn, "Animasi", j.optBoolean("motionAnim", true));
                 boolean hasWp = j.optBoolean("hasWallpaper");
                 wpAutoOn = j.optBoolean("wpAuto");
                 wpIntervalMin = j.optInt("wpInterval", 30);
@@ -1895,6 +1910,7 @@ public class MainActivity extends Activity {
                     ambSecBtn.setText("Ambient Musik Now Playing Hub: " + aLbl);
                 }
                 syncNowPlayingCard(j);
+                syncLiveTvBar(j);
 
                 // Reminders list
                 remListBox.removeAllViews();
@@ -2377,6 +2393,235 @@ public class MainActivity extends Activity {
         Intent i = new Intent(this, GamepadActivity.class);
         i.putExtra(GamepadActivity.EXTRA_HOST, atv.getHost());
         startActivity(i);
+    }
+
+    private LinearLayout buildLiveTvBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), dp(9), dp(10), dp(9));
+        bar.setBackground(round(0xFF0E2233, dp(14), 0x8838BDF8, dp(1)));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        liveTvBarTitle = label("● Live TV Aktif", 12.5f, Typeface.BOLD, 0xFF7DD3FC);
+        liveTvBarTitle.setSingleLine(true);
+        liveTvBarTitle.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(liveTvBarTitle);
+        info.addView(label("Pilih & pindah siaran langsung dari HP", 11f, Typeface.NORMAL, MUTED));
+        bar.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btn = pillBtn("Daftar Siaran", 0x3338BDF8, 0xFF38BDF8, 0xFFE0F2FE, 11.5f);
+        btn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        btn.setOnClickListener(v -> { haptic(v); showTvChannelsDialog(); });
+        bar.addView(btn);
+        return bar;
+    }
+
+    private void syncLiveTvBar(JSONObject j) {
+        if (liveTvBar == null || j == null) return;
+        boolean open = j.optBoolean("liveTvOpen", false);
+        liveTvBar.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (open && liveTvBarTitle != null) {
+            String app = j.optString("liveTvApp", "").trim();
+            liveTvBarTitle.setText("● " + (app.isEmpty() ? "Live TV" : app) + " Aktif");
+        }
+    }
+
+    private void showTvChannelsDialog() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setBackgroundColor(SURF);
+        body.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+        TextView metaTv = label("Memuat Recent Channels TV...", 11.5f, Typeface.NORMAL, MUTED);
+        body.addView(metaTv);
+
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        EditText qEdit = inputBox("Cari channel atau acara EPG...");
+        searchRow.addView(qEdit, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        TextView refBtn = pillBtn("Segarkan", SURF2, LINE, INK, 11.5f);
+        refBtn.setPadding(dp(10), 0, dp(10), 0);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        rlp.setMarginStart(dp(6));
+        searchRow.addView(refBtn, rlp);
+        body.addView(searchRow, lpTop(dp(42), dp(8)));
+
+        ScrollView listScroll = new ScrollView(this);
+        LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listScroll.addView(listBox);
+        body.addView(listScroll, lpTop(dp(360), dp(8)));
+
+        TextView moreBtn = pillBtn("Muat Lainnya", SURF2, LINE, AMBER, 12f);
+        moreBtn.setVisibility(View.GONE);
+        body.addView(moreBtn, lpTop(dp(40), dp(8)));
+
+        final int[] offset = {0};
+        final Runnable[] searchDebounce = {null};
+        final Runnable[] loadFn = new Runnable[1];
+        final boolean[] forceRefreshNext = {false};
+
+        loadFn[0] = () -> {
+            final boolean isReset = (offset[0] == 0);
+            final boolean doRef = forceRefreshNext[0];
+            forceRefreshNext[0] = false;
+            String q = qEdit.getText().toString().trim();
+            if (isReset) {
+                listBox.removeAllViews();
+                listBox.addView(label("Memuat Recent Channels TV...", 12f, Typeface.NORMAL, MUTED));
+                moreBtn.setVisibility(View.GONE);
+            }
+            String ep = "/api/tv_channels?q=" + HttpBridge.enc(q)
+                    + "&offset=" + offset[0] + "&limit=40" + (doRef ? "&refresh=1" : "");
+            http.get(ep, (ok, j, msg) -> main.post(() -> {
+                if (!ok || j == null) {
+                    if (isReset) {
+                        listBox.removeAllViews();
+                        listBox.addView(label("Gagal memuat Recent Channels TV.", 12f, Typeface.NORMAL, RED));
+                    }
+                    return;
+                }
+                metaTv.setText(j.optString("source", "Recent Channels TV") + " · " + j.optInt("matched", 0) + " siaran");
+                if (isReset) listBox.removeAllViews();
+                JSONArray arr = j.optJSONArray("channels");
+                if (arr == null || arr.length() == 0) {
+                    if (isReset) listBox.addView(label("Belum ada Recent Channels yang cocok.", 12f, Typeface.NORMAL, MUTED));
+                    moreBtn.setVisibility(View.GONE);
+                    return;
+                }
+                offset[0] += arr.length();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject c = arr.optJSONObject(i);
+                    if (c == null) continue;
+                    final String cName = c.optString("name", "");
+                    final String cEpg = c.optString("epg", "").trim();
+                    final String cNext = c.optString("epgNext", "").trim();
+                    final int cProg = c.optInt("epgProgress", -1);
+                    final String cLogoUrl = c.optString("logoUrl", "").trim();
+                    final boolean lightBg = c.optBoolean("logoLightBg", false);
+                    final String cUri = c.optString("uri", "");
+                    final String cPkg = c.optString("pkg", "");
+                    final long cTifId = c.optLong("tifId", -1L);
+
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(10), dp(9), dp(10), dp(9));
+                    row.setBackground(rippleRect(BG, dp(12), LINE, dp(1)));
+
+                    // Adaptive logo container (soft frosted light box for dark logos like MNCTV/Kompas TV, dark glass otherwise)
+                    FrameLayout logoBox = new FrameLayout(this);
+                    logoBox.setPadding(dp(5), dp(4), dp(5), dp(4));
+                    logoBox.setBackground(round(lightBg ? 0xFFE6EFFB : 0xFF131E2E, dp(9),
+                            lightBg ? 0x5594A3B8 : 0x22FFFFFF, dp(1)));
+                    String fbTxt = cName.length() > 7 ? cName.substring(0, 7).toUpperCase(Locale.ROOT)
+                            : cName.toUpperCase(Locale.ROOT);
+                    TextView fbTv = label(fbTxt.isEmpty() ? "TV" : fbTxt, 9.5f, Typeface.BOLD,
+                            lightBg ? 0xFF0F172A : 0xFF7DD3FC);
+                    fbTv.setGravity(Gravity.CENTER);
+                    fbTv.setMaxLines(2);
+                    logoBox.addView(fbTv, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+                    ImageView logoIv = new ImageView(this);
+                    logoIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    logoIv.setVisibility(View.GONE);
+                    logoBox.addView(logoIv, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+                    row.addView(logoBox, new LinearLayout.LayoutParams(dp(60), dp(38)));
+                    if (!cLogoUrl.isEmpty()) {
+                        http.fetchChannelLogo(cLogoUrl, bmp -> main.post(() -> {
+                            if (bmp != null) {
+                                logoIv.setImageBitmap(bmp);
+                                logoIv.setVisibility(View.VISIBLE);
+                                fbTv.setVisibility(View.GONE);
+                            }
+                        }));
+                    }
+
+                    LinearLayout inf = new LinearLayout(this);
+                    inf.setOrientation(LinearLayout.VERTICAL);
+                    TextView nmTv = label(cName, 13.5f, Typeface.BOLD, INK);
+                    nmTv.setSingleLine(true); nmTv.setEllipsize(TextUtils.TruncateAt.END);
+                    inf.addView(nmTv);
+
+                    if (!cEpg.isEmpty()) {
+                        TextView epgTv = label("● " + cEpg, 11.5f, Typeface.BOLD, 0xFF7DD3FC);
+                        epgTv.setSingleLine(true); epgTv.setEllipsize(TextUtils.TruncateAt.END);
+                        inf.addView(epgTv, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(2)));
+                    } else {
+                        TextView subTv = label("Ketuk untuk pindah ke siaran ini", 11f, Typeface.NORMAL, MUTED);
+                        subTv.setSingleLine(true); subTv.setEllipsize(TextUtils.TruncateAt.END);
+                        inf.addView(subTv, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(2)));
+                    }
+
+                    if (!cNext.isEmpty()) {
+                        TextView nxTv = label("Berikutnya: " + cNext, 10.5f, Typeface.NORMAL, MUTED);
+                        nxTv.setSingleLine(true); nxTv.setEllipsize(TextUtils.TruncateAt.END);
+                        inf.addView(nxTv, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(1)));
+                    }
+
+                    if (cProg >= 0) {
+                        LinearLayout progTrack = new LinearLayout(this);
+                        progTrack.setOrientation(LinearLayout.HORIZONTAL);
+                        progTrack.setBackground(round(0x3394A3B8, dp(2), 0, 0));
+                        View fill = new View(this);
+                        fill.setBackground(round(0xFF38BDF8, dp(2), 0, 0));
+                        int pct = Math.max(3, Math.min(100, cProg));
+                        progTrack.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, pct));
+                        if (pct < 100) {
+                            progTrack.addView(new View(this),
+                                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 100 - pct));
+                        }
+                        inf.addView(progTrack, lpTop(dp(3), dp(5)));
+                    }
+
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    ilp.setMarginStart(dp(10));
+                    row.addView(inf, ilp);
+
+                    row.setOnClickListener(v -> {
+                        haptic(v);
+                        String pBody = "uri=" + HttpBridge.enc(cUri)
+                                + "&tifId=" + cTifId
+                                + "&pkg=" + HttpBridge.enc(cPkg)
+                                + "&title=" + HttpBridge.enc(cName);
+                        http.post("/api/tv_tune", pBody, (ok2, j2, m2) -> showToast(m2, !ok2));
+                    });
+                    listBox.addView(row, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(7)));
+                }
+                moreBtn.setVisibility(j.optBoolean("hasMore", false) ? View.VISIBLE : View.GONE);
+            }));
+        };
+
+        refBtn.setOnClickListener(v -> {
+            haptic(v);
+            offset[0] = 0;
+            forceRefreshNext[0] = true;
+            loadFn[0].run();
+        });
+        moreBtn.setOnClickListener(v -> { haptic(v); loadFn[0].run(); });
+        qEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (searchDebounce[0] != null) main.removeCallbacks(searchDebounce[0]);
+                searchDebounce[0] = () -> {
+                    offset[0] = 0;
+                    loadFn[0].run();
+                };
+                main.postDelayed(searchDebounce[0], 220L);
+            }
+        });
+
+        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Recent Channels TV")
+                .setView(body)
+                .setNegativeButton("Tutup", null)
+                .create();
+        dlg.show();
+        loadFn[0].run();
     }
 
     private LinearLayout buildNowPlayingCard() {

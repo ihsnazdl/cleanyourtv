@@ -101,6 +101,9 @@ final class TvWebRemoteServer {
 
     static void setActiveActivity(Activity a) {
         activeRef = new WeakReference<>(a);
+        if (a != null) {
+            HomeKeyService.setActiveForegroundPkg(a.getPackageName());
+        }
     }
 
     static void clearActiveActivity(Activity a) {
@@ -495,6 +498,16 @@ final class TvWebRemoteServer {
                 } else {
                     sendResponse(out, 404, "text/plain; charset=utf-8", "");
                 }
+            } else if ("/api/ch_logo".equals(path)) {
+                String chName = params.get("name");
+                LiveEpg epgInst = LiveEpg.latest();
+                String epgIc = epgInst != null ? epgInst.iconUrl(chName) : "";
+                byte[] png = TvChannelLogos.loadLogoPngBytes(appCtx, chName, epgIc);
+                if (png != null && png.length > 0) {
+                    sendBinary(out, 200, "image/png", png, "public, max-age=3600");
+                } else {
+                    sendResponse(out, 404, "text/plain; charset=utf-8", "");
+                }
             } else if ("/api/key".equals(path)) {
                 String codeStr = params.get("code");
                 JSONObject r = handleRemoteKeyJson(codeStr);
@@ -669,6 +682,26 @@ final class TvWebRemoteServer {
             } else if ("/api/gamepad".equals(path)) {
                 JSONObject r = handleGamepadKey(params.get("code"), params.get("action"));
                 sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
+            } else if ("/api/tv_channels".equals(path)) {
+                s.setSoTimeout(16_000);
+                String q = params.get("q");
+                String cat = params.get("cat");
+                int off = parseIntSafe(params.get("offset"), 0);
+                int lim = parseIntSafe(params.get("limit"), 60);
+                boolean ref = "1".equals(params.get("refresh"));
+                JSONObject r = ChannelAutoTuner.queryLiveChannelsJson(appCtx, q, cat, off, lim, ref);
+                sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
+            } else if ("/api/tv_tune".equals(path)) {
+                String uri = params.get("uri");
+                long tifId = -1L;
+                try {
+                    if (params.containsKey("tifId")) tifId = Long.parseLong(params.get("tifId").trim());
+                } catch (Throwable ignored) {}
+                String pkg = params.get("pkg");
+                String title = params.get("title");
+                ChannelAutoTuner.TuneResult tr = ChannelAutoTuner.tuneDirect(appCtx, uri, tifId, pkg, title);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", tr.ok).put("msg", tr.message).put("channel", tr.targetName).toString());
             } else if ("/api/boost".equals(path)) {
                 TvBooster.Result res = TvBooster.boost(appCtx);
                 boolean startedCache = HomeKeyService.startAllAppsCacheClean(res.freedRamMb, res.killedApps);
@@ -765,6 +798,18 @@ final class TvWebRemoteServer {
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         new JSONObject().put("ok", true).put("perfLite", next).put("perfLabel", lbl)
                                 .put("msg", "Mode Performa: " + lbl).toString());
+            } else if ("/api/auto_trim_toggle".equals(path)) {
+                boolean next = MemoryTrimPolicy.toggleAutoTrim(appCtx);
+                String lbl = MemoryTrimPolicy.label(appCtx);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("autoTrimRam", next).put("autoTrimLabel", lbl)
+                                .put("msg", "Trim RAM Otomatis: " + lbl).toString());
+            } else if ("/api/motion_toggle".equals(path)) {
+                boolean next = MotionFX.toggle(appCtx);
+                String lbl = MotionFX.label(appCtx);
+                sendResponse(out, 200, "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("motionAnim", next).put("motionLabel", lbl)
+                                .put("msg", "Animasi Transisi: " + lbl).toString());
             } else if ("/api/livescore_test".equals(path)) {
                 LiveScoreService.showTestPreview(appCtx);
                 sendResponse(out, 200, "application/json; charset=utf-8",
@@ -2311,6 +2356,10 @@ final class TvWebRemoteServer {
             o.put("glassLabel", GlassTheme.label(appCtx));
             o.put("perfLite", PerfMode.isLite(appCtx));
             o.put("perfLabel", PerfMode.label(appCtx));
+            o.put("autoTrimRam", MemoryTrimPolicy.isAutoTrimEnabled(appCtx));
+            o.put("autoTrimLabel", MemoryTrimPolicy.label(appCtx));
+            o.put("motionAnim", MotionFX.isEnabled(appCtx));
+            o.put("motionLabel", MotionFX.label(appCtx));
             o.put("bmkg", BmkgQuakeMonitor.isEnabled(appCtx));
             o.put("hasWallpaper", AutoWallpaperManager.hasCustomOrAuto(appCtx));
             o.put("wpAuto", AutoWallpaperManager.isAutoEnabled(appCtx));
@@ -2349,6 +2398,13 @@ final class TvWebRemoteServer {
             }
             o.put("reminders", rem);
             o.put("castActive", ScreenCastActivity.isActive());
+            Activity frontAct = activeRef.get();
+            boolean launcherInFront = frontAct != null && !frontAct.isFinishing()
+                    && (android.os.Build.VERSION.SDK_INT < 17 || !frontAct.isDestroyed());
+            String livePkg = launcherInFront ? "" : HomeKeyService.getForegroundLiveTvPkg(appCtx);
+            o.put("liveTvOpen", !livePkg.isEmpty());
+            o.put("liveTvPkg", livePkg);
+            o.put("liveTvApp", livePkg.isEmpty() ? "" : appLabelFor(livePkg));
             populateNowPlayingStatus(o);
             return o.toString();
         } catch (Throwable e) {
@@ -2965,6 +3021,32 @@ input::placeholder{color:var(--muted);opacity:.85}
 .np-extra{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
 .np-btn.sm{min-height:34px;font-size:11.5px}
 .np-btn.on{border-color:#38BDF8;color:#7DD3FC;background:rgba(56,189,248,.18)}
+/* Dynamic Live TV Channel Switcher Card & Modal */
+.tv-bar{display:none;margin:0 0 10px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,rgba(14,165,233,.20),rgba(99,102,241,.14));border:1px solid rgba(56,189,248,.48);align-items:center;justify-content:space-between;gap:10px}
+.tv-bar.open{display:flex}
+.tv-bar-info{min-width:0;flex:1}
+.tv-bar-title{font-size:12.5px;font-weight:800;color:#7DD3FC;display:flex;align-items:center;gap:6px}
+.tv-bar-dot{width:8px;height:8px;border-radius:50%;background:#38BDF8;box-shadow:0 0 8px #38BDF8;flex-shrink:0}
+.tv-bar-sub{font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tv-bar-btn{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid #38BDF8;background:rgba(56,189,248,.22);color:#E0F2FE;font-size:12px;font-weight:800;flex-shrink:0}
+.ch-cats{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px;scrollbar-width:none}
+.ch-cats::-webkit-scrollbar{display:none}
+.ch-cat{white-space:nowrap;min-height:32px;padding:4px 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:700;flex-shrink:0}
+.ch-cat.on{border-color:#38BDF8;background:rgba(56,189,248,.2);color:#7DD3FC}
+.ch-list{max-height:58vh;overflow-y:auto;display:flex;flex-direction:column;gap:7px;margin-top:8px}
+.ch-item{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-align:left;width:100%}
+.ch-item:hover,.ch-item:active{border-color:#38BDF8;background:rgba(56,189,248,.12)}
+.ch-logo{width:62px;height:40px;border-radius:9px;background:linear-gradient(135deg,#152336,#0D1522);border:1px solid rgba(255,255,255,.10);display:flex;align-items:center;justify-content:center;padding:4px 6px;flex-shrink:0;overflow:hidden;position:relative}
+.ch-logo.light{background:linear-gradient(135deg,rgba(236,244,254,.94),rgba(216,230,248,.90));border-color:rgba(148,163,184,.35)}
+.ch-logo img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.ch-logo .ch-fb{font-size:11px;font-weight:800;color:#7DD3FC;letter-spacing:.03em;text-align:center;line-height:1.1}
+.ch-logo.light .ch-fb{color:#0F172A}
+.ch-meta{min-width:0;flex:1}
+.ch-meta strong{display:block;font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-epg{display:block;font-size:11.5px;color:#7DD3FC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;font-weight:600}
+.ch-next{display:block;font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.ch-prog{height:3px;border-radius:3px;background:rgba(148,163,184,.22);margin-top:5px;overflow:hidden}
+.ch-prog i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#38BDF8,#22D3EE)}
 /* Quick Action Strip (Screenshot + Gamepad) */
 .quick-util{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
 .util-btn{min-height:42px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 10px}
@@ -3088,6 +3170,14 @@ input::placeholder{color:var(--muted);opacity:.85}
         <div class="quick-util" role="group" aria-label="Screenshot dan Gamepad">
           <button type="button" class="util-btn" id="ssQuickBtn" onclick="takeScreenshot()">&#128247; Screenshot TV</button>
           <button type="button" class="util-btn gp" onclick="openGamepad()">&#127918; Gamepad</button>
+        </div>
+
+        <div class="tv-bar" id="liveTvBar" aria-live="polite">
+          <div class="tv-bar-info">
+            <div class="tv-bar-title"><span class="tv-bar-dot" aria-hidden="true"></span><span id="liveTvAppLbl">Sparkle TV Aktif</span></div>
+            <div class="tv-bar-sub">Ketuk untuk pilih &amp; pindah siaran TV langsung</div>
+          </div>
+          <button type="button" class="tv-bar-btn" onclick="openTvChannels()">Daftar Siaran</button>
         </div>
 
         <div class="np-card" id="npCard" aria-live="polite">
@@ -3230,6 +3320,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn primary" onclick="takeScreenshot()">Ambil Screenshot TV</button>
             <button type="button" class="btn" onclick="openGamepad()">Buka Gamepad (Fullscreen)</button>
           </div>
+          <button type="button" class="btn" style="width:100%;margin-top:8px;border-color:rgba(56,189,248,.5);color:#7DD3FC" onclick="openTvChannels()">&#128250; Daftar Seluruh Siaran TV (Ganti Channel)</button>
           <p class="subhead" style="margin-top:10px">Opsi Penyimpanan Screenshot</p>
           <div class="ss-modes" role="group" aria-label="Lokasi simpan screenshot">
             <button type="button" class="btn active-state" id="ssOptHp" onclick="setSsMode('hp')">HP Saja</button>
@@ -3395,6 +3486,8 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn" id="acBtn" aria-pressed="false" onclick="post('/api/autoclean_toggle')">AutoClean: Memuat</button>
             <button type="button" class="btn" id="glassBtn" aria-pressed="false" onclick="post('/api/glass_mode')">Glass: Memuat</button>
             <button type="button" class="btn" id="perfBtn" aria-pressed="false" onclick="post('/api/perf_mode')">Performa: Memuat</button>
+            <button type="button" class="btn" id="trimBtn" aria-pressed="false" onclick="post('/api/auto_trim_toggle')">Trim RAM: Memuat</button>
+            <button type="button" class="btn" id="motionBtn" aria-pressed="true" onclick="post('/api/motion_toggle')">Animasi: Memuat</button>
             <button type="button" class="btn" id="autoKbBtn" aria-pressed="true" style="grid-column:1/-1" onclick="toggleAutoKb()">Auto Keyboard HP (Search TV): Aktif</button>
           </div>
           <p class="subhead">Sistem &amp; Tampilan</p>
@@ -3596,6 +3689,23 @@ input::placeholder{color:var(--muted);opacity:.85}
         <button type="button" class="btn" style="flex:1" onclick="closeKb()">Tutup</button>
       </div>
     </form>
+  </div>
+</div>
+<div class="sheet-bg" id="chBg" role="dialog" aria-modal="true" aria-labelledby="chTitle" onclick="if(event.target===this)closeTvChannels()">
+  <div class="sheet" style="max-width:520px">
+    <div class="sheet-head">
+      <h3 id="chTitle">Recent Channels TV</h3>
+      <button type="button" class="sheet-close" aria-label="Tutup" onclick="closeTvChannels()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="sheet-desc" id="chMeta">Ketuk channel untuk langsung berpindah siaran di TV.</p>
+    <div class="row">
+      <input id="chQ" type="search" autocomplete="off" placeholder="Cari channel atau acara EPG..." oninput="onChSearch()">
+      <button type="button" class="btn" style="padding:0 12px" onclick="loadTvChannels(true,true)">Segarkan</button>
+    </div>
+    <div class="ch-list" id="chList"><div class="state-msg">Memuat Recent Channels TV...</div></div>
+    <button type="button" class="btn" id="chMoreBtn" style="width:100%;margin-top:8px;display:none" onclick="loadTvChannels(false,false)">Muat Lainnya</button>
   </div>
 </div>
 <div class="gp-overlay" id="gpOverlay" role="dialog" aria-modal="true" aria-label="Gamepad TV Fullscreen">
@@ -3899,6 +4009,7 @@ function toggleMic(){
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){
     if(_gpOpen)closeGamepad();
+    if(document.getElementById('chBg')&&document.getElementById('chBg').classList.contains('open'))closeTvChannels();
     if(document.getElementById('cmdBg').classList.contains('open'))closeCmd();
     if(document.getElementById('pairBg').classList.contains('open'))closePair();
     if(document.getElementById('kbBg').classList.contains('open'))closeKb();
@@ -4057,6 +4168,71 @@ function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
 function med(c){post('/api/media','cmd='+encodeURIComponent(c),c!=='toggle_mv'&&c!=='close_hub'&&c!=='open_hub');}
 var _npHubOpen=false;
 function toggleNpHub(){med(_npHubOpen?'close_hub':'open_hub');}
+var _chOff=0,_chSearchTm=null,_chItems=[];
+function syncLiveTvBar(j){
+  var bar=document.getElementById('liveTvBar'),lbl=document.getElementById('liveTvAppLbl');
+  if(!bar)return;
+  var open=!!(j&&j.liveTvOpen);
+  bar.classList.toggle('open',open);
+  if(open&&lbl)lbl.textContent=(j.liveTvApp||'Live TV')+' Sedang Aktif';
+}
+function openTvChannels(){
+  var bg=document.getElementById('chBg');if(!bg)return;
+  bg.classList.add('open');
+  loadTvChannels(true,false);
+}
+function closeTvChannels(){
+  var bg=document.getElementById('chBg');if(bg)bg.classList.remove('open');
+}
+function onChSearch(){
+  clearTimeout(_chSearchTm);
+  _chSearchTm=setTimeout(function(){loadTvChannels(true,false);},200);
+}
+function onChLogoErr(img){
+  img.style.display='none';
+  if(img.nextElementSibling)img.nextElementSibling.style.display='block';
+}
+async function loadTvChannels(reset,refresh){
+  var box=document.getElementById('chList'),meta=document.getElementById('chMeta'),more=document.getElementById('chMoreBtn');
+  var q=(document.getElementById('chQ')?document.getElementById('chQ').value:'').trim();
+  if(reset){_chOff=0;_chItems=[];if(box)box.innerHTML='<div class="state-msg">Memuat Recent Channels TV...</div>';}
+  try{
+    var url='/api/tv_channels?q='+encodeURIComponent(q)+'&offset='+_chOff+'&limit=40'+(refresh?'&refresh=1':'');
+    var j=await fetchJson(url,{},10000);
+    if(!j||j.ok===false){if(box)box.innerHTML='<div class="state-msg err">Gagal memuat Recent Channels TV.</div>';return;}
+    var arr=j.channels||[];
+    if(reset)_chItems=arr.slice(); else _chItems=_chItems.concat(arr);
+    _chOff=_chItems.length;
+    if(meta)meta.textContent=(j.source||'Recent Channels TV')+' · '+j.matched+' siaran';
+    if(!_chItems.length){
+      if(box)box.innerHTML='<div class="state-msg">Belum ada Recent Channels yang cocok.</div>';
+    }else{
+      var h='';
+      _chItems.forEach(function(c,idx){
+        var nm=c.name||'Live TV';
+        var shortNm=nm.slice(0,8).toUpperCase();
+        var cls=c.logoLightBg?'ch-logo light':'ch-logo';
+        var logoHtml='<span class="'+cls+'">'+(c.logoUrl?('<img src="'+esc(c.logoUrl)+'" alt="" loading="lazy" onerror="onChLogoErr(this)"><span class="ch-fb" style="display:none">'+esc(shortNm)+'</span>'):('<span class="ch-fb">'+esc(shortNm)+'</span>'))+'</span>';
+        var epgHtml=c.epg?('<span class="ch-epg">&#9679; '+esc(c.epg)+'</span>'):'<span class="ch-next">Ketuk untuk pindah ke siaran ini</span>';
+        var nextHtml=c.epgNext?('<span class="ch-next">Berikutnya: '+esc(c.epgNext)+'</span>'):'';
+        var progHtml=(typeof c.epgProgress==='number'&&c.epgProgress>=0)?('<div class="ch-prog"><i style="width:'+Math.max(3,Math.min(100,c.epgProgress))+'%"></i></div>'):'';
+        h+='<button type="button" class="ch-item" onclick="tuneChannel('+idx+')">'+logoHtml+'<span class="ch-meta"><strong>'+esc(nm)+'</strong>'+epgHtml+nextHtml+progHtml+'</span></button>';
+      });
+      if(box)box.innerHTML=h;
+    }
+    if(more)more.style.display=j.hasMore?'inline-flex':'none';
+  }catch(e){
+    if(box&&reset)box.innerHTML='<div class="state-msg err">Gagal memuat Recent Channels. Periksa koneksi Wi-Fi.</div>';
+  }
+}
+function tuneChannel(idx){
+  var c=_chItems[idx];if(!c)return;
+  pulse();
+  var body='uri='+encodeURIComponent(c.uri||'')+'&tifId='+encodeURIComponent(c.tifId||-1)+'&pkg='+encodeURIComponent(c.pkg||'')+'&title='+encodeURIComponent(c.name||'');
+  fetchJson('/api/tv_tune',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body},6000)
+    .then(function(j){tip(j.msg||('Pindah ke '+c.name),j.ok===false);})
+    .catch(function(){tip('Gagal memindahkan channel TV.',true);});
+}
 function syncNowPlaying(j){
   var card=document.getElementById('npCard');if(!card)return;
   var open=!!(j&&j.nowPlayingHubOpen),act=!!(j&&(j.nowPlayingHubOpen||j.nowPlayingActive));
@@ -4415,6 +4591,8 @@ async function load(force){
     if(gb){var dg=!!j.darkGlass;gb.textContent='Glass: '+(j.glassLabel||(dg?'Dark Glass':'Light Glass'));gb.classList.toggle('active-state',dg);gb.setAttribute('aria-pressed',dg?'true':'false');}
     var pb=document.getElementById('perfBtn');
     if(pb){var pl=!!j.perfLite;pb.textContent='Performa: '+(j.perfLabel||(pl?'Lite (Ringan)':'Regular'));pb.classList.toggle('active-state',pl);pb.setAttribute('aria-pressed',pl?'true':'false');}
+    setToggle('trimBtn','Trim RAM',!!j.autoTrimRam);
+    setToggle('motionBtn','Animasi',j.motionAnim!==false);
     window._wpAuto=!!j.wpAuto;
     setToggle('wpAutoBtn','Auto Wallpaper',!!j.wpAuto);
     var wiv=document.getElementById('wpIvSel');if(wiv&&j.wpInterval)wiv.value=String(j.wpInterval);
@@ -4455,6 +4633,7 @@ async function load(force){
     var pmSel=document.getElementById('preMinSel');
     if(pmSel&&typeof j.preReminderMin==='number')pmSel.value=String(j.preReminderMin);
     syncNowPlaying(j);
+    syncLiveTvBar(j);
     syncBootSelect();
     var arr=j.reminders||[];
     if(!arr.length){rems.innerHTML='<div class="state-msg">Belum ada pengingat tayangan. Tambahkan lewat kolom di atas.</div>';}

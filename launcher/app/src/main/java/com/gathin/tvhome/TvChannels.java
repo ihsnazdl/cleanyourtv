@@ -913,8 +913,11 @@ final class TvChannels {
         }
 
         fallbackTitle.setText(p.title.isEmpty() ? p.pkg : p.title);
+        fallbackTitle.setTextColor(0xFFFFFFFF);
+        if (fallbackEpg != null) fallbackEpg.setTextColor(0xEBFFFFFF);
         if (SPARKLE_PKG.equals(p.pkg) && channelLogo != null) {
-            channelLogos.bind(channelLogo, fallbackTitle, p.title, p.posterUri, liveEpg.iconUrl(p.title));
+            channelLogos.bind(channelLogo, fallbackTitle, fallback, fallbackBadge, fallbackEpg,
+                    p.title, p.posterUri, liveEpg.iconUrl(p.title));
         } else {
             if (channelLogo != null) {
                 channelLogo.setTag(null);
@@ -1035,6 +1038,10 @@ final class TvChannels {
     }
 
     static void openProgram(Context ctx, Program p) {
+        openProgram(ctx, p, null);
+    }
+
+    static void openProgram(Context ctx, Program p, View sourceCard) {
         try {
             if (p.intentUri != null && !p.intentUri.isEmpty()) {
                 Intent intent;
@@ -1045,7 +1052,7 @@ final class TvChannels {
                     if (!p.pkg.isEmpty()) intent.setPackage(p.pkg);
                 }
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(intent);
+                MotionFX.openApp(ctx, intent, sourceCard, null);
                 return;
             }
         } catch (Throwable ignored) {
@@ -1055,7 +1062,7 @@ final class TvChannels {
             if (fallback == null) fallback = ctx.getPackageManager().getLaunchIntentForPackage(p.pkg);
             if (fallback != null) {
                 fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(fallback);
+                MotionFX.openApp(ctx, fallback, sourceCard, null);
                 return;
             }
         } catch (Throwable ignored) {
@@ -1201,7 +1208,7 @@ final class TvChannels {
                 h.card.setTranslationZ(0f);
                 h.title.setTextColor(0xE0FFFFFF);
             }
-            h.card.setOnClickListener(v -> openProgram(v.getContext(), p));
+            h.card.setOnClickListener(v -> openProgram(v.getContext(), p, v));
             h.card.setOnLongClickListener(v -> {
                 if (channelIndex == -1 && nav != null) {
                     nav.onProgramLongClick(channelIndex, p);

@@ -15,11 +15,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Resolves and tunes live TV channels (Sparkle TV / Android TV TvProvider) or launches
@@ -533,5 +535,255 @@ final class ChannelAutoTuner {
     private static long safeLong(Cursor c, String col) {
         int i = c.getColumnIndex(col);
         return (i < 0 || c.isNull(i)) ? 0L : c.getLong(i);
+    }
+
+    // ---- Full Live TV Channel Directory for Web & APK Remote Quick Switcher ----
+    static final class LiveChannelItem {
+        final String num;
+        final int numInt;
+        final String name;
+        final String nameLower;
+        final String category;
+        final String pkg;
+        final String uri;
+        final long tifId;
+        final long watchedMs;
+
+        LiveChannelItem(String num, String name, String category, String pkg, String uri, long tifId, long watchedMs) {
+            this.num = num == null ? "" : num.trim();
+            int ni = Integer.MAX_VALUE;
+            try { if (!this.num.isEmpty()) ni = Integer.parseInt(this.num.replaceAll("[^0-9]", "")); } catch (Throwable ignored) {}
+            this.numInt = ni;
+            this.name = name == null ? "" : name.trim();
+            this.nameLower = this.name.toLowerCase(Locale.ROOT);
+            this.category = category == null ? "" : category.trim();
+            this.pkg = pkg == null ? "" : pkg.trim();
+            this.uri = uri == null ? "" : uri.trim();
+            this.tifId = tifId;
+            this.watchedMs = watchedMs;
+        }
+    }
+
+    private static final Object LIVE_CACHE_LOCK = new Object();
+    private static java.lang.ref.SoftReference<List<LiveChannelItem>> liveCacheRef =
+            new java.lang.ref.SoftReference<>(null);
+    private static long liveCacheAtMs;
+    private static String liveCacheSource = "";
+    private static List<String> liveTopCategories = new ArrayList<>();
+    private static final long LIVE_CACHE_TTL_MS = 5L * 60_000L;
+
+    static List<LiveChannelItem> getAllLiveChannels(Context ctx, boolean forceRefresh) {
+        synchronized (LIVE_CACHE_LOCK) {
+            long now = System.currentTimeMillis();
+            List<LiveChannelItem> cached = liveCacheRef.get();
+            if (!forceRefresh && cached != null && !cached.isEmpty() && (now - liveCacheAtMs) < LIVE_CACHE_TTL_MS) {
+                return cached;
+            }
+            List<LiveChannelItem> built = loadAllLiveChannelsFresh(ctx.getApplicationContext());
+            liveCacheRef = new java.lang.ref.SoftReference<>(built);
+            liveCacheAtMs = now;
+            return built;
+        }
+    }
+
+    private static List<LiveChannelItem> loadAllLiveChannelsFresh(Context ctx) {
+        List<LiveChannelItem> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        String srcLabel = "";
+
+        // 1. Primary: Sparkle TV Recent Channels (EXACT same list & recency order as Home Screen Recent Channels!)
+        List<RecentRow> sparkleRows = new ArrayList<>();
+        ContentResolver cr = ctx.getContentResolver();
+        try (Cursor c = cr.query(PROGRAMS_URI,
+                new String[]{"_id", "package_name", "title", "short_description", "episode_title", "intent_uri", "weight"},
+                null, null, null)) {
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String pkg = safe(c, "package_name");
+                    if (!SPARKLE_PKG.equals(pkg)) continue;
+                    String title = safe(c, "title");
+                    String intentUri = safe(c, "intent_uri");
+                    if (title.isEmpty() || intentUri.isEmpty()) continue;
+                    String ep = safe(c, "episode_title");
+                    String sd = safe(c, "short_description");
+                    String rawEpg = !ep.isEmpty() ? ep : sd;
+                    sparkleRows.add(new RecentRow(safeLong(c, "_id"), safeInt(c, "weight"),
+                            title, rawEpg, pkg, intentUri));
+                }
+            }
+        } catch (Throwable ignored) {}
+        java.util.Collections.sort(sparkleRows, (a, b) -> {
+            int cmp = Integer.compare(b.weight, a.weight);
+            return cmp != 0 ? cmp : Long.compare(b.id, a.id);
+        });
+        int idx = 1;
+        for (RecentRow r : sparkleRows) {
+            String k = normalize(r.title);
+            if (k.isEmpty()) k = r.intentUri;
+            if (!seen.add(k)) continue;
+            out.add(new LiveChannelItem(String.valueOf(idx++), r.title, r.epg, r.pkg, r.intentUri, -1L, r.weight));
+            if (out.size() >= 30) break;
+        }
+        // Merge persisted Sparkle recent history (same SharedPreferences used by TvChannels)
+        try {
+            String saved = ctx.getSharedPreferences("sparkle_recent_history", Context.MODE_PRIVATE)
+                    .getString("items_v1", "");
+            if (saved != null && !saved.isEmpty()) {
+                JSONArray arr = new JSONArray(saved);
+                for (int i = 0; i < arr.length() && out.size() < 30; i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String t = o.optString("t", "").trim();
+                    String uri = o.optString("i", "").trim();
+                    if (t.isEmpty() || uri.isEmpty()) continue;
+                    String k = normalize(t);
+                    if (k.isEmpty()) k = uri;
+                    if (!seen.add(k)) continue;
+                    out.add(new LiveChannelItem(String.valueOf(idx++), t, "", SPARKLE_PKG, uri, -1L, 1L));
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (!out.isEmpty()) srcLabel = "Recent Channels · Sparkle TV";
+
+        // 2. Fallback for other TVs/STBs without Sparkle TV: other Live TV preview_program or Android TV TIF channels
+        if (out.isEmpty()) {
+            try (Cursor c = cr.query(CHANNELS_URI,
+                    new String[]{"_id", "package_name", "display_number", "display_name", "type"},
+                    null, null, null)) {
+                if (c != null) {
+                    while (c.moveToNext() && out.size() < 40) {
+                        String type = safe(c, "type");
+                        if ("TYPE_PREVIEW".equals(type)) continue;
+                        long id = safeLong(c, "_id");
+                        String pkg = safe(c, "package_name");
+                        String num = safe(c, "display_number");
+                        String name = safe(c, "display_name");
+                        if (id <= 0 || name.isEmpty()) continue;
+                        String k = "tif:" + id;
+                        if (!seen.add(k)) continue;
+                        out.add(new LiveChannelItem(num.isEmpty() ? String.valueOf(idx++) : num,
+                                name, "", pkg, "", id, 0L));
+                    }
+                    if (!out.isEmpty()) srcLabel = "Android Live TV";
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        liveTopCategories = new ArrayList<>();
+        liveCacheSource = srcLabel.isEmpty() ? "Recent Channels TV" : srcLabel;
+        return out;
+    }
+
+    private static final class RecentRow {
+        final long id;
+        final int weight;
+        final String title;
+        final String epg;
+        final String pkg;
+        final String intentUri;
+        RecentRow(long id, int weight, String title, String epg, String pkg, String intentUri) {
+            this.id = id;
+            this.weight = weight;
+            this.title = title;
+            this.epg = epg;
+            this.pkg = pkg;
+            this.intentUri = intentUri;
+        }
+    }
+
+    private static int safeInt(Cursor c, String col) {
+        int i = c.getColumnIndex(col);
+        return (i < 0 || c.isNull(i)) ? 0 : c.getInt(i);
+    }
+
+    static JSONObject queryLiveChannelsJson(Context ctx, String query, String category, int offset, int limit, boolean refresh) {
+        JSONObject res = new JSONObject();
+        try {
+            // Always load fresh Recent Channels (takes <10ms from TvProvider + SharedPreferences)
+            List<LiveChannelItem> all = loadAllLiveChannelsFresh(ctx.getApplicationContext());
+            LiveEpg epgEngine = LiveEpg.latest();
+            String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+            int off = Math.max(0, offset);
+            int lim = Math.max(10, Math.min(60, limit));
+
+            List<JSONObject> enriched = new ArrayList<>();
+            for (LiveChannelItem it : all) {
+                String curEpg = it.category == null ? "" : it.category.trim();
+                String nextEpg = "";
+                int progPct = -1;
+                if (epgEngine != null) {
+                    if (curEpg.isEmpty()) {
+                        curEpg = epgEngine.currentShow(it.name);
+                    }
+                    float pr = epgEngine.currentProgress(it.name);
+                    if (pr >= 0f) progPct = Math.round(pr * 100f);
+                    List<LiveEpg.ShowSlot> up = epgEngine.upcomingShows(it.name, 2);
+                    for (LiveEpg.ShowSlot sl : up) {
+                        if (!sl.isLive && sl.title != null && !sl.title.isEmpty()) {
+                            nextEpg = sl.timeLabel + " · " + sl.title;
+                            break;
+                        }
+                    }
+                }
+                if (!q.isEmpty()) {
+                    boolean matchName = it.nameLower.contains(q);
+                    boolean matchNum = !it.num.isEmpty() && it.num.equals(q);
+                    boolean matchEpg = !curEpg.isEmpty() && curEpg.toLowerCase(Locale.ROOT).contains(q);
+                    if (!matchName && !matchNum && !matchEpg) continue;
+                }
+                String logoUrl = "/api/ch_logo?name=" + java.net.URLEncoder.encode(it.name, "UTF-8");
+                boolean lightBg = TvChannelLogos.isLightBgNeeded(ctx, it.name);
+                enriched.add(new JSONObject()
+                        .put("num", it.num)
+                        .put("name", it.name)
+                        .put("cat", "Recent Channels")
+                        .put("epg", curEpg)
+                        .put("epgNext", nextEpg)
+                        .put("epgProgress", progPct)
+                        .put("logoUrl", logoUrl)
+                        .put("logoLightBg", lightBg)
+                        .put("pkg", it.pkg)
+                        .put("uri", it.uri)
+                        .put("tifId", it.tifId)
+                        .put("watched", true));
+            }
+
+            int totalMatched = enriched.size();
+            int end = Math.min(totalMatched, off + lim);
+            JSONArray arr = new JSONArray();
+            for (int i = off; i < end; i++) arr.put(enriched.get(i));
+            res.put("ok", true)
+                    .put("total", all.size())
+                    .put("matched", totalMatched)
+                    .put("offset", off)
+                    .put("hasMore", end < totalMatched)
+                    .put("source", liveCacheSource)
+                    .put("categories", new JSONArray())
+                    .put("channels", arr);
+        } catch (Throwable t) {
+            try {
+                res.put("ok", false).put("msg", "Gagal memuat daftar channel TV").put("channels", new JSONArray());
+            } catch (Throwable ignored) {}
+        }
+        return res;
+    }
+
+    static TuneResult tuneDirect(Context ctx, String uri, long tifId, String pkg, String title) {
+        if (ctx == null) return new TuneResult(false, false, "", "Context kosong");
+        Context appCtx = ctx.getApplicationContext();
+        String cleanTitle = title == null ? "" : title.trim();
+        String cleanUri = uri == null ? "" : uri.trim();
+        String cleanPkg = pkg == null ? "" : pkg.trim();
+        if (!cleanUri.isEmpty() || tifId > 0L) {
+            ChannelEntry e = new ChannelEntry(cleanTitle, cleanPkg, cleanUri, tifId);
+            if (launchChannelEntry(appCtx, e)) {
+                return new TuneResult(true, true, cleanTitle,
+                        "Pindah ke " + (cleanTitle.isEmpty() ? "channel TV" : cleanTitle));
+            }
+        }
+        if (!cleanTitle.isEmpty()) {
+            return tune(appCtx, cleanTitle);
+        }
+        return new TuneResult(false, false, "", "Channel tidak valid");
     }
 }

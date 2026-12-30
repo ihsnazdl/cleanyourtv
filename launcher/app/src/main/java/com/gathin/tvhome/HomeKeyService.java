@@ -352,6 +352,97 @@ public class HomeKeyService extends AccessibilityService {
         return true;
     }
 
+    private static volatile String activeForegroundPkg = "";
+
+    static void setActiveForegroundPkg(String pkg) {
+        if (pkg != null && !pkg.isEmpty()) activeForegroundPkg = pkg;
+    }
+
+    static String getActiveForegroundPkg() {
+        return activeForegroundPkg == null ? "" : activeForegroundPkg;
+    }
+
+    static boolean isLiveTvAppForeground(Context ctx) {
+        return !getForegroundLiveTvPkg(ctx).isEmpty();
+    }
+
+    static String getForegroundLiveTvPkg(Context ctx) {
+        String p = activeForegroundPkg;
+        HomeKeyService svc = running;
+        if (svc != null) {
+            android.view.accessibility.AccessibilityNodeInfo root = null;
+            try {
+                root = svc.getRootInActiveWindow();
+                if (root != null && root.getPackageName() != null) {
+                    String rp = root.getPackageName().toString();
+                    if (!rp.isEmpty() && !"com.android.systemui".equals(rp) && !"android".equals(rp)
+                            && !rp.contains("inputmethod") && !rp.contains("keyboard") && !rp.contains("gboard")) {
+                        if (isKnownLiveTvPkg(ctx, rp)) {
+                            activeForegroundPkg = rp;
+                            return rp;
+                        }
+                        if (!rp.equals(p)) {
+                            activeForegroundPkg = rp;
+                            return "";
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (root != null) {
+                    try { root.recycle(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        if (p == null || p.isEmpty()) return "";
+        if (isKnownLiveTvPkg(ctx, p)) return p;
+        return "";
+    }
+
+    static boolean isKnownLiveTvPkg(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if ("se.hedekonsult.sparkle".equals(pkg)
+                || "studio.scillarium.ottnavigator".equals(pkg)
+                || "ar.tvplayer.tv".equals(pkg)
+                || "com.televizo.app".equals(pkg)
+                || "com.google.android.tv".equals(pkg)
+                || "com.android.tv".equals(pkg)
+                || "com.hisense.tv.live".equals(pkg)
+                || "com.tcl.tv".equals(pkg)
+                || "com.sony.dtv.tvx".equals(pkg)
+                || "com.xiaomi.tv.live".equals(pkg)
+                || "com.mediatek.wwtv.tvcenter".equals(pkg)
+                || "com.amlogic.dtvplayer".equals(pkg)
+                || "com.skyworth.tv".equals(pkg)
+                || "com.realtek.tv".equals(pkg)
+                || "com.nst.iptvsmarterstvbox".equals(pkg)
+                || "org.dtvkit.inputsource".equals(pkg)) {
+            return true;
+        }
+        try {
+            if (ctx != null) {
+                Config cfg = Config.load(ctx.getApplicationContext());
+                if (cfg != null && cfg.liveTvPackage != null && cfg.liveTvPackage.equals(pkg)) {
+                    return true;
+                }
+                android.media.tv.TvInputManager tim =
+                        (android.media.tv.TvInputManager) ctx.getSystemService(Context.TV_INPUT_SERVICE);
+                if (tim != null) {
+                    java.util.List<android.media.tv.TvInputInfo> inputs = tim.getTvInputList();
+                    if (inputs != null) {
+                        for (android.media.tv.TvInputInfo ti : inputs) {
+                            if (ti != null && ti.getServiceInfo() != null
+                                    && pkg.equals(ti.getServiceInfo().packageName)) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     /** Unbound by Android: the user turned the helper off, so Home doesn't put it back (ServiceRepair). */
     @Override
     public boolean onUnbind(Intent intent) {
@@ -372,15 +463,20 @@ public class HomeKeyService extends AccessibilityService {
             scheduleInputFocusProbe(et == AccessibilityEvent.TYPE_VIEW_CLICKED);
         }
         if (et != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        // app_keys "front:" entries: only activities count, so a toast or the volume bar doesn't change the app in front.
-        if ((!frontAppKeys.isEmpty() || !frontAppScancodes.isEmpty())
-                && event.getPackageName() != null && event.getClassName() != null) {
-            try {
-                ComponentName window = new ComponentName(event.getPackageName().toString(), event.getClassName().toString());
-                getPackageManager().getActivityInfo(window, 0);
-                RemoteKeys.frontPackage = window.getPackageName();
-            } catch (PackageManager.NameNotFoundException notAnActivity) {
-                // a dialog, panel or overlay: the app under it is still in front
+        // Track real foreground Activity package (ignoring toasts, volume bars, and transient system overlays)
+        if (event.getPackageName() != null && event.getClassName() != null) {
+            String ep = event.getPackageName().toString();
+            String ec = event.getClassName().toString();
+            if (!"com.android.systemui".equals(ep) && !"android".equals(ep)) {
+                try {
+                    getPackageManager().getActivityInfo(new ComponentName(ep, ec), 0);
+                    activeForegroundPkg = ep;
+                    if (!frontAppKeys.isEmpty() || !frontAppScancodes.isEmpty()) {
+                        RemoteKeys.frontPackage = ep;
+                    }
+                } catch (PackageManager.NameNotFoundException notAnActivity) {
+                    // dialog/panel/toast overlay: keep underlying app
+                }
             }
         }
         // power_on_home: the firmware opened Live TV by itself at power-on, before anyone pressed a key.

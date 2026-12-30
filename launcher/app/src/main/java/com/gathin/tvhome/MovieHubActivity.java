@@ -1740,4 +1740,10 @@ public class MovieHubActivity extends Activity {
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionFX.finishHub(this);
+    }
 }

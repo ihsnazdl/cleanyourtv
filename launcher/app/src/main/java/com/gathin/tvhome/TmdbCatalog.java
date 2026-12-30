@@ -314,6 +314,10 @@ final class TmdbCatalog {
         loadHighlightsFromDisk();
     }
 
+    void clearMemory() {
+        mem.evictAll();
+    }
+
     List<Item> highlightsSnapshot() {
         return cachedHighlights;
     }

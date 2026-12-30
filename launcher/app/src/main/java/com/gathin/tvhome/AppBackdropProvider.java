@@ -152,6 +152,10 @@ final class AppBackdropProvider {
         }
     }
 
+    void clearMemory() {
+        memCache.evictAll();
+    }
+
     void shutdown() {
         io.shutdownNow();
         memCache.evictAll();

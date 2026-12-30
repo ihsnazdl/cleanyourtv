@@ -342,6 +342,10 @@ final class LiveEpg {
         latestInstance = this;
     }
 
+    static LiveEpg latest() {
+        return latestInstance;
+    }
+
     static List<ChannelGuide> guideSnapshot() {
         List<ChannelGuide> out = new ArrayList<>();
         LiveEpg inst = latestInstance;

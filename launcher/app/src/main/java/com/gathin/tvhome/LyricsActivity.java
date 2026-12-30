@@ -3379,4 +3379,10 @@ public class LyricsActivity extends Activity {
             }
         }
     }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionFX.finishHub(this);
+    }
 }

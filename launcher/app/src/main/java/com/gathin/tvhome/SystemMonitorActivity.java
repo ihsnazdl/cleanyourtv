@@ -1199,4 +1199,10 @@ public final class SystemMonitorActivity extends Activity {
         }
         return super.onKeyDown(keyCode, event);
     }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionFX.finishHub(this);
+    }
 }
