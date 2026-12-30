@@ -1319,17 +1319,19 @@ final class TvWebRemoteServer {
                     ((MainActivity) act).openControlCenterFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "Control Center");
                 }
-                launchTarget("_home");
-                return out.put("ok", true).put("mode", "global").put("msg", "Beranda");
+                boolean ok = launchHomeRemoteAction("CC");
+                return out.put("ok", ok).put("mode", "home_action")
+                        .put("msg", ok ? "Membuka Control Center..." : "Gagal membuka Control Center");
             }
             if ("LAUNCHER_MENU".equals(c)) {
                 Activity act = activeRef.get();
                 if (act instanceof MainActivity && !act.isFinishing()) {
                     ((MainActivity) act).openLauncherMenuFromRemote();
-                    return out.put("ok", true).put("mode", "direct").put("msg", "Menu Launcher");
+                    return out.put("ok", true).put("mode", "direct").put("msg", "Menu Home");
                 }
-                launchTarget("_launcher_settings");
-                return out.put("ok", true).put("mode", "global").put("msg", "Setelan Launcher");
+                boolean ok = launchHomeRemoteAction("LAUNCHER_MENU");
+                return out.put("ok", ok).put("mode", "home_action")
+                        .put("msg", ok ? "Membuka Menu Home..." : "Gagal membuka Menu Home");
             }
             if ("APP_LIBRARY".equals(c)) {
                 Activity act = activeRef.get();
@@ -1337,8 +1339,9 @@ final class TvWebRemoteServer {
                     ((MainActivity) act).openAppLibraryFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "Pustaka Aplikasi");
                 }
-                launchTarget("_home");
-                return out.put("ok", true).put("mode", "global").put("msg", "Beranda");
+                boolean ok = launchHomeRemoteAction("APP_LIBRARY");
+                return out.put("ok", ok).put("mode", "home_action")
+                        .put("msg", ok ? "Membuka Pustaka Aplikasi..." : "Gagal membuka Pustaka Aplikasi");
             }
             if ("QR_DIALOG".equals(c)) {
                 Activity act = activeRef.get();
@@ -1346,7 +1349,9 @@ final class TvWebRemoteServer {
                     ((MainActivity) act).showQrRemoteFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "QR Remote Web");
                 }
-                return out.put("ok", false).put("mode", "none").put("msg", "Buka Beranda dulu");
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_QR);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "QR Remote Web" : "Gagal membuka QR Remote");
             }
             if ("SPEED_TEST".equals(c)) {
                 Activity act = activeRef.get();
@@ -1354,7 +1359,9 @@ final class TvWebRemoteServer {
                     ((MainActivity) act).showSpeedTestFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "Menjalankan Speed Test TV...");
                 }
-                return out.put("ok", false).put("mode", "none").put("msg", "Buka Beranda dulu");
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_SPEED_TEST);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "Menjalankan Speed Test TV..." : "Gagal membuka Speed Test");
             }
             if ("POPUP_DURATIONS".equals(c)) {
                 Activity act = activeRef.get();
@@ -1362,7 +1369,9 @@ final class TvWebRemoteServer {
                     ((MainActivity) act).openPopupDurationsFromRemote();
                     return out.put("ok", true).put("mode", "direct").put("msg", "Membuka Popup & Slide di TV...");
                 }
-                return out.put("ok", false).put("mode", "none").put("msg", "Buka Beranda dulu");
+                boolean ok = RemoteDialogHostActivity.launch(appCtx, RemoteDialogHostActivity.MODE_POPUP_DURATIONS);
+                return out.put("ok", ok).put("mode", "floating")
+                        .put("msg", ok ? "Membuka Popup & Slide di TV..." : "Gagal membuka Popup & Slide");
             }
 
             int keyCode = mapKeyCode(c);
@@ -2488,6 +2497,20 @@ final class TvWebRemoteServer {
             if (title != null) i.putExtra(LyricsActivity.EXTRA_TITLE, title);
             if (artist != null) i.putExtra(LyricsActivity.EXTRA_ARTIST, artist);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            appCtx.startActivity(i);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean launchHomeRemoteAction(String action) {
+        try {
+            Intent i = new Intent(appCtx, MainActivity.class);
+            i.putExtra(MainActivity.EXTRA_REMOTE_ACTION, action);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             appCtx.startActivity(i);
             return true;
         } catch (Throwable ignored) {

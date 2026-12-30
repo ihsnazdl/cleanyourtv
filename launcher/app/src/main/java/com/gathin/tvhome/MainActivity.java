@@ -2238,6 +2238,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         // Not after recreate(): the launch intent survives it and would open the settings again.
         if (savedInstanceState == null && !openLauncherSettingsIfAsked(getIntent()) && !openLibraryIfAsked(getIntent())) {
+            captureRemoteAction(getIntent());
             openInputsIfAsked(getIntent());
         }
     }
@@ -2320,7 +2321,35 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * never comes this way, so returning to the app you left from is unchanged (#118).
      */
     static final String EXTRA_ASSIST_QUERY = "extra_assist_query";
+    static final String EXTRA_REMOTE_ACTION = "extra_remote_action";
     private String pendingAssistQuery = null;
+    private String pendingRemoteAction = null;
+
+    private boolean captureRemoteAction(Intent intent) {
+        if (intent == null || !intent.hasExtra(EXTRA_REMOTE_ACTION)) return false;
+        String act = intent.getStringExtra(EXTRA_REMOTE_ACTION);
+        setIntent(new Intent(Intent.ACTION_MAIN));
+        if (act == null || act.trim().isEmpty()) return false;
+        pendingRemoteAction = act.trim();
+        return true;
+    }
+
+    private void runPendingRemoteAction() {
+        final String action = pendingRemoteAction;
+        if (action == null) return;
+        pendingRemoteAction = null;
+        if (root == null) return;
+        root.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || !inFront) return;
+            if ("CC".equals(action)) {
+                if (controlCenter != null && !controlCenter.isOpen()) openControlCenter();
+            } else if ("LAUNCHER_MENU".equals(action)) {
+                openLauncherMenuFromRemote();
+            } else if ("APP_LIBRARY".equals(action)) {
+                openAppLibraryFromRemote();
+            }
+        }, 160L);
+    }
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -2331,6 +2360,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 runAssistantQueryFromRemote(q.trim());
                 return;
             }
+        }
+        if (captureRemoteAction(intent)) {
+            if (inFront && resumed) runPendingRemoteAction();
+            return;
         }
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openLibraryIfAsked(intent)) return;
@@ -2465,6 +2498,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 lastPetalShower = today;
                 handler.postDelayed(this::playPetalShower, 450);
             }
+        }
+        if (pendingRemoteAction != null) {
+            runPendingRemoteAction();
         }
     }
 
@@ -5187,43 +5223,57 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void showWebRemoteDialog() {
-        String url = TvWebRemoteServer.localUrl(this);
+        showWebRemoteDialog(this, null);
+    }
 
-        LinearLayout box = new LinearLayout(this);
+    static android.app.Dialog showWebRemoteDialog(Activity act, Runnable onDismiss) {
+        if (act == null || act.isFinishing()) return null;
+        float d = act.getResources().getDisplayMetrics().density;
+        String url = TvWebRemoteServer.localUrl(act);
+
+        LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        int pad = Math.round(22 * density);
+        int pad = Math.round(22 * d);
         box.setPadding(pad, pad, pad, pad);
-        box.setBackground(GlassTheme.modalPanelDrawable(this, 20f * density));
+        box.setBackground(GlassTheme.modalPanelDrawable(act, 20f * d));
 
-        ImageView qrImg = new ImageView(this);
-        int qrPx = Math.round(220 * density);
+        ImageView qrImg = new ImageView(act);
+        int qrPx = Math.round(220 * d);
         LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(qrPx, qrPx);
-        qlp.bottomMargin = Math.round(14 * density);
+        qlp.bottomMargin = Math.round(14 * d);
         qrImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
         qrImg.setImageBitmap(QrCode.renderBitmap(url, qrPx));
         box.addView(qrImg, qlp);
 
-        TextView caption = new TextView(this);
+        TextView caption = new TextView(act);
         caption.setGravity(Gravity.CENTER);
         caption.setTextColor(Color.WHITE);
         caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         caption.setText(url);
         box.addView(caption);
 
-        TextView sub = new TextView(this);
+        TextView sub = new TextView(act);
         sub.setGravity(Gravity.CENTER);
         sub.setTextColor(0xB3FFFFFF);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        sub.setPadding(0, Math.round(5 * density), 0, 0);
-        sub.setText("Scan QR dengan kamera HP di Wi-Fi yang sama untuk membuka Smart Remote TV");
+        sub.setPadding(0, Math.round(5 * d), 0, 0);
+        sub.setText(LauncherLocale.pick(act,
+                "Scan QR dengan kamera HP di Wi-Fi yang sama untuk membuka Smart Remote TV",
+                "Scan this QR with your phone on the same Wi-Fi to open Smart Remote TV"));
         box.addView(sub);
 
-        new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        GlassTheme.enhanceLightReadability(box);
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("QR Code · Remote Web HP")
                 .setView(box)
-                .setPositiveButton("Tutup", null)
-                .show();
+                .setPositiveButton(LauncherLocale.pick(act, "Tutup", "Close"), null)
+                .create();
+        if (onDismiss != null) {
+            dlg.setOnDismissListener(di -> onDismiss.run());
+        }
+        dlg.show();
+        return dlg;
     }
 
     private void showChannelEpgGuide(TvChannels.Program program) {

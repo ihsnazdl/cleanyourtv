@@ -20,6 +20,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -265,8 +266,12 @@ final class SpeedTestDialog {
         }
     }
 
-    static void show(Activity act) {
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+    static Dialog show(Activity act) {
+        return show(act, null);
+    }
+
+    static Dialog show(Activity act, Runnable onDismiss) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return null;
         float d = act.getResources().getDisplayMetrics().density;
         Handler main = new Handler(Looper.getMainLooper());
         AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -523,15 +528,21 @@ final class SpeedTestDialog {
             }, "tvhome-speedtest-ookla").start();
         };
 
-        dlg.setOnDismissListener(di -> cancelled.set(true));
+        dlg.setOnDismissListener(di -> {
+            cancelled.set(true);
+            if (onDismiss != null) onDismiss.run();
+        });
         GlassTheme.enhanceLightReadability(outer);
         dlg.setContentView(outer);
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            dlg.getWindow().setDimAmount(0.62f);
         }
         dlg.show();
         btnClose.post(btnClose::requestFocus);
         runner[0].run();
+        return dlg;
     }
 
     private interface PingProgress {

@@ -161,8 +161,12 @@ final class PopupDurations {
         return sec <= 0 ? "Manual" : sec + LauncherLocale.pick(ctx, " detik", " sec");
     }
 
-    static void showDialog(Activity host, Runnable onSaved) {
-        if (host == null || host.isFinishing()) return;
+    static Dialog showDialog(Activity host, Runnable onSaved) {
+        return showDialog(host, onSaved, null);
+    }
+
+    static Dialog showDialog(Activity host, Runnable onSaved, Runnable onDismiss) {
+        if (host == null || host.isFinishing()) return null;
         final float d = host.getResources().getDisplayMetrics().density;
         final Dialog dlg = new Dialog(host, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -536,8 +540,12 @@ final class PopupDurations {
             }
             return false;
         });
+        if (onDismiss != null) {
+            dlg.setOnDismissListener(di -> onDismiss.run());
+        }
         dlg.show();
         plusBtns[0].post(plusBtns[0]::requestFocus);
+        return dlg;
     }
 
     private static int stepChoice(int[] choices, int current, int delta) {
