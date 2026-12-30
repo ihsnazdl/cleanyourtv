@@ -7636,24 +7636,25 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (l.contains("timnas") || l.contains("aff") || l.contains("asean") || l.contains("wcq")) {
             return "Tonton di RCTI / GTV / Vision+";
         }
+        if (isILeagueCup(l)) {
+            return "Tonton di YouTube Liga1Match";
+        }
         if (isIndoSecondLeague(l)) {
             return "Tonton di Indosiar / Vidio / Sin Po TV";
         }
-        if (isILeagueCup(l) || isIndoTopLeague(l)) {
+        if (isIndoTopLeague(l)) {
             return "Tonton di Indosiar / Vidio";
         }
         if (l.contains("premier")) return "Tonton di SCTV / Vidio";
-        if (l.contains("fa cup")) return "Tonton di Vidio / beIN";
-        if (l.contains("carabao") || l.contains("efl")) return "Tonton di Vidio";
+        if (l.contains("fa cup") || l.contains("carabao") || l.contains("efl")) return "Tonton di Vidio";
         if (l.contains("champions") || l.contains("europa") || l.contains("conference")) {
             return l.contains("afc") ? "Tonton di RCTI / GTV / Vision+" : "Tonton di SCTV / Vidio / beIN";
         }
         if (l.contains("bundesliga")) return "Tonton di RCTI / iNews / Vision+";
         if (l.contains("la liga")) return "Tonton di beIN / Vidio / Vision+";
-        if (l.contains("serie a")) return "Tonton di Vidio / beIN";
-        if (l.contains("ligue 1") || l.contains("eredivisie")) {
-            return "Tonton di Vidio";
-        }
+        if (l.contains("serie a")) return "Tonton di ANTV / Vidio";
+        if (l.contains("eredivisie")) return "Tonton di KompasTV / Vidio";
+        if (l.contains("ligue 1")) return "Tonton di Vidio";
         if (l.contains("saudi")) return "Tonton di SPOTV / Vidio / Vision+";
         if (l.contains("mls")) return "Tonton di Apple TV";
         if (l.contains("nba")) return "Tonton di Disney+ / ESPN / Prime Video";
