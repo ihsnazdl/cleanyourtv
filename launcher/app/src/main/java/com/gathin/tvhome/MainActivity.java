@@ -7645,7 +7645,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (isIndoTopLeague(l)) {
             return "Tonton di Indosiar / Vidio";
         }
-        if (l.contains("premier")) return "Tonton di SCTV / Vidio";
+        if (l.contains("premier")) return "Tonton di SCTV / Moji / Vidio";
         if (l.contains("fa cup") || l.contains("carabao") || l.contains("efl")) return "Tonton di Vidio";
         if (l.contains("champions") || l.contains("europa") || l.contains("conference")) {
             return l.contains("afc") ? "Tonton di RCTI / GTV / Vision+" : "Tonton di SCTV / Vidio / beIN";
