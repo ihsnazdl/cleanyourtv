@@ -5281,7 +5281,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         card.setClickable(true);
         card.setClipChildren(false);
         card.setClipToPadding(false);
-        card.setPadding(Math.round(28 * d), Math.round(22 * d), Math.round(28 * d), Math.round(20 * d));
+        card.setPadding(Math.round(26 * d), Math.round(20 * d), Math.round(26 * d), Math.round(18 * d));
         card.setBackground(GlassTheme.modalPanelDrawable(act, 24f * d));
 
         android.graphics.Typeface tfBold = null;
@@ -5293,61 +5293,65 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
 
         TextView kicker = new TextView(act);
+        kicker.setGravity(Gravity.CENTER_HORIZONTAL);
         kicker.setText(LauncherLocale.pick(act, "REMOTE WEB HP · WI-FI LOKAL", "PHONE WEB REMOTE · LOCAL WI-FI"));
         kicker.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         kicker.setLetterSpacing(0.15f);
-        kicker.setTextColor(dark ? 0xFF7DD3FC : 0xFF0284C7);
+        kicker.setTextColor(0xFF7DD3FC);
         kicker.setTypeface(tfBold);
-        card.addView(kicker);
+        card.addView(kicker, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView hdr = new TextView(act);
+        hdr.setGravity(Gravity.CENTER_HORIZONTAL);
         hdr.setText(LauncherLocale.pick(act, "QR Code · Smart Remote TV", "QR Code · Smart TV Remote"));
-        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
-        hdr.setTextColor(dark ? Color.WHITE : 0xFF0F172A);
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+        hdr.setTextColor(Color.WHITE);
         hdr.setTypeface(tfBold);
-        hdr.setPadding(0, Math.round(4 * d), 0, Math.round(14 * d));
-        card.addView(hdr);
+        hdr.setPadding(0, Math.round(3 * d), 0, Math.round(12 * d));
+        card.addView(hdr, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Pure white quiet-zone container so every phone camera scans the QR instantly
         FrameLayout qrFrame = new FrameLayout(act);
         GradientDrawable qrBg = new GradientDrawable();
         qrBg.setColor(Color.WHITE);
-        qrBg.setCornerRadius(18f * d);
-        qrBg.setStroke(Math.round(1.5f * d), dark ? 0x33FFFFFF : 0x260F172A);
+        qrBg.setCornerRadius(16f * d);
+        qrBg.setStroke(Math.round(1.5f * d), 0x44FFFFFF);
         qrFrame.setBackground(qrBg);
-        int qPad = Math.round(14 * d);
+        int qPad = Math.round(8 * d);
         qrFrame.setPadding(qPad, qPad, qPad, qPad);
 
         ImageView qrImg = new ImageView(act);
-        int qrPx = Math.round(216 * d);
+        int qrPx = Math.round(170 * d);
         qrImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
         qrImg.setImageBitmap(QrCode.renderBitmap(url, qrPx));
         qrFrame.addView(qrImg, new FrameLayout.LayoutParams(qrPx, qrPx, Gravity.CENTER));
         LinearLayout.LayoutParams qflp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        qflp.bottomMargin = Math.round(14 * d);
+        qflp.bottomMargin = Math.round(12 * d);
         card.addView(qrFrame, qflp);
 
         TextView urlPill = new TextView(act);
         urlPill.setGravity(Gravity.CENTER);
-        urlPill.setTextColor(dark ? 0xFF7DD3FC : 0xFF0369A1);
-        urlPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        urlPill.setTextColor(0xFFBAE6FD);
+        urlPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         urlPill.setTypeface(tfBold);
         urlPill.setText(url);
-        urlPill.setPadding(Math.round(16 * d), Math.round(7 * d), Math.round(16 * d), Math.round(7 * d));
+        urlPill.setPadding(Math.round(16 * d), Math.round(6 * d), Math.round(16 * d), Math.round(6 * d));
         GradientDrawable urlBg = new GradientDrawable();
         urlBg.setCornerRadius(99f * d);
-        urlBg.setColor(dark ? 0x1EFFFFFF : 0x140284C7);
-        urlBg.setStroke(Math.round(d), dark ? 0x337DD3FC : 0x330284C7);
+        urlBg.setColor(GlassTheme.idleRowFill(act));
+        urlBg.setStroke(Math.round(d), GlassTheme.idleRowStroke(act));
         urlPill.setBackground(urlBg);
         card.addView(urlPill, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView sub = new TextView(act);
         sub.setGravity(Gravity.CENTER);
-        sub.setTextColor(dark ? 0xCCFFFFFF : 0xCC334155);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
-        sub.setPadding(0, Math.round(10 * d), 0, Math.round(16 * d));
+        sub.setTextColor(0xE6FFFFFF);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+        sub.setPadding(0, Math.round(9 * d), 0, Math.round(14 * d));
         sub.setText(LauncherLocale.pick(act,
                 "Scan QR dengan kamera HP di Wi-Fi yang sama untuk membuka Smart Remote TV",
                 "Scan this QR with your phone on the same Wi-Fi to open Smart Remote TV"));
@@ -5364,17 +5368,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         btnClose.setPadding(Math.round(34 * d), Math.round(9 * d), Math.round(34 * d), Math.round(9 * d));
         Runnable styleClose = () -> {
             boolean f = btnClose.isFocused();
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(99f * d);
-            if (f) {
-                bg.setColor(dark ? 0xF5FFFFFF : 0xFF0F172A);
-                btnClose.setTextColor(dark ? 0xFF0A0D14 : Color.WHITE);
-            } else {
-                bg.setColor(dark ? 0x26FFFFFF : 0x180F172A);
-                bg.setStroke(Math.round(d), dark ? 0x45FFFFFF : 0x330F172A);
-                btnClose.setTextColor(dark ? Color.WHITE : 0xFF0F172A);
-            }
-            btnClose.setBackground(bg);
+            btnClose.setBackground(GlassTheme.hubPillDrawable(act, f));
+            btnClose.setTextColor(f ? 0xFF0A0D14 : Color.WHITE);
         };
         styleClose.run();
         btnClose.setOnFocusChangeListener((v, f) -> {
@@ -5385,6 +5380,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         card.addView(btnClose, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        GlassTheme.enhanceLightReadability(card);
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 Math.round(450 * d), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         outer.addView(card, clp);
@@ -8852,6 +8848,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             android.widget.ScrollView sv = new android.widget.ScrollView(this);
             sv.setVerticalScrollBarEnabled(false);
             sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            sv.setClipChildren(true);
+            sv.setClipToPadding(true);
+            sv.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+            sv.setClipToOutline(true);
             sv.addView(rows, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             scrollWrap.addView(sv, new FrameLayout.LayoutParams(

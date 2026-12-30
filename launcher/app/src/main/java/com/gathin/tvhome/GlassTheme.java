@@ -183,9 +183,12 @@ final class GlassTheme {
             int b = col & 0xFF;
             // Perceived luminance (0..255)
             int lum = (r * 299 + g * 587 + b * 114) / 1000;
+            android.content.res.ColorStateList csl = tv.getTextColors();
+            boolean isStateful = csl != null && csl.isStateful();
             if (light && lum >= 145) {
-                // Lift dim translucent white/pastel text so captions & subtitles never wash out on light glass
-                if (a >= 0x55 && a < 0xE8) {
+                // Lift dim translucent white/pastel text so captions & subtitles never wash out on light glass,
+                // while NEVER overwriting a stateful ColorStateList (e.g. focused dark text on white row).
+                if (!isStateful && !selfFocusable && !insideFocusable && a >= 0x55 && a < 0xE8) {
                     int boosted = Math.min(0xFF, Math.max(0xE8, a + 0x48));
                     tv.setTextColor((boosted << 24) | (col & 0x00FFFFFF));
                 }

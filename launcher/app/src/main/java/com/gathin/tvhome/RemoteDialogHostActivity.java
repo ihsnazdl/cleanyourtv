@@ -566,8 +566,10 @@ public final class RemoteDialogHostActivity extends Activity {
         sv.setVerticalScrollBarEnabled(false);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         sv.setFocusable(false);
-        sv.setClipChildren(false);
-        sv.setClipToPadding(false);
+        sv.setClipChildren(true);
+        sv.setClipToPadding(true);
+        sv.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        sv.setClipToOutline(true);
 
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -578,10 +580,10 @@ public final class RemoteDialogHostActivity extends Activity {
         sv.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scrollWrap.addView(sv, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(356)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(396)));
         GlassScrollBar.attach(scrollWrap, sv, 0, false);
         card.addView(scrollWrap, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(356)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(396)));
 
         // Footer bar: Hint + Close pill
         LinearLayout footer = new LinearLayout(this);
@@ -611,10 +613,11 @@ public final class RemoteDialogHostActivity extends Activity {
                 dlg.getWindow().setBackgroundDrawable(new ColorDrawable(GlassTheme.modalBackdropColor(this)));
             }
             card.setBackground(GlassTheme.modalPanelDrawable(this, dp(24)));
-            kicker.setTextColor(dark ? 0xFF7DD3FC : 0xFF0284C7);
-            title.setTextColor(dark ? Color.WHITE : 0xFF0F172A);
-            hintTv.setTextColor(dark ? 0xB8FFFFFF : 0xB8334155);
+            kicker.setTextColor(0xFF7DD3FC);
+            title.setTextColor(Color.WHITE);
+            hintTv.setTextColor(0xE0FFFFFF);
             styleFooterPill(btnClose, btnClose.isFocused());
+            GlassTheme.enhanceLightReadability(card);
 
             list.removeAllViews();
             addMenuRow(list, LauncherLocale.pick(this, "Setelan Launcher Lengkap", "Full Launcher Settings"),
@@ -709,6 +712,12 @@ public final class RemoteDialogHostActivity extends Activity {
         FrameLayout sw = new FrameLayout(this);
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sv.setFocusable(false);
+        sv.setClipChildren(true);
+        sv.setClipToPadding(true);
+        sv.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        sv.setClipToOutline(true);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setClipChildren(false);
@@ -800,6 +809,12 @@ public final class RemoteDialogHostActivity extends Activity {
         FrameLayout sw = new FrameLayout(this);
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sv.setFocusable(false);
+        sv.setClipChildren(true);
+        sv.setClipToPadding(true);
+        sv.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        sv.setClipToOutline(true);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setClipChildren(false);
@@ -972,6 +987,12 @@ public final class RemoteDialogHostActivity extends Activity {
         FrameLayout sw = new FrameLayout(this);
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sv.setFocusable(false);
+        sv.setClipChildren(true);
+        sv.setClipToPadding(true);
+        sv.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        sv.setClipToOutline(true);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setClipChildren(false);
@@ -1045,13 +1066,14 @@ public final class RemoteDialogHostActivity extends Activity {
         card.setPadding(dp(24), dp(20), dp(24), dp(16));
         card.setBackground(GlassTheme.modalPanelDrawable(this, dp(24)));
 
-        TextView kicker = mkText(kickerText, 10f, 700, dark ? 0xFF7DD3FC : 0xFF0284C7);
+        TextView kicker = mkText(kickerText, 10f, 700, 0xFF7DD3FC);
         kicker.setLetterSpacing(0.15f);
         card.addView(kicker);
 
-        TextView hdr = mkText(titleText, 18.5f, 700, dark ? Color.WHITE : 0xFF0F172A);
+        TextView hdr = mkText(titleText, 18.5f, 700, Color.WHITE);
         hdr.setPadding(0, dp(3), 0, dp(10));
         card.addView(hdr);
+        GlassTheme.enhanceLightReadability(card);
         return card;
     }
 
@@ -1071,35 +1093,24 @@ public final class RemoteDialogHostActivity extends Activity {
     }
 
     private void styleFooterPill(TextView btn, boolean focused) {
-        boolean dark = GlassTheme.isDark(this);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(99));
-        if (focused) {
-            bg.setColor(dark ? 0xF5FFFFFF : 0xFF0F172A);
-            btn.setTextColor(dark ? 0xFF0A0D14 : Color.WHITE);
-        } else {
-            bg.setColor(dark ? 0x24FFFFFF : 0x160F172A);
-            bg.setStroke(dp(1), dark ? 0x44FFFFFF : 0x330F172A);
-            btn.setTextColor(dark ? Color.WHITE : 0xFF0F172A);
-        }
-        btn.setBackground(bg);
+        btn.setBackground(GlassTheme.hubPillDrawable(this, focused));
+        btn.setTextColor(focused ? 0xFF0A0D14 : Color.WHITE);
     }
 
     private void addMenuRow(LinearLayout parent, String title, String badge, Runnable action) {
-        boolean dark = GlassTheme.isDark(this);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setFocusable(true);
         row.setClickable(true);
-        row.setPadding(dp(15), dp(11), dp(15), dp(11));
+        row.setPadding(dp(14), dp(8), dp(14), dp(8));
 
-        TextView tvTitle = mkText(title, 13.5f, 600, dark ? Color.WHITE : 0xFF0F172A);
+        TextView tvTitle = mkText(title, 13.5f, 600, Color.WHITE);
         tvTitle.setSingleLine(true);
         Marquee.apply(tvTitle);
         row.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView tvBadge = mkText(badge == null ? "" : badge, 11.5f, 700, dark ? 0xFF7DD3FC : 0xFF0284C7);
+        TextView tvBadge = mkText(badge == null ? "" : badge, 11.5f, 700, 0xFFBAE6FD);
         tvBadge.setSingleLine(true);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1107,19 +1118,18 @@ public final class RemoteDialogHostActivity extends Activity {
         row.addView(tvBadge, blp);
 
         Runnable applyStyle = () -> {
-            boolean curDark = GlassTheme.isDark(this);
             boolean f = row.isFocused();
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(12));
             if (f) {
-                bg.setColor(curDark ? 0xF5FFFFFF : 0xFF0F172A);
-                tvTitle.setTextColor(curDark ? 0xFF0A0D14 : Color.WHITE);
-                tvBadge.setTextColor(curDark ? 0xFF0369A1 : 0xFF7DD3FC);
+                bg.setColor(0xF8FFFFFF);
+                tvTitle.setTextColor(0xFF0A0D14);
+                tvBadge.setTextColor(0xFF0369A1);
             } else {
-                bg.setColor(curDark ? 0x1EFFFFFF : 0x160F172A);
-                bg.setStroke(dp(1), curDark ? 0x30FFFFFF : 0x260F172A);
-                tvTitle.setTextColor(curDark ? Color.WHITE : 0xFF0F172A);
-                tvBadge.setTextColor(curDark ? 0xFF7DD3FC : 0xFF0284C7);
+                bg.setColor(GlassTheme.idleRowFill(this));
+                bg.setStroke(dp(1), GlassTheme.idleRowStroke(this));
+                tvTitle.setTextColor(Color.WHITE);
+                tvBadge.setTextColor(0xFFBAE6FD);
             }
             row.setBackground(bg);
         };
@@ -1132,7 +1142,7 @@ public final class RemoteDialogHostActivity extends Activity {
 
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(6);
+        rlp.bottomMargin = dp(4);
         parent.addView(row, rlp);
     }
 

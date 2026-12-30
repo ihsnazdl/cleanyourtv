@@ -115,12 +115,13 @@ final class AppLibraryDialog {
         if (highlight == null || card.getParent() == null) return;
         Rect rect = new Rect(0, 0, card.getWidth(), card.getHeight());
         shelf.offsetDescendantRectToMyCoords(card, rect);
+        int pad = Math.round(GlassView.GLOW_INSET_DP * density);
         ViewGroup.LayoutParams lp = highlight.getLayoutParams();
-        lp.width = rect.width() + dp(12);
-        lp.height = rect.height() + dp(12);
+        lp.width = rect.width() + pad * 2;
+        lp.height = rect.height() + pad * 2;
         highlight.setLayoutParams(lp);
-        highlight.setTranslationY(rect.top - dp(6));
-        float x = rect.left - dp(6) + scrollOffset;
+        highlight.setTranslationY(rect.top - pad);
+        float x = rect.left - pad + scrollOffset;
         if (!highlightShown || !animate || !animations) {
             spring.cancel();
             highlight.setTranslationX(x - scrollOffset);
@@ -377,13 +378,13 @@ final class AppLibraryDialog {
         header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(4), dp(8), dp(4));
-        TextView title = text(activity.getString(R.string.app_library), 22, dark ? Color.WHITE : 0xFF0F172A);
+        TextView title = text(activity.getString(R.string.app_library), 22, Color.WHITE);
         header.addView(title, new LinearLayout.LayoutParams(0, dp(36), 1));
         title.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
         title.setSingleLine(true);
         Marquee.apply(title);
         TextView count = text(activity.getResources().getQuantityString(
-                R.plurals.library_app_count, totalApps, totalApps), 13, dark ? 0xB8FFFFFF : 0xB8334155);
+                R.plurals.library_app_count, totalApps, totalApps), 13, 0xE0FFFFFF);
         count.setSingleLine(true);
         header.addView(count, new LinearLayout.LayoutParams(-2, -2));
         // The launcher has no global supportsRtl: explicitly mirror this horizontal row.
@@ -393,11 +394,12 @@ final class AppLibraryDialog {
             count.setPadding(0, 0, dp(12), 0);
         }
         panel.addView(header, new LinearLayout.LayoutParams(-1, dp(44)));
-        instructions = text(hint(false), 13, dark ? 0xCCFFFFFF : 0xCC334155);
+        instructions = text(hint(false), 13, 0xE6FFFFFF);
         instructions.setSingleLine(true);
         Marquee.apply(instructions);
         instructions.setPadding(dp(12), 0, dp(12), dp(6));
         panel.addView(instructions, new LinearLayout.LayoutParams(-1, dp(26)));
+        GlassTheme.enhanceLightReadability(panel);
         panel.setFocusableInTouchMode(apps.isEmpty());
         if (apps.isEmpty()) {
             instructions.setVisibility(View.GONE);
@@ -419,17 +421,18 @@ final class AppLibraryDialog {
         });
         list.setItemAnimator(null);
         list.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        list.setClipChildren(false);
-        list.setClipToPadding(false);
+        list.setClipChildren(true);
+        list.setClipToPadding(true);
         list.setPadding(dp(12), dp(12), dp(12), dp(12));
         list.setAdapter(new Catalog());
         shelf.addView(list, new FrameLayout.LayoutParams(-1, -1));
         highlight = new GlassView(activity, null);
-        highlight.setRadius(dp(20));
+        highlight.setRadius(dp(18));
         highlight.setAlpha(0f);
         highlight.setFocusable(false);
         highlight.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        shelf.addView(highlight, new FrameLayout.LayoutParams(dp(144), dp(180)));
+        int hPad = Math.round(GlassView.GLOW_INSET_DP * density);
+        shelf.addView(highlight, new FrameLayout.LayoutParams(dp(132) + hPad * 2, dp(170) + hPad * 2));
         scrollOffset = 0;
         spring = new SpringAnimation(highlight, new FloatPropertyCompat<View>("libraryScrollX") {
             @Override public float getValue(View view) { return view.getTranslationX() + scrollOffset; }
@@ -686,17 +689,19 @@ final class AppLibraryDialog {
             boolean dark = GlassTheme.isDark(activity);
             TextView name = holder.itemView.findViewById(R.id.title);
             name.setText(label(app));
-            name.setTextColor(dark ? Color.WHITE : 0xFF0F172A);
+            name.setTextColor(Color.WHITE);
+            name.setShadowLayer(dark ? 0f : 2.4f * density, 0f, dark ? 0f : density, dark ? 0 : 0xB0040B16);
             Marquee.apply(name);
             TextView status = holder.itemView.findViewById(R.id.status);
             boolean home = onHome.test(pkg);
             boolean recent = !selectionMode && LibraryApps.recent(installTimes.getOrDefault(pkg, 0L), catalogTime);
             status.setText(home ? R.string.library_on_home : recent ? R.string.library_recent : R.string.library_add_home);
-            status.setTextColor(dark ? 0xBBFFFFFF : 0xCC334155);
+            status.setTextColor(0xE0FFFFFF);
+            status.setShadowLayer(dark ? 0f : 2.0f * density, 0f, dark ? 0f : density, dark ? 0 : 0xA8040B16);
             status.setVisibility(home || !okOpens ? View.VISIBLE : View.INVISIBLE);
             GradientDrawable cardBg = surface(
-                    dark ? (home ? 0x1875BBA4 : 0x10FFFFFF) : (home ? 0x2610B981 : 0x140F172A), 18);
-            cardBg.setStroke(dp(1), dark ? 0x22FFFFFF : 0x280F172A);
+                    home ? (dark ? 0x1E75BBA4 : 0x420F4C3A) : GlassTheme.idleRowFill(activity), 18);
+            cardBg.setStroke(dp(1), GlassTheme.idleRowStroke(activity));
             holder.itemView.setBackground(cardBg);
             View check = holder.itemView.findViewById(R.id.dot);
             check.getLayoutParams().width = dp(home ? 18 : 8);

@@ -292,7 +292,12 @@ final class PopupDurations {
         FrameLayout scrollWrap = new FrameLayout(host);
         ScrollView sv = new ScrollView(host);
         sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         sv.setFocusable(false);
+        sv.setClipChildren(true);
+        sv.setClipToPadding(true);
+        sv.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        sv.setClipToOutline(true);
         LinearLayout rowsBox = new LinearLayout(host);
         rowsBox.setOrientation(LinearLayout.VERTICAL);
         rowsBox.setClipChildren(false);
