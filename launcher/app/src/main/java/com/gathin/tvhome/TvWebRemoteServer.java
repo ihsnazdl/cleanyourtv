@@ -4334,7 +4334,7 @@ function toggleTheme(){
 applyTheme((function(){try{return localStorage.getItem('tv_remote_theme')||'dark';}catch(e){return 'dark';}})());
 
 function toggleNpHub(){med(_npHubOpen?'close_hub':'open_hub');}
-var _chOff=0,_chSearchTm=null,_chItems=[],_chMode='recent',_chSource='',_chCat='',_chSourcesList=[],_chCatsList=[];
+var _chOff=0,_chSearchTm=null,_chItems=[],_chMode='recent',_chSource='',_chCat='',_chSourcesList=[],_chCatsList=[],_chLoading=false,_chGen=0;
 function syncLiveTvBar(j){
   var bar=document.getElementById('liveTvBar'),lbl=document.getElementById('liveTvAppLbl');
   if(!bar)return;
@@ -4396,28 +4396,46 @@ function onChLogoErr(img){
 async function loadTvChannels(reset,refresh){
   var box=document.getElementById('chList'),meta=document.getElementById('chMeta'),more=document.getElementById('chMoreBtn');
   var q=(document.getElementById('chQ')?document.getElementById('chQ').value:'').trim();
-  if(reset){_chOff=0;_chItems=[];if(box)box.innerHTML='<div class="state-msg">Memuat daftar siaran TV...</div>';}
+  if(!reset&&_chLoading)return;
+  var gen=++_chGen;
+  _chLoading=true;
+  if(reset){
+    _chOff=0;_chItems=[];
+    if(box){box.scrollTop=0;box.innerHTML='<div class="state-msg">Memuat daftar siaran TV...</div>';}
+    if(more){more.style.display='none';more.disabled=false;more.textContent='Muat Lainnya';}
+  }else if(more){
+    more.disabled=true;
+    more.textContent='Memuat siaran berikutnya...';
+  }
   try{
-    var url='/api/tv_channels?q='+encodeURIComponent(q)+'&mode='+encodeURIComponent(_chMode)+'&source='+encodeURIComponent(_chSource)+'&cat='+encodeURIComponent(_chCat)+'&offset='+_chOff+'&limit=50'+(refresh?'&refresh=1':'');
-    var j=await fetchJson(url,{},15000);
-    if(!j||j.ok===false){if(box)box.innerHTML='<div class="state-msg err">Gagal memuat daftar siaran TV.</div>';return;}
+    var url='/api/tv_channels?q='+encodeURIComponent(q)+'&mode='+encodeURIComponent(_chMode)+'&source='+encodeURIComponent(_chSource)+'&cat='+encodeURIComponent(_chCat)+'&offset='+_chOff+'&limit=40'+(refresh?'&refresh=1':'');
+    var j=await fetchJson(url,{},20000);
+    if(gen!==_chGen)return;
+    if(!j||j.ok===false){
+      if(reset){if(box)box.innerHTML='<div class="state-msg err">Gagal memuat daftar siaran TV.</div>';}
+      else{tip('Gagal memuat siaran lainnya. Coba lagi.',true);}
+      return;
+    }
     renderChSources(j.sources||[]);
     renderChCats(j.categories||[]);
     var ttl=document.getElementById('chTitle');
     if(ttl&&j.liveTvApp)ttl.textContent='Siaran · '+j.liveTvApp;
     var arr=j.channels||[];
+    var startIdx=reset?0:_chItems.length;
     if(reset)_chItems=arr.slice(); else _chItems=_chItems.concat(arr);
     _chOff=_chItems.length;
-    if(meta)meta.textContent=(j.source||'Live TV')+' · '+j.matched+' siaran';
+    var totalMatched=j.matched||_chItems.length;
+    if(meta)meta.textContent=(j.source||'Live TV')+' · '+_chItems.length+'/'+totalMatched+' siaran';
     if(!_chItems.length){
       if(box)box.innerHTML='<div class="state-msg">Belum ada siaran yang cocok di sumber ini.</div>';
     }else{
       var h='';
-      _chItems.forEach(function(c,idx){
+      arr.forEach(function(c,i){
+        var idx=startIdx+i;
         var nm=c.name||'Live TV';
         var shortNm=nm.slice(0,8).toUpperCase();
         var cls=c.logoLightBg?'ch-logo light':'ch-logo';
-        var logoHtml='<span class="'+cls+'">'+(c.logoUrl?('<img src="'+esc(c.logoUrl)+'" alt="" loading="lazy" onerror="onChLogoErr(this)"><span class="ch-fb" style="display:none">'+esc(shortNm)+'</span>'):('<span class="ch-fb">'+esc(shortNm)+'</span>'))+'</span>';
+        var logoHtml='<span class="'+cls+'">'+(c.logoUrl?('<img src="'+esc(c.logoUrl)+'" alt="" loading="lazy" decoding="async" onerror="onChLogoErr(this)"><span class="ch-fb" style="display:none">'+esc(shortNm)+'</span>'):('<span class="ch-fb">'+esc(shortNm)+'</span>'))+'</span>';
         var favHtml=c.favorite?'<span class="ch-fav" aria-label="Favorit">&#9733;</span>':'';
         var grpInfo=(c.group&&_chMode!=='recent')?c.group:'';
         var epgHtml=c.epg?('<span class="ch-epg">&#9679; '+esc(c.epg)+'</span>'):(grpInfo?('<span class="ch-next">'+esc(grpInfo)+'</span>'):'<span class="ch-next">Ketuk untuk pindah ke siaran ini</span>');
@@ -4425,11 +4443,33 @@ async function loadTvChannels(reset,refresh){
         var progHtml=(typeof c.epgProgress==='number'&&c.epgProgress>=0)?('<div class="ch-prog"><i style="width:'+Math.max(3,Math.min(100,c.epgProgress))+'%"></i></div>'):'';
         h+='<button type="button" class="ch-item" onclick="tuneChannel('+idx+')">'+logoHtml+'<span class="ch-meta"><strong>'+favHtml+esc(nm)+'</strong>'+epgHtml+nextHtml+progHtml+'</span></button>';
       });
-      if(box)box.innerHTML=h;
+      if(box){
+        if(reset)box.innerHTML=h;
+        else if(h){
+          box.insertAdjacentHTML('beforeend',h);
+          try{box.scrollBy({top:160,behavior:'smooth'});}catch(e){box.scrollTop+=160;}
+          tip('+'+arr.length+' siaran dimuat ('+_chItems.length+'/'+totalMatched+')');
+        }
+      }
     }
-    if(more)more.style.display=j.hasMore?'inline-flex':'none';
+    if(more){
+      more.disabled=false;
+      more.textContent='Muat Lainnya ('+_chItems.length+'/'+totalMatched+')';
+      more.style.display=j.hasMore?'inline-flex':'none';
+    }
   }catch(e){
-    if(box&&reset)box.innerHTML='<div class="state-msg err">Gagal memuat daftar siaran. Periksa koneksi Wi-Fi.</div>';
+    if(gen!==_chGen)return;
+    if(reset){
+      if(box)box.innerHTML='<div class="state-msg err">Gagal memuat daftar siaran. Periksa koneksi Wi-Fi.</div>';
+    }else{
+      if(more){more.disabled=false;more.textContent='Muat Lainnya (Coba Lagi)';}
+      tip('Gagal memuat siaran lainnya. Periksa koneksi Wi-Fi.',true);
+    }
+  }finally{
+    if(gen===_chGen){
+      _chLoading=false;
+      if(more&&more.disabled){more.disabled=false;more.textContent='Muat Lainnya';}
+    }
   }
 }
 function tuneChannel(idx){

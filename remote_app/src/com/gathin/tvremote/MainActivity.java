@@ -2619,6 +2619,8 @@ public class MainActivity extends Activity {
         body.addView(moreBtn, lpTop(dp(40), dp(8)));
 
         final int[] offset = {0};
+        final int[] reqGen = {0};
+        final boolean[] loadingMore = {false};
         final String[] curMode = {"recent"};
         final String[] curSource = {""};
         final String[] curCat = {""};
@@ -2629,24 +2631,43 @@ public class MainActivity extends Activity {
 
         loadFn[0] = () -> {
             final boolean isReset = (offset[0] == 0);
+            if (!isReset && loadingMore[0]) return;
+            final int gen = ++reqGen[0];
+            loadingMore[0] = true;
             final boolean doRef = forceRefreshNext[0];
             forceRefreshNext[0] = false;
             String q = qEdit.getText().toString().trim();
             if (isReset) {
+                http.cancelPendingLogos();
                 listBox.removeAllViews();
+                listScroll.scrollTo(0, 0);
                 listBox.addView(label("Memuat daftar siaran TV...", 12f, Typeface.NORMAL, MUTED));
                 moreBtn.setVisibility(View.GONE);
+                moreBtn.setEnabled(true);
+                moreBtn.setAlpha(1f);
+                moreBtn.setText("Muat Lainnya");
+            } else {
+                moreBtn.setEnabled(false);
+                moreBtn.setAlpha(0.6f);
+                moreBtn.setText("Memuat siaran berikutnya...");
             }
             String ep = "/api/tv_channels?q=" + HttpBridge.enc(q)
                     + "&mode=" + HttpBridge.enc(curMode[0])
                     + "&source=" + HttpBridge.enc(curSource[0])
                     + "&cat=" + HttpBridge.enc(curCat[0])
-                    + "&offset=" + offset[0] + "&limit=50" + (doRef ? "&refresh=1" : "");
+                    + "&offset=" + offset[0] + "&limit=40" + (doRef ? "&refresh=1" : "");
             http.get(ep, (ok, j, msg) -> main.post(() -> {
+                if (gen != reqGen[0]) return;
+                loadingMore[0] = false;
+                moreBtn.setEnabled(true);
+                moreBtn.setAlpha(1f);
                 if (!ok || j == null) {
                     if (isReset) {
                         listBox.removeAllViews();
                         listBox.addView(label("Gagal memuat daftar siaran TV.", 12f, Typeface.NORMAL, RED));
+                    } else {
+                        moreBtn.setText("Muat Lainnya (Coba Lagi)");
+                        showToast("Gagal memuat siaran lainnya. Coba lagi.", true);
                     }
                     return;
                 }
@@ -2654,7 +2675,8 @@ public class MainActivity extends Activity {
                 if (dlgRef[0] != null && !appLbl.isEmpty()) {
                     dlgRef[0].setTitle("Siaran · " + appLbl);
                 }
-                metaTv.setText(j.optString("source", "Live TV") + " · " + j.optInt("matched", 0) + " siaran");
+                int totalMatched = j.optInt("matched", 0);
+                metaTv.setText(j.optString("source", "Live TV") + " · " + totalMatched + " siaran");
 
                 JSONArray srcs = j.optJSONArray("sources");
                 if (srcs != null && srcs.length() > 1) {
@@ -2842,7 +2864,15 @@ public class MainActivity extends Activity {
                     });
                     listBox.addView(row, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(7)));
                 }
+                int loadedTotal = offset[0];
+                int showTotal = Math.max(totalMatched, loadedTotal);
+                metaTv.setText(j.optString("source", "Live TV") + " · " + loadedTotal + "/" + showTotal + " siaran");
+                moreBtn.setText("Muat Lainnya (" + loadedTotal + "/" + showTotal + ")");
                 moreBtn.setVisibility(j.optBoolean("hasMore", false) ? View.VISIBLE : View.GONE);
+                if (!isReset && arr.length() > 0) {
+                    listScroll.post(() -> listScroll.smoothScrollBy(0, dp(170)));
+                    showToast("+" + arr.length() + " siaran dimuat (" + loadedTotal + "/" + showTotal + ")", false);
+                }
             }));
         };
 
@@ -2872,6 +2902,7 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Tutup", null)
                 .create();
         dlgRef[0] = dlg;
+        dlg.setOnDismissListener(d -> http.cancelPendingLogos());
         dlg.show();
         loadFn[0].run();
     }
@@ -3563,6 +3594,7 @@ public class MainActivity extends Activity {
             refreshStatusBadge();
         });
         dlgRef[0] = dlg;
+        dlg.setOnDismissListener(d -> http.cancelPendingLogos());
         dlg.show();
     }
 

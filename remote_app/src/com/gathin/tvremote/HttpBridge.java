@@ -36,7 +36,9 @@ final class HttpBridge {
     private static final int PORT = 8765;
     private static final int DISCOVERY_PORT = 8766;
     private static final String DISCOVERY_MAGIC = "CLEANYOURTV_DISCOVER";
-    private final ExecutorService exec = Executors.newFixedThreadPool(5);
+    private final ExecutorService exec = Executors.newFixedThreadPool(6);
+    private final ExecutorService logoExec = Executors.newFixedThreadPool(3);
+    private final java.util.concurrent.atomic.AtomicInteger logoGen = new java.util.concurrent.atomic.AtomicInteger(0);
     private final ExecutorService keyExec = Executors.newSingleThreadExecutor();
     private final ExecutorService mouseExec = Executors.newSingleThreadExecutor();
     private final ExecutorService liveTextExec = Executors.newSingleThreadExecutor();
@@ -555,6 +557,10 @@ final class HttpBridge {
         });
     }
 
+    void cancelPendingLogos() {
+        logoGen.incrementAndGet();
+    }
+
     void fetchIcon(String pkg, BitmapCb cb) {
         if (pkg == null || pkg.isEmpty()) return;
         Bitmap cached = iconCache.get(pkg);
@@ -562,7 +568,7 @@ final class HttpBridge {
             cb.onBitmap(cached);
             return;
         }
-        exec.execute(() -> {
+        logoExec.execute(() -> {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(baseUrl() + "/api/icon?pkg=" + enc(pkg)).openConnection();
@@ -592,19 +598,21 @@ final class HttpBridge {
             cb.onBitmap(cached);
             return;
         }
-        exec.execute(() -> {
+        final int gen = logoGen.get();
+        logoExec.execute(() -> {
+            if (logoGen.get() != gen) return;
             HttpURLConnection c = null;
             try {
                 String full = logoPath.startsWith("http") ? logoPath : (baseUrl() + logoPath);
                 c = (HttpURLConnection) new URL(full).openConnection();
-                c.setConnectTimeout(2500);
-                c.setReadTimeout(5000);
+                c.setConnectTimeout(2000);
+                c.setReadTimeout(4000);
                 if (c.getResponseCode() == 200) {
                     try (InputStream is = c.getInputStream()) {
                         Bitmap b = BitmapFactory.decodeStream(is);
                         if (b != null) {
                             iconCache.put(key, b);
-                            cb.onBitmap(b);
+                            if (logoGen.get() == gen) cb.onBitmap(b);
                         }
                     }
                 }
@@ -628,7 +636,7 @@ final class HttpBridge {
         try {
             c = (HttpURLConnection) new URL(baseUrl() + path).openConnection();
             c.setConnectTimeout(3000);
-            c.setReadTimeout(path.startsWith("/api/tv_channels") ? 14000 : 5000);
+            c.setReadTimeout(path.startsWith("/api/tv_channels") ? 20000 : 5000);
             c.setRequestMethod("GET");
             readJson(c, cb);
         } catch (Throwable t) {
@@ -683,6 +691,7 @@ final class HttpBridge {
 
     void destroy() {
         exec.shutdownNow();
+        logoExec.shutdownNow();
         keyExec.shutdownNow();
         mouseExec.shutdownNow();
         liveTextExec.shutdownNow();
