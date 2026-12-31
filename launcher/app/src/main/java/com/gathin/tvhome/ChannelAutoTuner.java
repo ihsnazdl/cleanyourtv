@@ -693,12 +693,74 @@ final class ChannelAutoTuner {
     private static final long SPARKLE_DB_RETRY_MS = 60_000L;
     private static final int MAX_FULL_CHANNELS = 1200;
 
+    private static final java.util.concurrent.ConcurrentHashMap<Long, String> SPARKLE_LOGO_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int MAX_SPARKLE_LOGO_CACHE = 160;
+
     /** Frees in-memory live channel caches immediately (invoked by Boost RAM / low memory). */
     static void clearLiveCache() {
         synchronized (LIVE_CACHE_LOCK) {
             liveCacheRef = new java.lang.ref.SoftReference<>(null);
             sparkleScopeRef = new java.lang.ref.SoftReference<>(null);
         }
+        SPARKLE_LOGO_CACHE.clear();
+    }
+
+    static long extractSparkleChannelId(String uri) {
+        if (uri == null || uri.isEmpty()) return -1L;
+        int idx = uri.indexOf("/channel/");
+        int start = idx >= 0 ? idx + "/channel/".length() : -1;
+        if (start < 0) {
+            idx = uri.indexOf("preview_program/");
+            if (idx >= 0) start = idx + "preview_program/".length();
+        }
+        if (start < 0 || start >= uri.length()) return -1L;
+        int end = start;
+        while (end < uri.length() && Character.isDigit(uri.charAt(end))) end++;
+        if (end == start) return -1L;
+        try {
+            return Long.parseLong(uri.substring(start, end));
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    /**
+     * Resolves exact Sparkle TV {@code channel.logotype} HTTP URLs for a small batch of channel IDs
+     * (e.g. the 20-30 Recent Channels) via zero-copy read-only SQLite query, cached in RAM (<8 KB).
+     */
+    static Map<Long, String> resolveSparkleLogosByIds(Context ctx, java.util.Collection<Long> ids) {
+        Map<Long, String> result = new LinkedHashMap<>();
+        if (ctx == null || ids == null || ids.isEmpty()) return result;
+        List<Long> missing = new ArrayList<>();
+        for (Long id : ids) {
+            if (id == null || id <= 0L) continue;
+            String cached = SPARKLE_LOGO_CACHE.get(id);
+            if (cached != null) {
+                if (!cached.isEmpty()) result.put(id, cached);
+            } else if (!missing.contains(id)) {
+                missing.add(id);
+            }
+        }
+        if (!missing.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < missing.size() && i < 60; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(missing.get(i));
+            }
+            JSONObject resp = invokeSparkleDump(ctx.getApplicationContext(), "logos", sb.toString());
+            JSONObject logos = resp != null ? resp.optJSONObject("logos") : null;
+            if (SPARKLE_LOGO_CACHE.size() > MAX_SPARKLE_LOGO_CACHE) SPARKLE_LOGO_CACHE.clear();
+            for (int i = 0; i < missing.size() && i < 60; i++) {
+                long id = missing.get(i);
+                String u = logos != null ? logos.optString(String.valueOf(id), "") : "";
+                if (resp != null) {
+                    SPARKLE_LOGO_CACHE.put(id, u);
+                }
+                if (!u.isEmpty()) result.put(id, u);
+            }
+        }
+        return result;
     }
 
     static List<LiveChannelItem> getAllLiveChannels(Context ctx, boolean forceRefresh) {
@@ -834,6 +896,34 @@ final class ChannelAutoTuner {
         }
 
         liveCacheSource = srcLabel.isEmpty() ? "Recent Channels TV" : srcLabel;
+
+        // Enrich Sparkle Recent Channels with their exact logotype URLs from base.db (<15ms, cached!)
+        if (!out.isEmpty()) {
+            List<Long> sparkleIds = new ArrayList<>();
+            for (LiveChannelItem it : out) {
+                if (SPARKLE_PKG.equals(it.pkg) && (it.iconUrl == null || it.iconUrl.isEmpty())) {
+                    long cid = extractSparkleChannelId(it.uri);
+                    if (cid > 0L) sparkleIds.add(cid);
+                }
+            }
+            if (!sparkleIds.isEmpty()) {
+                Map<Long, String> resolved = resolveSparkleLogosByIds(ctx, sparkleIds);
+                if (!resolved.isEmpty()) {
+                    for (int i = 0; i < out.size(); i++) {
+                        LiveChannelItem it = out.get(i);
+                        if (SPARKLE_PKG.equals(it.pkg) && (it.iconUrl == null || it.iconUrl.isEmpty())) {
+                            long cid = extractSparkleChannelId(it.uri);
+                            String realLogo = cid > 0L ? resolved.get(cid) : null;
+                            if (realLogo != null && !realLogo.isEmpty()) {
+                                out.set(i, new LiveChannelItem(it.num, it.name, it.category, it.group,
+                                        it.sourceId, it.sourceLabel, realLogo, it.favorite,
+                                        it.pkg, it.uri, it.tifId, it.watchedMs));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         return out;
     }
 
@@ -1129,7 +1219,7 @@ final class ChannelAutoTuner {
                         if (!r.iconUrl.isEmpty()) {
                             logoUrl += "&url=" + java.net.URLEncoder.encode(r.iconUrl, "UTF-8");
                         }
-                        boolean lightBg = TvChannelLogos.isLightBgNeeded(appCtx, r.name);
+                        boolean lightBg = TvChannelLogos.isLightBgNeeded(appCtx, r.name, r.iconUrl);
                         outCh.put(new JSONObject()
                                 .put("num", r.num)
                                 .put("name", r.name)
@@ -1205,7 +1295,7 @@ final class ChannelAutoTuner {
                             if (!icon.isEmpty()) {
                                 logoUrl += "&url=" + java.net.URLEncoder.encode(icon, "UTF-8");
                             }
-                            boolean lightBg = TvChannelLogos.isLightBgNeeded(appCtx, name);
+                            boolean lightBg = TvChannelLogos.isLightBgNeeded(appCtx, name, icon);
                             outCh.put(new JSONObject()
                                     .put("num", o.optString("num", ""))
                                     .put("name", name)
@@ -1343,7 +1433,7 @@ final class ChannelAutoTuner {
                 if (!it.iconUrl.isEmpty()) {
                     logoUrl += "&url=" + java.net.URLEncoder.encode(it.iconUrl, "UTF-8");
                 }
-                boolean lightBg = TvChannelLogos.isLightBgNeeded(appCtx, it.name);
+                boolean lightBg = TvChannelLogos.isLightBgNeeded(appCtx, it.name, it.iconUrl);
                 enriched.add(new JSONObject()
                         .put("num", it.num)
                         .put("name", it.name)

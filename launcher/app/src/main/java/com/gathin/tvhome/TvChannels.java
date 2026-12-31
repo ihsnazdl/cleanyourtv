@@ -739,6 +739,29 @@ final class TvChannels {
             } catch (Throwable ignored) {
             }
         }
+        // Enrich Sparkle Recent Channels with exact logotype URLs from Sparkle base.db
+        List<Long> sparkleIds = new ArrayList<>();
+        for (Program p : merged) {
+            if (p.posterUri == null || !p.posterUri.startsWith("http")) {
+                long cid = parseSparkleChannelId(p.previewVideoUri, p.intentUri);
+                if (cid > 0L) sparkleIds.add(cid);
+            }
+        }
+        if (!sparkleIds.isEmpty()) {
+            Map<Long, String> resolvedLogos = ChannelAutoTuner.resolveSparkleLogosByIds(appContext, sparkleIds);
+            if (!resolvedLogos.isEmpty()) {
+                for (int i = 0; i < merged.size(); i++) {
+                    Program p = merged.get(i);
+                    long cid = parseSparkleChannelId(p.previewVideoUri, p.intentUri);
+                    String logoHttp = cid > 0L ? resolvedLogos.get(cid) : null;
+                    if (logoHttp != null && !logoHttp.isEmpty() && !logoHttp.equals(p.posterUri)) {
+                        merged.set(i, new Program(p.id, p.weight, p.pkg, p.title, p.subtitle,
+                                logoHttp, p.thumbnailUri, p.intentUri, p.previewVideoUri,
+                                p.durationMs, p.positionMs));
+                    }
+                }
+            }
+        }
         try {
             org.json.JSONArray out = new org.json.JSONArray();
             for (Program p : merged) {
@@ -1180,6 +1203,7 @@ final class TvChannels {
             for (int i = 0; i < a.size(); i++) {
                 Program x = a.get(i), y = b.get(i);
                 if (x.id != y.id || !x.title.equals(y.title) || !x.subtitle.equals(y.subtitle)
+                        || !x.posterUri.equals(y.posterUri)
                         || !x.previewVideoUri.equals(y.previewVideoUri)) {
                     return false;
                 }

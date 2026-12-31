@@ -58,16 +58,40 @@ final class TvChannelLogos {
             ".id", ".my", ".sg", ".ph", ".kr", ".jp", ".qa", ".uk", ".us", ".au", ".fr", ".de", ".hk", ".tw", ".th", ".in"
     ));
 
-    private static final String[] PREFIX_FAMILIES = {
+    /**
+     * Core Indonesian national channels whose verified transparent bundled PNGs are guaranteed
+     * accurate and visually cleaner than opaque square IPTV thumbnails. Every other channel
+     * prioritizes its exact direct logo URL from Sparkle TV / playlist first!
+     */
+    private static final Set<String> CORE_TRANSPARENT_BUNDLED = new HashSet<>(Arrays.asList(
+            "rcti", "sctv", "indosiar", "mnctv", "gtv", "globaltv", "inews", "inewstv",
+            "antv", "transtv", "trans7", "tvone", "metrotv", "kompas", "kompastv",
+            "cnnindonesia", "cnnid", "cnbcindonesia", "cnbcid", "rtv", "rajawalitv",
+            "mdtv", "net", "nettv", "moji", "mojitv", "mentari", "mentaritv",
+            "btv", "beritasatu", "ntv", "nusantara", "nusantaratv",
+            "sindonews", "sindonewstv", "tvri", "tvrinasional", "tvrisport", "tvrisports", "tvriworld",
+            "daai", "daaitv", "garuda", "garudatv", "jawapos", "jawapostv",
+            "sinpo", "sinpotv", "elshinta", "elshintatv", "tvmu",
+            "magna", "magnachannel", "magnatv", "idx", "idxchannel",
+            "vtv", "jaktv", "jtv", "balitv", "tv9nu", "tv9nusantara"
+    ));
+
+    /**
+     * Strictly safe prefix families ONLY for Indonesian national quality/regional variants
+     * (never short ambiguous prefixes like "rtv", "btv", "astro", "hbo", "bein", "disney").
+     */
+    private static final String[] SAFE_ID_PREFIXES = {
             "tvrisport", "tvriworld", "tvri", "rcti", "sctv", "indosiar", "transtv", "trans7",
-            "mnctv", "mncsports", "gtv", "inews", "antv", "tvone", "metrotv", "kompastv",
-            "mdtv", "moji", "mentaritv", "btv", "rtv", "sindonews", "nusantara", "garuda",
-            "cnnindonesia", "cnbcindonesia", "jawapos", "sinpo", "elshinta", "magna",
-            "championstv", "sportstars", "soccerchannel", "bein1", "bein2", "bein3", "bein",
-            "spotv2", "spotv", "assp1", "assp2", "assp3", "assp4", "astro",
-            "hbohits", "hbosignature", "hbofamily", "hbo", "cinemax", "axn", "warnertv",
-            "discovery", "natgeowild", "natgeo", "cartoonnetwork", "nickelodeon", "disney"
+            "mnctv", "inews", "antv", "tvone", "metrotv", "kompastv",
+            "mdtv", "mentaritv", "sindonews", "nusantara", "garuda",
+            "cnnindonesia", "cnbcindonesia", "jawapos", "sinpo", "elshinta"
     };
+
+    private static final Set<String> SAFE_QUALITY_SUFFIXES = new HashSet<>(Arrays.asList(
+            "id", "hd", "fhd", "uhd", "sd", "4k", "v", "vplus", "plus", "digital", "dens",
+            "vision", "visionplus", "vidio", "indihome", "mnc", "transvision", "kvision",
+            "nasional", "utama", "1", "2", "3", "4", "a", "b", "c", "s1", "s2", "s3", "tv"
+    ));
 
     private final Context appCtx;
     private final File cacheDir;
@@ -105,7 +129,7 @@ final class TvChannelLogos {
 
     TvChannelLogos(Context ctx, Handler mainHandler, Runnable onIndexReady) {
         this.appCtx = ctx.getApplicationContext();
-        this.cacheDir = new File(appCtx.getCacheDir(), "tv_ch_logos_v6");
+        this.cacheDir = new File(appCtx.getCacheDir(), "tv_ch_logos_v8");
         if (!cacheDir.exists()) cacheDir.mkdirs();
         this.indexFile = new File(appCtx.getCacheDir(), "tv_logos_idx_v3.txt");
         this.main = mainHandler;
@@ -118,7 +142,7 @@ final class TvChannelLogos {
 
     private void cleanupOldCacheDirsAsync() {
         exec.execute(() -> {
-            for (String old : new String[]{"tv_ch_logos_v2", "tv_ch_logos_v3", "tv_ch_logos_v4", "tv_ch_logos_v5"}) {
+            for (String old : new String[]{"tv_ch_logos_v2", "tv_ch_logos_v3", "tv_ch_logos_v4", "tv_ch_logos_v5", "tv_ch_logos_v6", "tv_ch_logos_v7"}) {
                 try {
                     File d = new File(appCtx.getCacheDir(), old);
                     if (d.exists() && d.isDirectory()) {
@@ -144,26 +168,32 @@ final class TvChannelLogos {
 
     /** Returns PNG bytes of the station logo for Web/APK Remote (/api/ch_logo), loading & caching on demand. */
     static byte[] loadLogoPngBytes(Context ctx, String channelName, String epgIconUrl) {
+        return loadLogoPngBytes(ctx, channelName, null, epgIconUrl);
+    }
+
+    /** Returns PNG bytes prioritizing exact Sparkle/playlist directHttpUrl for non-core channels. */
+    static byte[] loadLogoPngBytes(Context ctx, String channelName, String directHttpUrl, String epgIconUrl) {
         if (ctx == null || channelName == null || channelName.trim().isEmpty()) return null;
-        String key = normaliseChannelKey(channelName);
-        if (key.isEmpty()) return null;
+        String primaryKey = normaliseChannelKey(channelName);
         TvChannelLogos inst = latestInstance;
         if (inst == null) {
             inst = new TvChannelLogos(ctx.getApplicationContext(),
                     new Handler(android.os.Looper.getMainLooper()), null);
         }
-        File f = new File(inst.cacheDir, key + ".png");
+        String cacheKey = inst.buildCacheKey(channelName, primaryKey, directHttpUrl);
+        if (cacheKey.isEmpty()) return null;
+        File f = new File(inst.cacheDir, cacheKey + ".png");
         if (f.exists() && f.length() > 100) {
             byte[] disk = readFileBytes(f);
             if (disk != null && disk.length > 100) return disk;
         }
-        List<String> urls = inst.resolveUrls(channelName, key, null, epgIconUrl);
+        List<String> urls = inst.resolveUrls(channelName, primaryKey, directHttpUrl, epgIconUrl);
         if (urls.isEmpty()) return null;
-        Bitmap bmp = inst.loadFromDiskOrUrls(key, urls);
+        Bitmap bmp = inst.loadFromDiskOrUrls(cacheKey, urls);
         if (bmp != null) {
             LogoStyle st = analyzeLogoStyle(bmp);
-            inst.mem.put(key, bmp);
-            inst.styleCache.put(key, st);
+            inst.mem.put(cacheKey, bmp);
+            inst.styleCache.put(cacheKey, st);
             if (f.exists() && f.length() > 100) {
                 byte[] disk = readFileBytes(f);
                 if (disk != null && disk.length > 100) return disk;
@@ -177,35 +207,42 @@ final class TvChannelLogos {
 
     /** True if this channel's cached logo is dark-colored (e.g. MNCTV, Kompas TV) and needs a light frosted card/pill background. */
     static boolean isLightBgNeeded(Context ctx, String channelName) {
+        return isLightBgNeeded(ctx, channelName, null);
+    }
+
+    static boolean isLightBgNeeded(Context ctx, String channelName, String directHttpUrl) {
         if (ctx == null || channelName == null || channelName.trim().isEmpty()) return false;
-        String key = normaliseChannelKey(channelName);
-        if (key.isEmpty()) return false;
+        String primaryKey = normaliseChannelKey(channelName);
         TvChannelLogos inst = latestInstance;
+        String cacheKey = inst != null
+                ? inst.buildCacheKey(channelName, primaryKey, directHttpUrl)
+                : primaryKey;
+        if (cacheKey.isEmpty()) return false;
         if (inst != null) {
-            LogoStyle cached = inst.styleCache.get(key);
+            LogoStyle cached = inst.styleCache.get(cacheKey);
             if (cached != null) return cached.lightCard;
-            Bitmap bmp = inst.mem.get(key);
+            Bitmap bmp = inst.mem.get(cacheKey);
             if (bmp != null) {
                 LogoStyle st = analyzeLogoStyle(bmp);
-                inst.styleCache.put(key, st);
+                inst.styleCache.put(cacheKey, st);
                 return st.lightCard;
             }
-            File f = new File(inst.cacheDir, key + ".png");
+            File f = new File(inst.cacheDir, cacheKey + ".png");
             if (f.exists() && f.length() > 100) {
                 Bitmap diskBmp = decodeLogoFile(f);
                 if (diskBmp != null) {
                     LogoStyle st = analyzeLogoStyle(diskBmp);
-                    inst.mem.put(key, diskBmp);
-                    inst.styleCache.put(key, st);
+                    inst.mem.put(cacheKey, diskBmp);
+                    inst.styleCache.put(cacheKey, st);
                     return st.lightCard;
                 }
             }
         }
-        // Fast hint before first download for well-known dark/low-contrast ID logos on dark cards
-        return "mnctv".equals(key) || "kompastv".equals(key) || "cnbcindonesia".equals(key)
-                || "cnbcid".equals(key) || "cnnindonesia".equals(key) || "cnnid".equals(key)
-                || "tvri".equals(key) || "ntv".equals(key) || "nusantaratv".equals(key)
-                || "sindonews".equals(key) || "sindonewstv".equals(key);
+        // Fast hint before first download for well-known dark/low-contrast transparent ID logos
+        return "mnctv".equals(primaryKey) || "kompastv".equals(primaryKey) || "cnbcindonesia".equals(primaryKey)
+                || "cnbcid".equals(primaryKey) || "cnnindonesia".equals(primaryKey) || "cnnid".equals(primaryKey)
+                || "tvri".equals(primaryKey) || "ntv".equals(primaryKey) || "nusantaratv".equals(primaryKey)
+                || "sindonews".equals(primaryKey) || "sindonewstv".equals(primaryKey);
     }
 
     private static byte[] readFileBytes(File f) {
@@ -367,23 +404,24 @@ final class TvChannelLogos {
     void bind(ImageView logoView, TextView titleView, View cardBgView, TextView badgeView, TextView epgView,
               String channelName, String directHttpUrl, String epgIconUrl) {
         if (logoView == null) return;
-        String key = normaliseChannelKey(channelName);
-        logoView.setTag(key);
-        if (key.isEmpty()) {
+        String primaryKey = normaliseChannelKey(channelName);
+        String cacheKey = buildCacheKey(channelName, primaryKey, directHttpUrl);
+        logoView.setTag(cacheKey);
+        if (cacheKey.isEmpty()) {
             logoView.setImageBitmap(null);
             logoView.setVisibility(View.GONE);
             if (titleView != null) titleView.setVisibility(View.VISIBLE);
             return;
         }
-        Bitmap hit = mem.get(key);
+        Bitmap hit = mem.get(cacheKey);
         if (hit != null) {
             logoView.setImageBitmap(hit);
             logoView.setVisibility(View.VISIBLE);
             if (titleView != null) titleView.setVisibility(View.GONE);
-            LogoStyle st = styleCache.get(key);
+            LogoStyle st = styleCache.get(cacheKey);
             if (st == null) {
                 st = analyzeLogoStyle(hit);
-                styleCache.put(key, st);
+                styleCache.put(cacheKey, st);
             }
             applyAdaptiveCardBg(cardBgView, badgeView, titleView, epgView, st);
             return;
@@ -391,24 +429,24 @@ final class TvChannelLogos {
         logoView.setImageBitmap(null);
         logoView.setVisibility(View.GONE);
         if (titleView != null) titleView.setVisibility(View.VISIBLE);
-        if (failedKeys.contains(key) || exec.isShutdown()) return;
+        if (failedKeys.contains(cacheKey) || exec.isShutdown()) return;
 
-        final List<String> candidates = resolveUrls(channelName, key, directHttpUrl, epgIconUrl);
+        final List<String> candidates = resolveUrls(channelName, primaryKey, directHttpUrl, epgIconUrl);
         if (candidates.isEmpty()) {
-            Log.i(TAG, "No logo URL matched for channel='" + channelName + "' key='" + key + "'");
-            if (indexLoaded) failedKeys.add(key);
+            Log.i(TAG, "No logo URL matched for channel='" + channelName + "' key='" + primaryKey + "'");
+            if (indexLoaded) failedKeys.add(cacheKey);
             return;
         }
         exec.execute(() -> {
-            Bitmap bmp = loadFromDiskOrUrls(key, candidates);
+            Bitmap bmp = loadFromDiskOrUrls(cacheKey, candidates);
             if (bmp != null) {
                 LogoStyle st = analyzeLogoStyle(bmp);
-                mem.put(key, bmp);
-                styleCache.put(key, st);
+                mem.put(cacheKey, bmp);
+                styleCache.put(cacheKey, st);
                 final Bitmap ready = bmp;
                 final LogoStyle readyStyle = st;
                 main.post(() -> {
-                    if (key.equals(logoView.getTag())) {
+                    if (cacheKey.equals(logoView.getTag())) {
                         logoView.setImageBitmap(ready);
                         logoView.setVisibility(View.VISIBLE);
                         if (titleView != null) titleView.setVisibility(View.GONE);
@@ -416,8 +454,8 @@ final class TvChannelLogos {
                     }
                 });
             } else {
-                Log.w(TAG, "Failed downloading logo for channel='" + channelName + "' key='" + key + "' urls=" + candidates.size());
-                if (indexLoaded) failedKeys.add(key);
+                Log.w(TAG, "Failed downloading logo for channel='" + channelName + "' key='" + cacheKey + "' urls=" + candidates.size());
+                if (indexLoaded) failedKeys.add(cacheKey);
             }
         });
     }
@@ -469,40 +507,106 @@ final class TvChannelLogos {
         return Color.HSVToColor(0xFF, hsv);
     }
 
+    private static boolean isHttpUrl(String u) {
+        return u != null && (u.startsWith("http://") || u.startsWith("https://"));
+    }
+
+    private static String shortUrlHash(String url) {
+        int h1 = 0x811c9dc5;
+        int h2 = 0x01000193;
+        for (int i = 0; i < url.length(); i++) {
+            int c = url.charAt(i);
+            h1 = (h1 ^ c) * 0x01000193;
+            h2 = ((h2 << 5) - h2) ^ c;
+        }
+        return String.format(Locale.ROOT, "%08x%04x", h1, h2 & 0xFFFF);
+    }
+
+    private String findCoreBundledUrl(String rawName, String primaryKey) {
+        for (String k : buildLookupKeys(rawName, primaryKey)) {
+            if (CORE_TRANSPARENT_BUNDLED.contains(k)) {
+                String u = bundled.get(k);
+                if (u != null) return u;
+            }
+        }
+        return null;
+    }
+
+    private String buildCacheKey(String rawName, String primaryKey, String directHttpUrl) {
+        boolean hasDirect = isHttpUrl(directHttpUrl);
+        if (hasDirect && findCoreBundledUrl(rawName, primaryKey) == null) {
+            String base = primaryKey == null ? "" : primaryKey;
+            if (base.length() > 28) base = base.substring(0, 28);
+            return (base.isEmpty() ? "u" : base) + "_" + shortUrlHash(directHttpUrl);
+        }
+        return primaryKey == null ? "" : primaryKey;
+    }
+
     private List<String> resolveUrls(String rawName, String primaryKey, String directHttpUrl, String epgIconUrl) {
         LinkedHashSet<String> urls = new LinkedHashSet<>();
+        boolean hasDirect = isHttpUrl(directHttpUrl);
+        boolean hasContentDirect = directHttpUrl != null && directHttpUrl.startsWith("content://");
         List<String> keys = buildLookupKeys(rawName, primaryKey);
 
+        // 1. Core Indonesian national channels: crisp transparent bundled PNG first, direct Sparkle URL as fallback!
+        String coreUrl = findCoreBundledUrl(rawName, primaryKey);
+        if (coreUrl != null) {
+            urls.add(coreUrl);
+            if (hasDirect || hasContentDirect) urls.add(directHttpUrl);
+            if (isHttpUrl(epgIconUrl)) urls.add(epgIconUrl);
+            return new ArrayList<>(urls);
+        }
+
+        // 2. For ALL other channels (Malaysia, Singapore, Movie, Sports, Regional, Events, etc.):
+        //    Exact Sparkle/playlist directHttpUrl is PRIORITY #1 so it matches Sparkle TV 100%!
+        if (hasDirect) {
+            urls.add(directHttpUrl);
+        }
+
+        // 3. Exact bundled fallback (only used if directHttpUrl is absent or fails to load)
         for (String k : keys) {
             String u = bundled.get(k);
             if (u != null) urls.add(u);
         }
-        // Only consult global dynamicIndex when no bundled Indonesian/regional logo matched,
-        // so a temporary network hiccup NEVER falls back to a foreign channel with the same acronym!
+
+        // 4. XMLTV EPG <icon src=...> fallback
+        if (isHttpUrl(epgIconUrl)) {
+            urls.add(epgIconUrl);
+        }
+
+        // 5. Global iptv-org dynamicIndex: ONLY exact normalized key (never synthetic +tv guesses!)
         if (urls.isEmpty() && !dynamicIndex.isEmpty()) {
-            for (String k : keys) {
-                String u = dynamicIndex.get(k);
-                if (u != null) urls.add(u);
+            String uExact = primaryKey.isEmpty() ? null : dynamicIndex.get(primaryKey);
+            if (uExact != null) {
+                urls.add(uExact);
+            } else {
+                String compact = compactOnly(stripDecorations(rawName));
+                if (!compact.isEmpty()) {
+                    String uComp = dynamicIndex.get(compact);
+                    if (uComp != null) urls.add(uComp);
+                }
             }
         }
-        // Prefix family fallback (e.g. "tvrisumut" -> "tvri", "rctiplus" -> "rcti", "sindonewstvhd" -> "sindonews")
-        if (urls.isEmpty()) {
-            for (String fam : PREFIX_FAMILIES) {
-                if (primaryKey.startsWith(fam)) {
-                    String u = bundled.get(fam);
-                    if (u != null) {
-                        urls.add(u);
-                        break;
+
+        // 6. Strictly safe Indonesian national prefix fallback (e.g. "tvrijawatimur" -> "tvri", "indosiardigital" -> "indosiar")
+        //    NEVER hijacks foreign stations like "rtvzenica" or sibling subchannels like "hbosign" / "astrofootball"!
+        if (urls.isEmpty() && !primaryKey.isEmpty()) {
+            for (String fam : SAFE_ID_PREFIXES) {
+                if (primaryKey.startsWith(fam) && primaryKey.length() > fam.length()) {
+                    String rest = primaryKey.substring(fam.length());
+                    boolean allowed = "tvri".equals(fam) || SAFE_QUALITY_SUFFIXES.contains(rest);
+                    if (allowed) {
+                        String u = bundled.get(fam);
+                        if (u != null) {
+                            urls.add(u);
+                            break;
+                        }
                     }
                 }
             }
         }
-        if (epgIconUrl != null && (epgIconUrl.startsWith("http://") || epgIconUrl.startsWith("https://"))) {
-            urls.add(epgIconUrl);
-        }
-        if (directHttpUrl != null && (directHttpUrl.startsWith("http://")
-                || directHttpUrl.startsWith("https://")
-                || directHttpUrl.startsWith("content://"))) {
+
+        if (hasContentDirect) {
             urls.add(directHttpUrl);
         }
         return new ArrayList<>(urls);
@@ -512,25 +616,26 @@ final class TvChannelLogos {
         LinkedHashSet<String> out = new LinkedHashSet<>();
         if (!primaryKey.isEmpty()) out.add(primaryKey);
 
-        // Also keep a version without stripping "indonesia" for cnnindonesia / cnbcindonesia
-        String rawCompact = compactOnly(stripDecorations(rawName));
+        String stripped = stripDecorations(rawName);
+        String rawCompact = compactOnly(stripped);
         if (!rawCompact.isEmpty()) out.add(rawCompact);
+
+        // Only strip country suffix (id/my/sg) if the raw name genuinely ended with a separate country token!
+        String lowWords = stripped.toLowerCase(Locale.ROOT).trim();
+        boolean hasTrailingCountryToken = lowWords.matches(".*\\b(id|my|sg)$");
 
         List<String> base = new ArrayList<>(out);
         for (String k : base) {
-            if (k.length() > 3 && (k.endsWith("id") || k.endsWith("my") || k.endsWith("sg"))) {
+            if (hasTrailingCountryToken && k.length() >= 5 && (k.endsWith("id") || k.endsWith("my") || k.endsWith("sg"))) {
                 out.add(k.substring(0, k.length() - 2));
             }
-            if (k.endsWith("tv") && k.length() > 3) {
+            if (k.endsWith("tv") && k.length() >= 5) {
                 out.add(k.substring(0, k.length() - 2));
-            } else if (!k.endsWith("tv") && k.length() >= 2) {
+            } else if (!k.endsWith("tv") && k.length() >= 4) {
                 out.add(k + "tv");
             }
-            if (k.endsWith("channel") && k.length() > 8) {
+            if (k.endsWith("channel") && k.length() > 9) {
                 out.add(k.substring(0, k.length() - 7));
-            }
-            if (k.endsWith("indonesia") && k.length() > 10) {
-                out.add(k.substring(0, k.length() - 9));
             }
         }
         return new ArrayList<>(out);
@@ -539,15 +644,28 @@ final class TvChannelLogos {
     private static String stripDecorations(String raw) {
         if (raw == null) return "";
         String s = raw.trim();
-        // Strip bracketed tags like [HD], (ID), (Backup)
+        // Strip emoji/flag surrogate pairs & pictographs (e.g. 🇮🇩, ⭕️, ✔️)
+        s = s.replaceAll("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]", " ").trim();
+        // Strip bracketed tags like [HD], (ID), (Backup), (1)
         s = s.replaceAll("\\[[^\\]]*\\]", " ").replaceAll("\\([^)]*\\)", " ").trim();
-        // Strip category/country prefix before | or : or " - "
-        int pipe = s.lastIndexOf('|');
-        if (pipe >= 0 && pipe + 1 < s.length()) s = s.substring(pipe + 1).trim();
+        // Strip short country/category prefix before | (e.g. "UK | MUTV", "ID | RCTI", "MY | ASTRO")
+        // NEVER discard the match/channel title before "| 01/01/2027 10:55 WIB"!
+        int firstPipe = s.indexOf('|');
+        if (firstPipe > 0 && firstPipe <= 12 && firstPipe + 1 < s.length()) {
+            String left = s.substring(0, firstPipe).trim();
+            String right = s.substring(firstPipe + 1).trim();
+            if (!right.matches(".*\\b(wib|wita|wit|utc|gmt|\\d{2}:\\d{2})\\b.*") && left.length() <= 10) {
+                s = right;
+            }
+        }
+        int trailingPipe = s.indexOf('|');
+        if (trailingPipe > 0) {
+            s = s.substring(0, trailingPipe).trim();
+        }
         int colon = s.indexOf(':');
-        if (colon > 0 && colon <= 12 && colon + 1 < s.length()) s = s.substring(colon + 1).trim();
+        if (colon > 0 && colon <= 10 && colon + 1 < s.length()) s = s.substring(colon + 1).trim();
         int dash = s.indexOf(" - ");
-        if (dash > 0 && dash <= 12 && dash + 3 < s.length()) s = s.substring(dash + 3).trim();
+        if (dash > 0 && dash <= 10 && dash + 3 < s.length()) s = s.substring(dash + 3).trim();
         // Strip leading channel number like "01. RCTI", "12 RCTI"
         s = s.replaceFirst("^\\d{1,4}[\\.)\\-\\s]+(?=[A-Za-z])", "");
         return s.trim();

@@ -500,14 +500,13 @@ final class TvWebRemoteServer {
                 }
             } else if ("/api/ch_logo".equals(path)) {
                 String chName = params.get("name");
-                String fallbackUrl = params.get("url");
-                if (fallbackUrl == null || (!fallbackUrl.startsWith("http://") && !fallbackUrl.startsWith("https://"))) {
-                    fallbackUrl = "";
+                String directUrl = params.get("url");
+                if (directUrl == null || (!directUrl.startsWith("http://") && !directUrl.startsWith("https://"))) {
+                    directUrl = "";
                 }
                 LiveEpg epgInst = LiveEpg.latest();
                 String epgIc = epgInst != null ? epgInst.iconUrl(chName) : "";
-                if (epgIc == null || epgIc.isEmpty()) epgIc = fallbackUrl;
-                byte[] png = TvChannelLogos.loadLogoPngBytes(appCtx, chName, epgIc);
+                byte[] png = TvChannelLogos.loadLogoPngBytes(appCtx, chName, directUrl, epgIc);
                 if (png != null && png.length > 0) {
                     sendBinary(out, 200, "image/png", png, "public, max-age=3600");
                 } else {

@@ -44,6 +44,35 @@ public final class SparkleDbDump {
                 return;
             }
 
+            if ("logos".equals(cmd)) {
+                db = SQLiteDatabase.openDatabase(BASE_DB, null,
+                        SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                JSONObject logosObj = new JSONObject();
+                String rawIds = args.length > 1 && args[1] != null ? args[1].trim() : "";
+                List<Long> idList = new ArrayList<>();
+                for (String tok : rawIds.split(",")) {
+                    try {
+                        long v = Long.parseLong(tok.trim());
+                        if (v > 0L) idList.add(v);
+                    } catch (Throwable ignored) {}
+                }
+                if (!idList.isEmpty()) {
+                    try (Cursor c = db.rawQuery(
+                            "SELECT _id, logotype FROM channel WHERE _id IN (" + joinIds(idList) + ")", null)) {
+                        while (c.moveToNext()) {
+                            long id = c.getLong(0);
+                            String logo = safe(c, 1);
+                            if (logo.startsWith("http://") || logo.startsWith("https://")) {
+                                logosObj.put(String.valueOf(id), logo);
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                out.put("ok", true).put("logos", logosObj);
+                System.out.println(out.toString());
+                return;
+            }
+
             Map<Integer, SourceMeta> prefSources = readSourcePrefs();
             db = SQLiteDatabase.openDatabase(BASE_DB, null,
                     SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);

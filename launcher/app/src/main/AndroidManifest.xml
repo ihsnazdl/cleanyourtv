@@ -111,6 +111,7 @@
         android:banner="@drawable/banner"
         android:theme="@style/Theme.TvHome"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:requestLegacyExternalStorage="true"
         android:localeConfig="@xml/locales_config"
         android:process="${launcherProcessName}">
