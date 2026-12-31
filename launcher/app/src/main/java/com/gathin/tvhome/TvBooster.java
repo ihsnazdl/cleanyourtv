@@ -85,6 +85,7 @@ final class TvBooster {
             }
         }
 
+        ChannelAutoTuner.clearLiveCache();
         long freedBytes = cleanStaleCache(app.getCacheDir());
         System.gc();
         try {

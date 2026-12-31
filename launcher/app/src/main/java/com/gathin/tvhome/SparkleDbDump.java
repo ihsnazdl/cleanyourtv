@@ -157,16 +157,17 @@ public final class SparkleDbDump {
                 return;
             }
 
-            // Query channels with SQL pagination (zero memory bloat even on 20,000+ channels!)
+            boolean isScope = "scope".equals(cmd);
+            // Query channels with SQL pagination (or single-scope bulk snapshot capped at 1500 rows)
             String mode = args.length > 1 ? args[1] : "all";
             int filterSid = -1;
             if (args.length > 2 && args[2] != null && !args[2].isEmpty()) {
                 try { filterSid = Integer.parseInt(args[2].replace("sparkle:src:", "").trim()); } catch (Throwable ignored) {}
             }
-            String filterCat = args.length > 3 && args[3] != null ? args[3].trim() : "";
-            String query = args.length > 4 && args[4] != null ? args[4].trim() : "";
-            int offset = args.length > 5 ? parseInt(args[5], 0) : 0;
-            int limit = Math.max(10, Math.min(80, args.length > 6 ? parseInt(args[6], 50) : 50));
+            String filterCat = isScope ? "" : (args.length > 3 && args[3] != null ? args[3].trim() : "");
+            String query = isScope ? "" : (args.length > 4 && args[4] != null ? args[4].trim() : "");
+            int offset = isScope ? 0 : (args.length > 5 ? parseInt(args[5], 0) : 0);
+            int limit = isScope ? 1500 : Math.max(10, Math.min(80, args.length > 6 ? parseInt(args[6], 50) : 50));
 
             StringBuilder where = new StringBuilder("c.browsable != 0");
             List<String> bind = new ArrayList<>();
@@ -282,46 +283,59 @@ public final class SparkleDbDump {
                 }
             }
 
-            // Enrich page with favorites flag, primary category name, and Sparkle's own live EPG (program table)!
+            // Enrich page with favorites flag, categories, and Sparkle's own live EPG (batched for safety!)
             Set<Long> favSet = new HashSet<>();
             Map<Long, String> firstCatForCh = new HashMap<>();
+            Map<Long, StringBuilder> allCatsForCh = new HashMap<>();
             Map<Long, String> liveEpgTitle = new HashMap<>();
             Map<Long, Integer> liveEpgProg = new HashMap<>();
             if (!pageIds.isEmpty()) {
-                String idList = joinIds(pageIds);
-                try (Cursor c = db.rawQuery(
-                        "SELECT channel_id, category_id FROM channel_to_category WHERE channel_id IN (" + idList + ")", null)) {
-                    while (c.moveToNext()) {
-                        long chId = c.getLong(0);
-                        long catId = c.getLong(1);
-                        if (favCatIds.contains(catId)) {
-                            favSet.add(chId);
-                        } else if (!firstCatForCh.containsKey(chId)) {
-                            String cn = catNameById.get(catId);
-                            if (cn != null && !cn.isEmpty()) firstCatForCh.put(chId, cn);
-                        }
-                    }
-                } catch (Throwable ignored) {}
-
                 long now = System.currentTimeMillis();
-                try (Cursor c = db.rawQuery(
-                        "SELECT channel_id, title, start_time, end_time FROM program "
-                                + "WHERE channel_id IN (" + idList + ") AND start_time <= ? AND end_time > ?",
-                        new String[]{String.valueOf(now), String.valueOf(now)})) {
-                    while (c.moveToNext()) {
-                        long chId = c.getLong(0);
-                        String title = safe(c, 1);
-                        long st = c.getLong(2);
-                        long en = c.getLong(3);
-                        if (!title.isEmpty() && !liveEpgTitle.containsKey(chId)) {
-                            liveEpgTitle.put(chId, title);
-                            if (en > st) {
-                                int pct = (int) Math.round(((now - st) * 100.0) / (en - st));
-                                liveEpgProg.put(chId, Math.max(0, Math.min(100, pct)));
+                for (int bStart = 0; bStart < pageIds.size(); bStart += 400) {
+                    List<Long> sub = pageIds.subList(bStart, Math.min(pageIds.size(), bStart + 400));
+                    String idList = joinIds(sub);
+                    try (Cursor c = db.rawQuery(
+                            "SELECT channel_id, category_id FROM channel_to_category WHERE channel_id IN (" + idList + ")", null)) {
+                        while (c.moveToNext()) {
+                            long chId = c.getLong(0);
+                            long catId = c.getLong(1);
+                            if (favCatIds.contains(catId)) {
+                                favSet.add(chId);
+                            } else {
+                                String cn = catNameById.get(catId);
+                                if (cn != null && !cn.isEmpty()) {
+                                    if (!firstCatForCh.containsKey(chId)) firstCatForCh.put(chId, cn);
+                                    StringBuilder sb = allCatsForCh.get(chId);
+                                    if (sb == null) {
+                                        sb = new StringBuilder(cn);
+                                        allCatsForCh.put(chId, sb);
+                                    } else if (sb.indexOf(cn) < 0) {
+                                        sb.append('\u001f').append(cn);
+                                    }
+                                }
                             }
                         }
-                    }
-                } catch (Throwable ignored) {}
+                    } catch (Throwable ignored) {}
+
+                    try (Cursor c = db.rawQuery(
+                            "SELECT channel_id, title, start_time, end_time FROM program "
+                                    + "WHERE channel_id IN (" + idList + ") AND start_time <= ? AND end_time > ?",
+                            new String[]{String.valueOf(now), String.valueOf(now)})) {
+                        while (c.moveToNext()) {
+                            long chId = c.getLong(0);
+                            String title = safe(c, 1);
+                            long st = c.getLong(2);
+                            long en = c.getLong(3);
+                            if (!title.isEmpty() && !liveEpgTitle.containsKey(chId)) {
+                                liveEpgTitle.put(chId, title);
+                                if (en > st) {
+                                    int pct = (int) Math.round(((now - st) * 100.0) / (en - st));
+                                    liveEpgProg.put(chId, Math.max(0, Math.min(100, pct)));
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
             }
 
             JSONArray chArr = new JSONArray();
@@ -329,6 +343,7 @@ public final class SparkleDbDump {
                 SourceMeta sm = prefSources.get(r.sourceId);
                 String sLbl = sm != null ? sm.displayTitle() : ("Source #" + r.sourceId);
                 String grp = firstCatForCh.containsKey(r.id) ? firstCatForCh.get(r.id) : firstRawCat(r.rawCats);
+                StringBuilder allGrps = allCatsForCh.get(r.id);
                 String intentUri = "intent://" + SPARKLE_PKG + ".base/channel/" + r.id
                         + "#Intent;scheme=content;component=" + SPARKLE_PKG + "/.MainActivity;end";
                 String icon = (r.logo.startsWith("http://") || r.logo.startsWith("https://")) ? r.logo : "";
@@ -337,6 +352,7 @@ public final class SparkleDbDump {
                         .put("num", r.num)
                         .put("name", r.name)
                         .put("group", grp)
+                        .put("groups", allGrps != null ? allGrps.toString() : grp)
                         .put("sourceId", "sparkle:src:" + r.sourceId)
                         .put("sourceLabel", sLbl)
                         .put("iconUrl", icon)

@@ -611,8 +611,77 @@ final class ChannelAutoTuner {
         }
     }
 
+    private static final class SparkleScopeRow {
+        final String num;
+        final String name;
+        final String nameLower;
+        final String group;
+        final String groupsPacked; // '\u001f'-delimited categories
+        final String sourceLabel;
+        final String iconUrl;
+        final String uri;
+        final boolean favorite;
+        final String epg;
+        final String epgLower;
+        final int epgProgress;
+        final boolean watched;
+
+        SparkleScopeRow(JSONObject o) {
+            this.num = o.optString("num", "");
+            this.name = o.optString("name", "");
+            this.nameLower = this.name.toLowerCase(Locale.ROOT);
+            this.group = o.optString("group", "");
+            this.groupsPacked = o.optString("groups", this.group);
+            this.sourceLabel = o.optString("sourceLabel", "Sparkle TV");
+            this.iconUrl = o.optString("iconUrl", "");
+            this.uri = o.optString("uri", "");
+            this.favorite = o.optBoolean("favorite", false);
+            this.epg = o.optString("epg", "").trim();
+            this.epgLower = this.epg.toLowerCase(Locale.ROOT);
+            this.epgProgress = o.optInt("epgProgress", -1);
+            this.watched = o.optLong("watchedMs", 0L) > 0L;
+        }
+
+        boolean hasCategory(String cat) {
+            if (cat.isEmpty() || "Semua".equalsIgnoreCase(cat)) return true;
+            if (cat.equalsIgnoreCase(group)) return true;
+            if (groupsPacked.isEmpty()) return false;
+            for (String p : groupsPacked.split("\u001f")) {
+                if (cat.equalsIgnoreCase(p)) return true;
+            }
+            return false;
+        }
+    }
+
+    /** Single-slot, GC-reclaimable SoftReference cache (~150 KB max, 3-minute TTL) for instant paging/search. */
+    private static final class SparkleScopeCache {
+        final String key;
+        final String activeLabel;
+        final int totalInDb;
+        final boolean complete;
+        final List<String> categories;
+        final List<SparkleScopeRow> rows;
+        final SparkleSourcesCache sourcesCache;
+        final long loadedAtMs;
+
+        SparkleScopeCache(String key, String activeLabel, int totalInDb, boolean complete,
+                          List<String> categories, List<SparkleScopeRow> rows,
+                          SparkleSourcesCache sourcesCache, long loadedAtMs) {
+            this.key = key;
+            this.activeLabel = activeLabel;
+            this.totalInDb = totalInDb;
+            this.complete = complete;
+            this.categories = categories;
+            this.rows = rows;
+            this.sourcesCache = sourcesCache;
+            this.loadedAtMs = loadedAtMs;
+        }
+    }
+
     private static final Object LIVE_CACHE_LOCK = new Object();
     private static java.lang.ref.SoftReference<List<LiveChannelItem>> liveCacheRef =
+            new java.lang.ref.SoftReference<>(null);
+    private static java.lang.ref.SoftReference<SparkleScopeCache> sparkleScopeRef =
             new java.lang.ref.SoftReference<>(null);
     private static long liveCacheAtMs;
     private static String liveCacheSource = "";
@@ -620,8 +689,17 @@ final class ChannelAutoTuner {
     private static long sparkleDbLastTryMs;
     private static final long LIVE_CACHE_TTL_MS = 5L * 60_000L;
     private static final long SPARKLE_DB_TTL_MS = 5L * 60_000L;
+    private static final long SPARKLE_SCOPE_TTL_MS = 3L * 60_000L;
     private static final long SPARKLE_DB_RETRY_MS = 60_000L;
     private static final int MAX_FULL_CHANNELS = 1200;
+
+    /** Frees in-memory live channel caches immediately (invoked by Boost RAM / low memory). */
+    static void clearLiveCache() {
+        synchronized (LIVE_CACHE_LOCK) {
+            liveCacheRef = new java.lang.ref.SoftReference<>(null);
+            sparkleScopeRef = new java.lang.ref.SoftReference<>(null);
+        }
+    }
 
     static List<LiveChannelItem> getAllLiveChannels(Context ctx, boolean forceRefresh) {
         synchronized (LIVE_CACHE_LOCK) {
@@ -954,26 +1032,148 @@ final class ChannelAutoTuner {
             boolean useSparkle = activePkg.isEmpty() || SPARKLE_PKG.equals(activePkg);
             LiveEpg epgEngine = LiveEpg.latest();
 
-            // Fast zero-copy SQL path for Sparkle TV (All channels, Favorites, Home TV / Xtream Codes, M3U sources!)
+            // Fast zero-copy SQL + single-slot SoftReference scope cache for Sparkle TV!
             if (useSparkle && !"recent".equals(reqMode)
                     && (reqSrc.isEmpty() || reqSrc.startsWith("sparkle:src:"))) {
+                String scopeKey = reqMode + "|" + reqSrc;
+                SparkleScopeCache cachedScope = null;
+                if (!refresh) {
+                    synchronized (LIVE_CACHE_LOCK) {
+                        SparkleScopeCache cur = sparkleScopeRef.get();
+                        if (cur != null && scopeKey.equals(cur.key)
+                                && (System.currentTimeMillis() - cur.loadedAtMs) < SPARKLE_SCOPE_TTL_MS) {
+                            cachedScope = cur;
+                        }
+                    }
+                } else {
+                    synchronized (LIVE_CACHE_LOCK) {
+                        sparkleScopeRef = new java.lang.ref.SoftReference<>(null);
+                    }
+                }
+
+                // Populate single-slot scope cache on first open (up to 1500 rows ≈ ~150 KB, auto-freed by GC!)
+                if (cachedScope == null && qRaw.isEmpty() && reqCat.isEmpty() && off == 0) {
+                    JSONObject dump = invokeSparkleDump(appCtx, "scope", reqMode, reqSrc);
+                    if (dump != null) {
+                        SparkleSourcesCache sc = parseSparkleSources(dump);
+                        synchronized (LIVE_CACHE_LOCK) { sparkleSourcesCache = sc; }
+                        List<LiveSourceInfo> srcList = buildSparkleSourceList(recent.size(), sc);
+                        String activeLabel = resolveSparkleActiveLabel(reqMode, reqSrc, srcList);
+                        List<String> cats = new ArrayList<>();
+                        JSONArray rawCats = dump.optJSONArray("categories");
+                        if (rawCats != null) {
+                            for (int i = 0; i < rawCats.length(); i++) {
+                                String ct = rawCats.optString(i, "").trim();
+                                if (!ct.isEmpty()) cats.add(ct);
+                            }
+                        }
+                        List<SparkleScopeRow> rows = new ArrayList<>();
+                        JSONArray rawCh = dump.optJSONArray("channels");
+                        if (rawCh != null) {
+                            for (int i = 0; i < rawCh.length(); i++) {
+                                JSONObject o = rawCh.optJSONObject(i);
+                                if (o != null) rows.add(new SparkleScopeRow(o));
+                            }
+                        }
+                        int totalInDb = dump.optInt("matched", rows.size());
+                        boolean complete = rows.size() >= totalInDb;
+                        cachedScope = new SparkleScopeCache(scopeKey, activeLabel, totalInDb, complete,
+                                cats, rows, sc, System.currentTimeMillis());
+                        synchronized (LIVE_CACHE_LOCK) {
+                            sparkleScopeRef = new java.lang.ref.SoftReference<>(cachedScope);
+                        }
+                    }
+                }
+
+                // Serve instantaneously (<30ms, ZERO app_process spawn!) from SoftReference scope cache when covered
+                boolean canServeFromCache = cachedScope != null && (cachedScope.complete
+                        || (qRaw.isEmpty() && reqCat.isEmpty() && (off + lim) <= cachedScope.rows.size()));
+                if (canServeFromCache) {
+                    String qLow = qRaw.toLowerCase(Locale.ROOT);
+                    List<SparkleScopeRow> matchedRows = new ArrayList<>();
+                    for (SparkleScopeRow r : cachedScope.rows) {
+                        if (!reqCat.isEmpty() && !r.hasCategory(reqCat)) continue;
+                        if (!qLow.isEmpty()) {
+                            boolean hit = r.nameLower.contains(qLow)
+                                    || (!r.num.isEmpty() && r.num.equals(qLow))
+                                    || (!r.epgLower.isEmpty() && r.epgLower.contains(qLow))
+                                    || (!r.groupsPacked.isEmpty() && r.groupsPacked.toLowerCase(Locale.ROOT).contains(qLow));
+                            if (!hit) continue;
+                        }
+                        matchedRows.add(r);
+                    }
+                    int totalMatched = (qLow.isEmpty() && reqCat.isEmpty() && !cachedScope.complete)
+                            ? cachedScope.totalInDb : matchedRows.size();
+                    int end = Math.min(matchedRows.size(), off + lim);
+                    JSONArray outCh = new JSONArray();
+                    for (int i = off; i < end; i++) {
+                        SparkleScopeRow r = matchedRows.get(i);
+                        String curEpg = r.epg;
+                        int progPct = r.epgProgress;
+                        String nextEpg = "";
+                        if (epgEngine != null) {
+                            if (curEpg.isEmpty()) curEpg = epgEngine.currentShow(r.name);
+                            if (progPct < 0) {
+                                float pr = epgEngine.currentProgress(r.name);
+                                if (pr >= 0f) progPct = Math.round(pr * 100f);
+                            }
+                            List<LiveEpg.ShowSlot> up = epgEngine.upcomingShows(r.name, 2);
+                            for (LiveEpg.ShowSlot sl : up) {
+                                if (!sl.isLive && sl.title != null && !sl.title.isEmpty()) {
+                                    nextEpg = sl.timeLabel + " · " + sl.title;
+                                    break;
+                                }
+                            }
+                        }
+                        String logoUrl = "/api/ch_logo?name=" + java.net.URLEncoder.encode(r.name, "UTF-8");
+                        if (!r.iconUrl.isEmpty()) {
+                            logoUrl += "&url=" + java.net.URLEncoder.encode(r.iconUrl, "UTF-8");
+                        }
+                        boolean lightBg = TvChannelLogos.isLightBgNeeded(appCtx, r.name);
+                        outCh.put(new JSONObject()
+                                .put("num", r.num)
+                                .put("name", r.name)
+                                .put("cat", r.group.isEmpty() ? cachedScope.activeLabel : r.group)
+                                .put("group", r.group)
+                                .put("sourceLabel", r.sourceLabel)
+                                .put("favorite", r.favorite)
+                                .put("epg", curEpg)
+                                .put("epgNext", nextEpg)
+                                .put("epgProgress", progPct)
+                                .put("logoUrl", logoUrl)
+                                .put("logoLightBg", lightBg)
+                                .put("pkg", SPARKLE_PKG)
+                                .put("uri", r.uri)
+                                .put("tifId", -1L)
+                                .put("watched", r.watched));
+                    }
+                    List<LiveSourceInfo> srcList = buildSparkleSourceList(recent.size(), cachedScope.sourcesCache);
+                    JSONArray catArr = new JSONArray();
+                    for (String ct : cachedScope.categories) catArr.put(ct);
+                    res.put("ok", true)
+                            .put("total", cachedScope.sourcesCache.totalAll)
+                            .put("matched", totalMatched)
+                            .put("offset", off)
+                            .put("hasMore", (off + outCh.length()) < totalMatched)
+                            .put("source", cachedScope.activeLabel)
+                            .put("mode", reqMode)
+                            .put("selectedSource", reqSrc)
+                            .put("liveTvPkg", activePkg)
+                            .put("liveTvApp", activeAppLbl)
+                            .put("sources", sourcesToJson(srcList))
+                            .put("categories", catArr)
+                            .put("channels", outCh);
+                    return res;
+                }
+
+                // Direct SQL fallback for huge (>1500) scopes when searching/filtering or paging past 1500
                 JSONObject dump = invokeSparkleDump(appCtx, "channels", reqMode, reqSrc, reqCat, qRaw,
                         String.valueOf(off), String.valueOf(lim));
                 if (dump != null) {
                     SparkleSourcesCache sc = parseSparkleSources(dump);
                     synchronized (LIVE_CACHE_LOCK) { sparkleSourcesCache = sc; }
                     List<LiveSourceInfo> sources = buildSparkleSourceList(recent.size(), sc);
-                    String activeLabel = "All channels · Sparkle TV";
-                    if ("favorites".equals(reqMode)) {
-                        activeLabel = "Favorites · Sparkle TV";
-                    } else if ("source".equals(reqMode) && !reqSrc.isEmpty()) {
-                        for (LiveSourceInfo s : sources) {
-                            if (s.id.equals(reqSrc)) {
-                                activeLabel = s.sub.isEmpty() ? s.label : (s.label + " · " + s.sub);
-                                break;
-                            }
-                        }
-                    }
+                    String activeLabel = resolveSparkleActiveLabel(reqMode, reqSrc, sources);
 
                     JSONArray rawCh = dump.optJSONArray("channels");
                     JSONArray outCh = new JSONArray();
@@ -1186,6 +1386,18 @@ final class ChannelAutoTuner {
             } catch (Throwable ignored) {}
         }
         return res;
+    }
+
+    private static String resolveSparkleActiveLabel(String reqMode, String reqSrc, List<LiveSourceInfo> sources) {
+        if ("favorites".equals(reqMode)) return "Favorites · Sparkle TV";
+        if ("source".equals(reqMode) && !reqSrc.isEmpty()) {
+            for (LiveSourceInfo s : sources) {
+                if (s.id.equals(reqSrc)) {
+                    return s.sub.isEmpty() ? s.label : (s.label + " · " + s.sub);
+                }
+            }
+        }
+        return "All channels · Sparkle TV";
     }
 
     private static List<LiveSourceInfo> buildSparkleSourceList(int recentCount, SparkleSourcesCache sc) {
