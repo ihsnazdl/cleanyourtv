@@ -597,14 +597,16 @@ final class ChannelAutoTuner {
         }
     }
 
-    private static final class SparkleDbSnapshot {
+    private static final class SparkleSourcesCache {
         final List<LiveSourceInfo> sources;
-        final List<LiveChannelItem> channels;
+        final int totalAll;
+        final int totalFavorites;
         final long loadedAtMs;
 
-        SparkleDbSnapshot(List<LiveSourceInfo> sources, List<LiveChannelItem> channels, long loadedAtMs) {
+        SparkleSourcesCache(List<LiveSourceInfo> sources, int totalAll, int totalFavorites, long loadedAtMs) {
             this.sources = sources;
-            this.channels = channels;
+            this.totalAll = totalAll;
+            this.totalFavorites = totalFavorites;
             this.loadedAtMs = loadedAtMs;
         }
     }
@@ -614,8 +616,7 @@ final class ChannelAutoTuner {
             new java.lang.ref.SoftReference<>(null);
     private static long liveCacheAtMs;
     private static String liveCacheSource = "";
-    private static java.lang.ref.SoftReference<SparkleDbSnapshot> sparkleDbRef =
-            new java.lang.ref.SoftReference<>(null);
+    private static SparkleSourcesCache sparkleSourcesCache;
     private static long sparkleDbLastTryMs;
     private static final long LIVE_CACHE_TTL_MS = 5L * 60_000L;
     private static final long SPARKLE_DB_TTL_MS = 5L * 60_000L;
@@ -820,57 +821,46 @@ final class ChannelAutoTuner {
         return out;
     }
 
-    private static Map<String, ChannelEntry> buildInstantLookup(Context ctx) {
-        Map<String, ChannelEntry> map = new LinkedHashMap<>();
-        List<ChannelEntry> catalog = loadChannelCatalog(ctx);
-        for (ChannelEntry e : catalog) {
-            String k = normalize(e.title);
-            if (!k.isEmpty() && !map.containsKey(k)) {
-                map.put(k, e);
-            }
-        }
-        return map;
+    private static String shQuote(String s) {
+        if (s == null) return "''";
+        return "'" + s.replace("'", "'\\''") + "'";
     }
 
     /**
-     * Reads Sparkle TV's local SQLite database read-only via root (su -c) when available,
-     * dynamically discovering playlists/sources (e.g. "Home TV / Xtream Codes"), favorites,
-     * categories, and channels without hardcoding brittle table names.
+     * Zero-copy, read-only SQLite query against Sparkle TV's base.db using app_process via su.
+     * Never copies the 69 MB database to /data and never reads credentials/URLs.
      */
-    private static SparkleDbSnapshot loadSparkleDbSnapshot(Context ctx, boolean forceRefresh) {
-        synchronized (LIVE_CACHE_LOCK) {
-            long now = System.currentTimeMillis();
-            SparkleDbSnapshot cached = sparkleDbRef.get();
-            if (!forceRefresh && cached != null && (now - cached.loadedAtMs) < SPARKLE_DB_TTL_MS) {
-                return cached;
-            }
-            if (!forceRefresh && cached == null && (now - sparkleDbLastTryMs) < SPARKLE_DB_RETRY_MS && sparkleDbLastTryMs > 0L) {
-                return null;
-            }
-            sparkleDbLastTryMs = now;
-            SparkleDbSnapshot fresh = readSparkleDbViaRoot(ctx);
-            if (fresh != null && !fresh.channels.isEmpty()) {
-                sparkleDbRef = new java.lang.ref.SoftReference<>(fresh);
-                return fresh;
-            }
-            return cached;
-        }
-    }
-
-    private static String runSuOutput(String cmd) {
+    private static JSONObject invokeSparkleDump(Context ctx, String... args) {
         Process p = null;
         try {
-            p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+            String apk = ctx.getApplicationInfo().sourceDir;
+            if (apk == null || apk.isEmpty()) return null;
+            StringBuilder cmd = new StringBuilder();
+            cmd.append("CLASSPATH=").append(shQuote(apk))
+                    .append(" app_process /system/bin com.gathin.tvhome.SparkleDbDump");
+            for (String a : args) {
+                cmd.append(' ').append(shQuote(a == null ? "" : a));
+            }
+            p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd.toString()});
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             try (java.io.InputStream is = p.getInputStream()) {
-                byte[] buf = new byte[4096];
+                byte[] buf = new byte[8192];
                 int n;
                 while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
             }
-            p.waitFor();
-            return new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8).trim();
-        } catch (Throwable ignored) {
-            return "";
+            boolean finished = p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS);
+            if (!finished) {
+                p.destroyForcibly();
+                return null;
+            }
+            String out = new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8).trim();
+            int jsonStart = out.indexOf('{');
+            if (jsonStart < 0) return null;
+            JSONObject obj = new JSONObject(out.substring(jsonStart));
+            return obj.optBoolean("ok", false) ? obj : null;
+        } catch (Throwable t) {
+            Log.d(TAG, "SparkleDbDump skipped: " + t.getMessage());
+            return null;
         } finally {
             if (p != null) {
                 try { p.destroy(); } catch (Throwable ignored) {}
@@ -878,243 +868,45 @@ final class ChannelAutoTuner {
         }
     }
 
-    private static SparkleDbSnapshot readSparkleDbViaRoot(Context ctx) {
-        java.io.File dir = ctx.getCacheDir();
-        String tmpPath = new java.io.File(dir, "sparkle_ro_tmp.db").getAbsolutePath();
-        String tmpWal = tmpPath + "-wal";
-        String tmpShm = tmpPath + "-shm";
-        android.database.sqlite.SQLiteDatabase db = null;
-        try {
-            String ls = runSuOutput("ls -1 /data/data/" + SPARKLE_PKG + "/databases/ 2>/dev/null");
-            if (ls.isEmpty()) return null;
-            String bestDb = "";
-            for (String line : ls.split("\\n")) {
-                String f = line.trim();
-                if (f.isEmpty() || f.endsWith("-wal") || f.endsWith("-shm") || f.endsWith("-journal")) continue;
-                String low = f.toLowerCase(Locale.ROOT);
-                if (low.contains("google") || low.contains("firebase") || low.contains("gms")
-                        || low.contains("crash") || low.contains("workdb") || low.contains("analytics")
-                        || low.contains("admob") || low.contains("billing")) continue;
-                if (bestDb.isEmpty() || low.contains("sparkle") || low.contains("tv") || low.contains("channel")
-                        || low.contains("iptv") || low.contains("main") || low.contains("app")) {
-                    bestDb = f;
-                    if (low.contains("sparkle") || low.contains("tv") || low.contains("iptv")) break;
-                }
+    private static SparkleSourcesCache loadSparkleSourcesCached(Context ctx, boolean forceRefresh) {
+        synchronized (LIVE_CACHE_LOCK) {
+            long now = System.currentTimeMillis();
+            if (!forceRefresh && sparkleSourcesCache != null
+                    && (now - sparkleSourcesCache.loadedAtMs) < SPARKLE_DB_TTL_MS) {
+                return sparkleSourcesCache;
             }
-            if (bestDb.isEmpty()) return null;
-
-            String src = "/data/data/" + SPARKLE_PKG + "/databases/" + bestDb;
-            int uid = android.os.Process.myUid();
-            String copyCmd = "rm -f '" + tmpPath + "' '" + tmpWal + "' '" + tmpShm + "'"
-                    + " && cp '" + src + "' '" + tmpPath + "'"
-                    + " && ([ -f '" + src + "-wal' ] && cp '" + src + "-wal' '" + tmpWal + "' || true)"
-                    + " && ([ -f '" + src + "-shm' ] && cp '" + src + "-shm' '" + tmpShm + "' || true)"
-                    + " && chown " + uid + ":" + uid + " '" + tmpPath + "' 2>/dev/null || true"
-                    + " && chmod 600 '" + tmpPath + "' 2>/dev/null || true"
-                    + " && ([ -f '" + tmpWal + "' ] && chmod 600 '" + tmpWal + "' || true)"
-                    + " && ([ -f '" + tmpShm + "' ] && chmod 600 '" + tmpShm + "' || true)";
-            runSuOutput(copyCmd);
-
-            java.io.File tf = new java.io.File(tmpPath);
-            if (!tf.exists() || tf.length() < 4096) return null;
-
-            db = android.database.sqlite.SQLiteDatabase.openDatabase(
-                    tmpPath, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
-
-            List<String> tables = new ArrayList<>();
-            try (Cursor c = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null)) {
-                while (c.moveToNext()) {
-                    String tn = c.getString(0);
-                    if (tn == null || tn.startsWith("sqlite_") || tn.startsWith("android_") || tn.startsWith("room_")) continue;
-                    tables.add(tn);
-                }
+            if (!forceRefresh && sparkleSourcesCache == null
+                    && sparkleDbLastTryMs > 0L && (now - sparkleDbLastTryMs) < SPARKLE_DB_RETRY_MS) {
+                return null;
             }
-
-            // Collect columns per table
-            Map<String, Set<String>> tableCols = new LinkedHashMap<>();
-            for (String tn : tables) {
-                Set<String> cols = new HashSet<>();
-                try (Cursor c = db.rawQuery("PRAGMA table_info(\"" + tn.replace("\"", "\"\"") + "\")", null)) {
-                    while (c.moveToNext()) {
-                        String cn = c.getString(1);
-                        if (cn != null) cols.add(cn.toLowerCase(Locale.ROOT));
-                    }
-                } catch (Throwable ignored) {}
-                tableCols.put(tn, cols);
-            }
-
-            // 1. Detect sources / playlists table
-            Map<String, LiveSourceInfo> sourceById = new LinkedHashMap<>();
-            for (Map.Entry<String, Set<String>> e : tableCols.entrySet()) {
-                String tn = e.getKey();
-                String low = tn.toLowerCase(Locale.ROOT);
-                Set<String> cols = e.getValue();
-                if (!(low.contains("source") || low.contains("playlist") || low.contains("provider") || low.contains("account"))) {
-                    continue;
-                }
-                String idCol = firstCol(cols, "_id", "id", "source_id", "playlist_id");
-                String nameCol = firstCol(cols, "display_name", "name", "title", "label");
-                String typeCol = firstCol(cols, "type", "source_type", "protocol", "format", "provider_type");
-                if (idCol == null || nameCol == null) continue;
-                try (Cursor c = db.query(tn, typeCol != null ? new String[]{idCol, nameCol, typeCol} : new String[]{idCol, nameCol},
-                        null, null, null, null, null)) {
-                    while (c.moveToNext()) {
-                        String sid = safe(c, idCol);
-                        String nm = safe(c, nameCol);
-                        if (sid.isEmpty() || nm.isEmpty()) continue;
-                        String rawType = typeCol != null ? safe(c, typeCol) : "";
-                        String sub = prettySourceType(rawType);
-                        sourceById.put(sid, new LiveSourceInfo("sparkle:src:" + sid, nm, sub, "source", 0));
-                    }
-                } catch (Throwable ignored) {}
-                if (!sourceById.isEmpty()) break;
-            }
-
-            // 2. Detect optional category/group lookup table
-            Map<String, String> groupById = new LinkedHashMap<>();
-            for (Map.Entry<String, Set<String>> e : tableCols.entrySet()) {
-                String tn = e.getKey();
-                String low = tn.toLowerCase(Locale.ROOT);
-                Set<String> cols = e.getValue();
-                if (!(low.contains("group") || low.contains("categor") || low.contains("genre"))) continue;
-                if (low.contains("channel") && low.contains("cross")) continue;
-                String idCol = firstCol(cols, "_id", "id", "group_id", "category_id");
-                String nameCol = firstCol(cols, "display_name", "name", "title", "label");
-                if (idCol == null || nameCol == null) continue;
-                try (Cursor c = db.query(tn, new String[]{idCol, nameCol}, null, null, null, null, null)) {
-                    while (c.moveToNext()) {
-                        String gid = safe(c, idCol);
-                        String gnm = safe(c, nameCol);
-                        if (!gid.isEmpty() && !gnm.isEmpty()) groupById.put(gid, gnm);
-                    }
-                } catch (Throwable ignored) {}
-                if (!groupById.isEmpty()) break;
-            }
-
-            // 3. Detect main channels table
-            String chTable = null;
-            int bestChScore = 0;
-            for (Map.Entry<String, Set<String>> e : tableCols.entrySet()) {
-                String tn = e.getKey();
-                String low = tn.toLowerCase(Locale.ROOT);
-                if (low.contains("program") || low.contains("epg") || low.contains("record")
-                        || low.contains("schedule") || low.contains("timer") || low.contains("fts")) continue;
-                Set<String> cols = e.getValue();
-                String nameCol = firstCol(cols, "display_name", "name", "title", "channel_name");
-                if (nameCol == null) continue;
-                int score = 0;
-                if (low.equals("channel") || low.equals("channels")) score += 60;
-                else if (low.contains("channel")) score += 40;
-                else if (low.contains("stream")) score += 20;
-                if (firstCol(cols, "logo", "logo_url", "icon", "icon_url", "tvg_logo", "image_url", "thumbnail") != null) score += 15;
-                if (firstCol(cols, "source_id", "playlist_id", "provider_id", "account_id") != null) score += 20;
-                if (firstCol(cols, "is_favorite", "favorite", "fav", "starred") != null) score += 10;
-                if (firstCol(cols, "display_number", "number", "channel_number", "num", "lcn") != null) score += 10;
-                if (score > bestChScore) {
-                    bestChScore = score;
-                    chTable = tn;
-                }
-            }
-            if (chTable == null || bestChScore < 35) return null;
-
-            Set<String> cols = tableCols.get(chTable);
-            String nameCol = firstCol(cols, "display_name", "name", "title", "channel_name");
-            String numCol = firstCol(cols, "display_number", "number", "channel_number", "num", "lcn");
-            String logoCol = firstCol(cols, "logo", "logo_url", "icon", "icon_url", "tvg_logo", "image_url", "thumbnail");
-            String srcCol = firstCol(cols, "source_id", "playlist_id", "provider_id", "account_id");
-            String grpCol = firstCol(cols, "group_title", "group_name", "category_name", "category", "group", "genre", "group_id", "category_id");
-            String favCol = firstCol(cols, "is_favorite", "favorite", "fav", "starred");
-            String hiddenCol = firstCol(cols, "hidden", "is_hidden", "disabled", "deleted");
-
-            List<String> proj = new ArrayList<>();
-            proj.add(nameCol);
-            if (numCol != null) proj.add(numCol);
-            if (logoCol != null) proj.add(logoCol);
-            if (srcCol != null) proj.add(srcCol);
-            if (grpCol != null) proj.add(grpCol);
-            if (favCol != null) proj.add(favCol);
-            if (hiddenCol != null) proj.add(hiddenCol);
-
-            Map<String, ChannelEntry> instantLookup = buildInstantLookup(ctx);
-            List<LiveChannelItem> channels = new ArrayList<>();
-            Map<String, Integer> countBySource = new LinkedHashMap<>();
-            try (Cursor c = db.query(chTable, proj.toArray(new String[0]), null, null, null, null, null)) {
-                int idx = 1;
-                while (c.moveToNext() && channels.size() < MAX_FULL_CHANNELS) {
-                    if (hiddenCol != null) {
-                        int h = safeInt(c, hiddenCol);
-                        if (h == 1) continue;
-                    }
-                    String nm = safe(c, nameCol);
-                    if (nm.isEmpty()) continue;
-                    String num = numCol != null ? safe(c, numCol) : "";
-                    String icon = logoCol != null ? safe(c, logoCol) : "";
-                    if (!icon.startsWith("http://") && !icon.startsWith("https://")) icon = "";
-                    String sid = srcCol != null ? safe(c, srcCol) : "";
-                    String grp = grpCol != null ? safe(c, grpCol) : "";
-                    if (!grp.isEmpty() && groupById.containsKey(grp)) {
-                        grp = groupById.get(grp);
-                    }
-                    boolean fav = favCol != null && (safeInt(c, favCol) > 0 || "true".equalsIgnoreCase(safe(c, favCol)));
-                    String sIdKey = sid.isEmpty() ? "sparkle:all" : ("sparkle:src:" + sid);
-                    LiveSourceInfo sInfo = sourceById.get(sid);
-                    String sLabel = sInfo != null ? sInfo.label : "Sparkle TV";
-
-                    String norm = normalize(nm);
-                    ChannelEntry hit = instantLookup.get(norm);
-                    String directUri = hit != null ? hit.intentUri : "";
-                    long tifId = hit != null ? hit.tifChannelId : -1L;
-
-                    channels.add(new LiveChannelItem(
-                            num.isEmpty() ? String.valueOf(idx) : num,
-                            nm, "", grp, sIdKey, sLabel, icon, fav,
-                            SPARKLE_PKG, directUri, tifId, 0L));
-                    idx++;
-                    countBySource.put(sIdKey, countBySource.getOrDefault(sIdKey, 0) + 1);
-                }
-            }
-            if (channels.isEmpty()) return null;
-
-            List<LiveSourceInfo> builtSources = new ArrayList<>();
-            for (LiveSourceInfo s : sourceById.values()) {
-                int cnt = countBySource.getOrDefault(s.id, 0);
-                if (cnt > 0) {
-                    builtSources.add(new LiveSourceInfo(s.id, s.label, s.sub, "source", cnt));
-                }
-            }
-            return new SparkleDbSnapshot(builtSources, channels, System.currentTimeMillis());
-        } catch (Throwable t) {
-            Log.d(TAG, "Sparkle DB read skipped: " + t.getMessage());
-            return null;
-        } finally {
-            if (db != null) {
-                try { db.close(); } catch (Throwable ignored) {}
-            }
-            try { new java.io.File(tmpPath).delete(); } catch (Throwable ignored) {}
-            try { new java.io.File(tmpWal).delete(); } catch (Throwable ignored) {}
-            try { new java.io.File(tmpShm).delete(); } catch (Throwable ignored) {}
+            sparkleDbLastTryMs = now;
         }
+        JSONObject j = invokeSparkleDump(ctx, "sources");
+        if (j == null) return sparkleSourcesCache;
+        SparkleSourcesCache built = parseSparkleSources(j);
+        synchronized (LIVE_CACHE_LOCK) {
+            sparkleSourcesCache = built;
+        }
+        return built;
     }
 
-    private static String firstCol(Set<String> cols, String... names) {
-        for (String n : names) {
-            if (cols.contains(n.toLowerCase(Locale.ROOT))) return n;
+    private static SparkleSourcesCache parseSparkleSources(JSONObject j) {
+        List<LiveSourceInfo> list = new ArrayList<>();
+        JSONArray arr = j.optJSONArray("sources");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                list.add(new LiveSourceInfo(
+                        o.optString("id", ""),
+                        o.optString("label", "Sparkle TV"),
+                        o.optString("sub", ""),
+                        "source",
+                        o.optInt("count", 0)));
+            }
         }
-        return null;
-    }
-
-    private static String prettySourceType(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        String l = raw.toLowerCase(Locale.ROOT);
-        if (l.contains("xtream") || l.contains("xc")) return "Xtream Codes";
-        if (l.contains("m3u") || l.contains("playlist")) return "Playlist M3U";
-        if (l.contains("stalker") || l.contains("ministra") || l.contains("mag")) return "Stalker Portal";
-        if (l.contains("hdhomerun")) return "HDHomeRun";
-        if (l.contains("jellyfin")) return "Jellyfin";
-        if (l.contains("plex")) return "Plex";
-        if (l.contains("tvheadend")) return "TVHeadend";
-        if (l.matches("\\d+")) return "";
-        return raw.length() > 24 ? raw.substring(0, 24) : raw;
+        return new SparkleSourcesCache(list, j.optInt("totalAll", 0),
+                j.optInt("totalFavorites", 0), System.currentTimeMillis());
     }
 
     private static final class RecentRow {
@@ -1154,39 +946,122 @@ final class ChannelAutoTuner {
             String reqMode = mode == null ? "recent" : mode.trim().toLowerCase(Locale.ROOT);
             String reqSrc = sourceId == null ? "" : sourceId.trim();
             String reqCat = category == null ? "" : category.trim();
+            String qRaw = query == null ? "" : query.trim();
+            int off = Math.max(0, offset);
+            int lim = Math.max(10, Math.min(80, limit));
 
             List<LiveChannelItem> recent = loadRecentChannelsFresh(appCtx, activePkg);
             boolean useSparkle = activePkg.isEmpty() || SPARKLE_PKG.equals(activePkg);
-            SparkleDbSnapshot sdb = null;
+            LiveEpg epgEngine = LiveEpg.latest();
+
+            // Fast zero-copy SQL path for Sparkle TV (All channels, Favorites, Home TV / Xtream Codes, M3U sources!)
+            if (useSparkle && !"recent".equals(reqMode)
+                    && (reqSrc.isEmpty() || reqSrc.startsWith("sparkle:src:"))) {
+                JSONObject dump = invokeSparkleDump(appCtx, "channels", reqMode, reqSrc, reqCat, qRaw,
+                        String.valueOf(off), String.valueOf(lim));
+                if (dump != null) {
+                    SparkleSourcesCache sc = parseSparkleSources(dump);
+                    synchronized (LIVE_CACHE_LOCK) { sparkleSourcesCache = sc; }
+                    List<LiveSourceInfo> sources = buildSparkleSourceList(recent.size(), sc);
+                    String activeLabel = "All channels · Sparkle TV";
+                    if ("favorites".equals(reqMode)) {
+                        activeLabel = "Favorites · Sparkle TV";
+                    } else if ("source".equals(reqMode) && !reqSrc.isEmpty()) {
+                        for (LiveSourceInfo s : sources) {
+                            if (s.id.equals(reqSrc)) {
+                                activeLabel = s.sub.isEmpty() ? s.label : (s.label + " · " + s.sub);
+                                break;
+                            }
+                        }
+                    }
+
+                    JSONArray rawCh = dump.optJSONArray("channels");
+                    JSONArray outCh = new JSONArray();
+                    if (rawCh != null) {
+                        for (int i = 0; i < rawCh.length(); i++) {
+                            JSONObject o = rawCh.optJSONObject(i);
+                            if (o == null) continue;
+                            String name = o.optString("name", "");
+                            String grp = o.optString("group", "");
+                            String icon = o.optString("iconUrl", "");
+                            String curEpg = o.optString("epg", "").trim();
+                            int progPct = o.optInt("epgProgress", -1);
+                            String nextEpg = "";
+                            if (epgEngine != null) {
+                                if (curEpg.isEmpty()) curEpg = epgEngine.currentShow(name);
+                                if (progPct < 0) {
+                                    float pr = epgEngine.currentProgress(name);
+                                    if (pr >= 0f) progPct = Math.round(pr * 100f);
+                                }
+                                List<LiveEpg.ShowSlot> up = epgEngine.upcomingShows(name, 2);
+                                for (LiveEpg.ShowSlot sl : up) {
+                                    if (!sl.isLive && sl.title != null && !sl.title.isEmpty()) {
+                                        nextEpg = sl.timeLabel + " · " + sl.title;
+                                        break;
+                                    }
+                                }
+                            }
+                            String logoUrl = "/api/ch_logo?name=" + java.net.URLEncoder.encode(name, "UTF-8");
+                            if (!icon.isEmpty()) {
+                                logoUrl += "&url=" + java.net.URLEncoder.encode(icon, "UTF-8");
+                            }
+                            boolean lightBg = TvChannelLogos.isLightBgNeeded(appCtx, name);
+                            outCh.put(new JSONObject()
+                                    .put("num", o.optString("num", ""))
+                                    .put("name", name)
+                                    .put("cat", grp.isEmpty() ? activeLabel : grp)
+                                    .put("group", grp)
+                                    .put("sourceLabel", o.optString("sourceLabel", "Sparkle TV"))
+                                    .put("favorite", o.optBoolean("favorite", false))
+                                    .put("epg", curEpg)
+                                    .put("epgNext", nextEpg)
+                                    .put("epgProgress", progPct)
+                                    .put("logoUrl", logoUrl)
+                                    .put("logoLightBg", lightBg)
+                                    .put("pkg", SPARKLE_PKG)
+                                    .put("uri", o.optString("uri", ""))
+                                    .put("tifId", -1L)
+                                    .put("watched", o.optLong("watchedMs", 0L) > 0L));
+                        }
+                    }
+
+                    int matched = dump.optInt("matched", outCh.length());
+                    JSONArray srcArr = sourcesToJson(sources);
+                    JSONArray catArr = dump.optJSONArray("categories");
+                    if (catArr == null) catArr = new JSONArray();
+                    res.put("ok", true)
+                            .put("total", sc.totalAll)
+                            .put("matched", matched)
+                            .put("offset", off)
+                            .put("hasMore", (off + outCh.length()) < matched)
+                            .put("source", activeLabel)
+                            .put("mode", reqMode)
+                            .put("selectedSource", reqSrc)
+                            .put("liveTvPkg", activePkg)
+                            .put("liveTvApp", activeAppLbl)
+                            .put("sources", srcArr)
+                            .put("categories", catArr)
+                            .put("channels", outCh);
+                    return res;
+                }
+            }
+
+            // Recent mode (or non-root / non-Sparkle Live TV app fallback)
+            SparkleSourcesCache sc = useSparkle ? loadSparkleSourcesCached(appCtx, refresh) : null;
             List<LiveChannelItem> tifAll = Collections.emptyList();
             List<LiveChannelItem> dirAll = Collections.emptyList();
-
-            // Load full source catalog when browsing non-recent OR to advertise available sources smoothly
-            if (useSparkle) {
-                sdb = loadSparkleDbSnapshot(appCtx, refresh && !"recent".equals(reqMode));
-            }
-            if (sdb == null) {
+            if (sc == null) {
                 tifAll = loadTifChannels(appCtx, activePkg);
-                if (useSparkle) {
-                    dirAll = loadSavedDirectoryChannels(appCtx, null);
-                }
+                if (useSparkle) dirAll = loadSavedDirectoryChannels(appCtx, null);
             }
 
-            // Build adaptive sources switcher list matching the device's Live TV app!
-            List<LiveSourceInfo> sources = new ArrayList<>();
-            sources.add(new LiveSourceInfo("recent", "Recent", activeAppLbl, "recent", recent.size()));
-
+            List<LiveSourceInfo> sources;
             List<LiveChannelItem> fullPool = new ArrayList<>();
-            int favCount = 0;
-            if (sdb != null && !sdb.channels.isEmpty()) {
-                fullPool.addAll(sdb.channels);
-                for (LiveChannelItem it : fullPool) if (it.favorite) favCount++;
-                sources.add(new LiveSourceInfo("all", "All channels", "Sparkle TV", "all", fullPool.size()));
-                if (favCount > 0) {
-                    sources.add(new LiveSourceInfo("favorites", "Favorites", "Sparkle TV", "favorites", favCount));
-                }
-                sources.addAll(sdb.sources);
+            if (sc != null && sc.totalAll > 0) {
+                sources = buildSparkleSourceList(recent.size(), sc);
             } else {
+                sources = new ArrayList<>();
+                sources.add(new LiveSourceInfo("recent", "Recent", activeAppLbl, "recent", recent.size()));
                 Set<String> mergedKeys = new HashSet<>();
                 for (LiveChannelItem it : recent) {
                     if (mergedKeys.add(normalize(it.name) + "|" + it.pkg)) fullPool.add(it);
@@ -1212,16 +1087,11 @@ final class ChannelAutoTuner {
                 }
             }
 
-            // Pick active channel pool
             List<LiveChannelItem> chosen;
             String activeLabel = liveCacheSource;
             if ("all".equals(reqMode)) {
                 chosen = fullPool.isEmpty() ? recent : fullPool;
-                activeLabel = "All channels · " + (sdb != null ? "Sparkle TV" : activeAppLbl);
-            } else if ("favorites".equals(reqMode)) {
-                chosen = new ArrayList<>();
-                for (LiveChannelItem it : fullPool) if (it.favorite) chosen.add(it);
-                activeLabel = "Favorites · " + (sdb != null ? "Sparkle TV" : activeAppLbl);
+                activeLabel = "All channels · " + activeAppLbl;
             } else if ("source".equals(reqMode) && !reqSrc.isEmpty()) {
                 chosen = new ArrayList<>();
                 String matchedLbl = activeAppLbl;
@@ -1241,23 +1111,7 @@ final class ChannelAutoTuner {
                 activeLabel = liveCacheSource;
             }
 
-            // Collect top group/category chips for non-recent views
-            Map<String, Integer> catCounts = new LinkedHashMap<>();
-            if (!"recent".equals(reqMode)) {
-                for (LiveChannelItem it : chosen) {
-                    if (!it.group.isEmpty()) {
-                        catCounts.put(it.group, catCounts.getOrDefault(it.group, 0) + 1);
-                    }
-                }
-            }
-            List<String> topCats = new ArrayList<>(catCounts.keySet());
-            if (topCats.size() > 24) topCats = topCats.subList(0, 24);
-
-            LiveEpg epgEngine = LiveEpg.latest();
-            String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-            int off = Math.max(0, offset);
-            int lim = Math.max(10, Math.min(80, limit));
-
+            String q = qRaw.toLowerCase(Locale.ROOT);
             List<JSONObject> enriched = new ArrayList<>();
             for (LiveChannelItem it : chosen) {
                 if (!reqCat.isEmpty() && !reqCat.equalsIgnoreCase("Semua") && !reqCat.equalsIgnoreCase(it.group)) {
@@ -1267,9 +1121,7 @@ final class ChannelAutoTuner {
                 String nextEpg = "";
                 int progPct = -1;
                 if (epgEngine != null) {
-                    if (curEpg.isEmpty()) {
-                        curEpg = epgEngine.currentShow(it.name);
-                    }
+                    if (curEpg.isEmpty()) curEpg = epgEngine.currentShow(it.name);
                     float pr = epgEngine.currentProgress(it.name);
                     if (pr >= 0f) progPct = Math.round(pr * 100f);
                     List<LiveEpg.ShowSlot> up = epgEngine.upcomingShows(it.name, 2);
@@ -1314,17 +1166,6 @@ final class ChannelAutoTuner {
             int end = Math.min(totalMatched, off + lim);
             JSONArray arr = new JSONArray();
             for (int i = off; i < end; i++) arr.put(enriched.get(i));
-            JSONArray srcArr = new JSONArray();
-            for (LiveSourceInfo s : sources) {
-                srcArr.put(new JSONObject()
-                        .put("id", s.id)
-                        .put("label", s.label)
-                        .put("sub", s.sub)
-                        .put("kind", s.kind)
-                        .put("count", s.count));
-            }
-            JSONArray catArr = new JSONArray();
-            for (String ct : topCats) catArr.put(ct);
 
             res.put("ok", true)
                     .put("total", chosen.size())
@@ -1336,8 +1177,8 @@ final class ChannelAutoTuner {
                     .put("selectedSource", reqSrc)
                     .put("liveTvPkg", activePkg)
                     .put("liveTvApp", activeAppLbl)
-                    .put("sources", srcArr)
-                    .put("categories", catArr)
+                    .put("sources", sourcesToJson(sources))
+                    .put("categories", new JSONArray())
                     .put("channels", arr);
         } catch (Throwable t) {
             try {
@@ -1345,6 +1186,34 @@ final class ChannelAutoTuner {
             } catch (Throwable ignored) {}
         }
         return res;
+    }
+
+    private static List<LiveSourceInfo> buildSparkleSourceList(int recentCount, SparkleSourcesCache sc) {
+        List<LiveSourceInfo> list = new ArrayList<>();
+        list.add(new LiveSourceInfo("recent", "Recent", "Sparkle TV", "recent", recentCount));
+        if (sc.totalAll > 0) {
+            list.add(new LiveSourceInfo("all", "All channels", "Sparkle TV", "all", sc.totalAll));
+        }
+        if (sc.totalFavorites > 0) {
+            list.add(new LiveSourceInfo("favorites", "Favorites", "Sparkle TV", "favorites", sc.totalFavorites));
+        }
+        list.addAll(sc.sources);
+        return list;
+    }
+
+    private static JSONArray sourcesToJson(List<LiveSourceInfo> sources) {
+        JSONArray srcArr = new JSONArray();
+        for (LiveSourceInfo s : sources) {
+            try {
+                srcArr.put(new JSONObject()
+                        .put("id", s.id)
+                        .put("label", s.label)
+                        .put("sub", s.sub)
+                        .put("kind", s.kind)
+                        .put("count", s.count));
+            } catch (Throwable ignored) {}
+        }
+        return srcArr;
     }
 
     static TuneResult tuneDirect(Context ctx, String uri, long tifId, String pkg, String title) {
