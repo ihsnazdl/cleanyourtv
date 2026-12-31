@@ -59,24 +59,6 @@ final class TvChannelLogos {
     ));
 
     /**
-     * Core Indonesian national channels whose verified transparent bundled PNGs are guaranteed
-     * accurate and visually cleaner than opaque square IPTV thumbnails. Every other channel
-     * prioritizes its exact direct logo URL from Sparkle TV / playlist first!
-     */
-    private static final Set<String> CORE_TRANSPARENT_BUNDLED = new HashSet<>(Arrays.asList(
-            "rcti", "sctv", "indosiar", "mnctv", "gtv", "globaltv", "inews", "inewstv",
-            "antv", "transtv", "trans7", "tvone", "metrotv", "kompas", "kompastv",
-            "cnnindonesia", "cnnid", "cnbcindonesia", "cnbcid", "rtv", "rajawalitv",
-            "mdtv", "net", "nettv", "moji", "mojitv", "mentari", "mentaritv",
-            "btv", "beritasatu", "ntv", "nusantara", "nusantaratv",
-            "sindonews", "sindonewstv", "tvri", "tvrinasional", "tvrisport", "tvrisports", "tvriworld",
-            "daai", "daaitv", "garuda", "garudatv", "jawapos", "jawapostv",
-            "sinpo", "sinpotv", "elshinta", "elshintatv", "tvmu",
-            "magna", "magnachannel", "magnatv", "idx", "idxchannel",
-            "vtv", "jaktv", "jtv", "balitv", "tv9nu", "tv9nusantara"
-    ));
-
-    /**
      * Strictly safe prefix families ONLY for Indonesian national quality/regional variants
      * (never short ambiguous prefixes like "rtv", "btv", "astro", "hbo", "bein", "disney").
      */
@@ -129,7 +111,7 @@ final class TvChannelLogos {
 
     TvChannelLogos(Context ctx, Handler mainHandler, Runnable onIndexReady) {
         this.appCtx = ctx.getApplicationContext();
-        this.cacheDir = new File(appCtx.getCacheDir(), "tv_ch_logos_v8");
+        this.cacheDir = new File(appCtx.getCacheDir(), "tv_ch_logos_v10");
         if (!cacheDir.exists()) cacheDir.mkdirs();
         this.indexFile = new File(appCtx.getCacheDir(), "tv_logos_idx_v3.txt");
         this.main = mainHandler;
@@ -142,7 +124,7 @@ final class TvChannelLogos {
 
     private void cleanupOldCacheDirsAsync() {
         exec.execute(() -> {
-            for (String old : new String[]{"tv_ch_logos_v2", "tv_ch_logos_v3", "tv_ch_logos_v4", "tv_ch_logos_v5", "tv_ch_logos_v6", "tv_ch_logos_v7"}) {
+            for (String old : new String[]{"tv_ch_logos_v2", "tv_ch_logos_v3", "tv_ch_logos_v4", "tv_ch_logos_v5", "tv_ch_logos_v6", "tv_ch_logos_v7", "tv_ch_logos_v8", "tv_ch_logos_v9"}) {
                 try {
                     File d = new File(appCtx.getCacheDir(), old);
                     if (d.exists() && d.isDirectory()) {
@@ -522,19 +504,23 @@ final class TvChannelLogos {
         return String.format(Locale.ROOT, "%08x%04x", h1, h2 & 0xFFFF);
     }
 
-    private String findCoreBundledUrl(String rawName, String primaryKey) {
+    private boolean hasCatalogTransparentMatch(String rawName, String primaryKey) {
         for (String k : buildLookupKeys(rawName, primaryKey)) {
-            if (CORE_TRANSPARENT_BUNDLED.contains(k)) {
-                String u = bundled.get(k);
-                if (u != null) return u;
-            }
+            if (bundled.containsKey(k)) return true;
         }
-        return null;
+        if (!dynamicIndex.isEmpty()) {
+            if (primaryKey != null && !primaryKey.isEmpty() && dynamicIndex.containsKey(primaryKey)) return true;
+            String compact = compactOnly(stripDecorations(rawName));
+            if (!compact.isEmpty() && dynamicIndex.containsKey(compact)) return true;
+        }
+        return false;
     }
 
     private String buildCacheKey(String rawName, String primaryKey, String directHttpUrl) {
-        boolean hasDirect = isHttpUrl(directHttpUrl);
-        if (hasDirect && findCoreBundledUrl(rawName, primaryKey) == null) {
+        // Use clean primaryKey when a verified wide transparent catalog logo exists;
+        // append short URL hash ONLY when falling back to direct Sparkle/playlist URLs
+        // (e.g. niche/unbundled channels or live event streams) so they never collide.
+        if (isHttpUrl(directHttpUrl) && !hasCatalogTransparentMatch(rawName, primaryKey)) {
             String base = primaryKey == null ? "" : primaryKey;
             if (base.length() > 28) base = base.substring(0, 28);
             return (base.isEmpty() ? "u" : base) + "_" + shortUrlHash(directHttpUrl);
@@ -548,33 +534,14 @@ final class TvChannelLogos {
         boolean hasContentDirect = directHttpUrl != null && directHttpUrl.startsWith("content://");
         List<String> keys = buildLookupKeys(rawName, primaryKey);
 
-        // 1. Core Indonesian national channels: crisp transparent bundled PNG first, direct Sparkle URL as fallback!
-        String coreUrl = findCoreBundledUrl(rawName, primaryKey);
-        if (coreUrl != null) {
-            urls.add(coreUrl);
-            if (hasDirect || hasContentDirect) urls.add(directHttpUrl);
-            if (isHttpUrl(epgIconUrl)) urls.add(epgIconUrl);
-            return new ArrayList<>(urls);
-        }
-
-        // 2. For ALL other channels (Malaysia, Singapore, Movie, Sports, Regional, Events, etc.):
-        //    Exact Sparkle/playlist directHttpUrl is PRIORITY #1 so it matches Sparkle TV 100%!
-        if (hasDirect) {
-            urls.add(directHttpUrl);
-        }
-
-        // 3. Exact bundled fallback (only used if directHttpUrl is absent or fails to load)
+        // 1. Verified wide transparent bundled PNGs FIRST (crisp, full-size on horizontal TV cards!)
         for (String k : keys) {
             String u = bundled.get(k);
             if (u != null) urls.add(u);
         }
 
-        // 4. XMLTV EPG <icon src=...> fallback
-        if (isHttpUrl(epgIconUrl)) {
-            urls.add(epgIconUrl);
-        }
-
-        // 5. Global iptv-org dynamicIndex: ONLY exact normalized key (never synthetic +tv guesses!)
+        // 2. Global iptv-org dynamicIndex: ONLY exact normalized key when no bundled logo matched
+        //    (never synthetic +tv guesses that could hijack unrelated channels!)
         if (urls.isEmpty() && !dynamicIndex.isEmpty()) {
             String uExact = primaryKey.isEmpty() ? null : dynamicIndex.get(primaryKey);
             if (uExact != null) {
@@ -588,7 +555,7 @@ final class TvChannelLogos {
             }
         }
 
-        // 6. Strictly safe Indonesian national prefix fallback (e.g. "tvrijawatimur" -> "tvri", "indosiardigital" -> "indosiar")
+        // 3. Strictly safe Indonesian national prefix fallback (e.g. "tvrijawatimur" -> "tvri", "indosiardigital" -> "indosiar")
         //    NEVER hijacks foreign stations like "rtvzenica" or sibling subchannels like "hbosign" / "astrofootball"!
         if (urls.isEmpty() && !primaryKey.isEmpty()) {
             for (String fam : SAFE_ID_PREFIXES) {
@@ -606,7 +573,13 @@ final class TvChannelLogos {
             }
         }
 
-        if (hasContentDirect) {
+        // 4. XMLTV EPG <icon src=...> fallback
+        if (isHttpUrl(epgIconUrl)) {
+            urls.add(epgIconUrl);
+        }
+
+        // 5. Direct Sparkle/playlist logotype URL fallback (for niche/unbundled channels like ROLL, FITRAH, INFO ..!, live events)
+        if (hasDirect || hasContentDirect) {
             urls.add(directHttpUrl);
         }
         return new ArrayList<>(urls);
@@ -795,6 +768,9 @@ final class TvChannelLogos {
         Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
         if (bmp == null) return null;
 
+        bmp = stripOuterWhiteBox(bmp);
+        bmp = trimTransparentPadding(bmp);
+
         int w = bmp.getWidth(), h = bmp.getHeight();
         if (w > 240 || h > 84) {
             float sc = Math.min(240f / w, 84f / h);
@@ -820,6 +796,95 @@ final class TvChannelLogos {
             return white;
         }
         return bmp;
+    }
+
+    /**
+     * Removes solid pure-white rectangular boxes around opaque-white logos (e.g. ROLL, Fitrah,
+     * Galaxy Premium) via edge flood-fill ONLY when all 4 corners are opaque pure white.
+     * Transparent PNGs and colored cards are left 100% untouched.
+     */
+    private static Bitmap stripOuterWhiteBox(Bitmap src) {
+        int w = src.getWidth(), h = src.getHeight();
+        if (w < 12 || h < 12 || w * h > 400_000) return src;
+        int[] corners = {
+                src.getPixel(0, 0), src.getPixel(w - 1, 0),
+                src.getPixel(0, h - 1), src.getPixel(w - 1, h - 1)
+        };
+        for (int c : corners) {
+            if (Color.alpha(c) < 245 || Color.red(c) < 244 || Color.green(c) < 244 || Color.blue(c) < 244) {
+                return src;
+            }
+        }
+        int[] px = new int[w * h];
+        src.getPixels(px, 0, w, 0, 0, w, h);
+        boolean[] vis = new boolean[w * h];
+        int[] q = new int[w * h];
+        int head = 0, tail = 0;
+        for (int x = 0; x < w; x++) {
+            int topIdx = x;
+            int botIdx = (h - 1) * w + x;
+            if (!vis[topIdx] && isNearWhite(px[topIdx])) { vis[topIdx] = true; q[tail++] = topIdx; }
+            if (!vis[botIdx] && isNearWhite(px[botIdx])) { vis[botIdx] = true; q[tail++] = botIdx; }
+        }
+        for (int y = 1; y < h - 1; y++) {
+            int lIdx = y * w;
+            int rIdx = y * w + (w - 1);
+            if (!vis[lIdx] && isNearWhite(px[lIdx])) { vis[lIdx] = true; q[tail++] = lIdx; }
+            if (!vis[rIdx] && isNearWhite(px[rIdx])) { vis[rIdx] = true; q[tail++] = rIdx; }
+        }
+        while (head < tail) {
+            int cur = q[head++];
+            px[cur] = 0x00000000;
+            int cx = cur % w;
+            int cy = cur / w;
+            if (cx > 0) { int n = cur - 1; if (!vis[n] && isNearWhite(px[n])) { vis[n] = true; q[tail++] = n; } }
+            if (cx + 1 < w) { int n = cur + 1; if (!vis[n] && isNearWhite(px[n])) { vis[n] = true; q[tail++] = n; } }
+            if (cy > 0) { int n = cur - w; if (!vis[n] && isNearWhite(px[n])) { vis[n] = true; q[tail++] = n; } }
+            if (cy + 1 < h) { int n = cur + w; if (!vis[n] && isNearWhite(px[n])) { vis[n] = true; q[tail++] = n; } }
+        }
+        // Only apply if a meaningful white box existed and logo pixels remain intact
+        if (tail < (w * h) * 0.12 || tail > (w * h) * 0.96) return src;
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        out.setPixels(px, 0, w, 0, 0, w, h);
+        src.recycle();
+        return out;
+    }
+
+    private static boolean isNearWhite(int c) {
+        int a = (c >>> 24) & 0xFF;
+        if (a < 20) return true;
+        int r = (c >>> 16) & 0xFF;
+        int g = (c >>> 8) & 0xFF;
+        int b = c & 0xFF;
+        return r >= 236 && g >= 236 && b >= 236;
+    }
+
+    /** Crops wasted outer transparent margins so transparent PNG wordmarks render full-size cleanly. */
+    private static Bitmap trimTransparentPadding(Bitmap src) {
+        int w = src.getWidth(), h = src.getHeight();
+        if (w < 8 || h < 8) return src;
+        int[] px = new int[w * h];
+        src.getPixels(px, 0, w, 0, 0, w, h);
+        int top = h, bottom = -1, left = w, right = -1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                if ((px[row + x] >>> 24) >= 16) {
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                    if (x < left) left = x;
+                    if (x > right) right = x;
+                }
+            }
+        }
+        if (bottom < top || right < left) return src;
+        int cw = right - left + 1;
+        int ch = bottom - top + 1;
+        // Skip if already tight (<6% padding) or crop would be degenerate
+        if (cw < 4 || ch < 4 || (cw >= w * 0.94 && ch >= h * 0.94)) return src;
+        Bitmap cropped = Bitmap.createBitmap(src, left, top, cw, ch);
+        if (cropped != src) src.recycle();
+        return cropped;
     }
 
     private static LogoStyle analyzeLogoStyle(Bitmap bmp) {
