@@ -55,8 +55,43 @@ final class TvChannelLogos {
     private static final long INDEX_REFRESH_MS = 7L * 24 * 3_600_000L;
 
     private static final Set<String> INDEX_REGIONS = new HashSet<>(Arrays.asList(
-            ".id", ".my", ".sg", ".ph", ".kr", ".jp", ".qa", ".uk", ".us", ".au", ".fr", ".de", ".hk", ".tw", ".th", ".in"
+            ".id", ".my", ".sg", ".ph", ".kr", ".jp", ".qa", ".uk", ".us", ".au", ".fr", ".de", ".hk", ".tw", ".th", ".in", ".ru"
     ));
+
+    /**
+     * Canonical rebrand & abbreviation aliases so channels stay accurate even when playlists
+     * rename, abbreviate, or use old/new station names.
+     */
+    private static final Map<String, String> CANONICAL_ALIASES = new HashMap<>();
+    static {
+        CANONICAL_ALIASES.put("hbosign", "hbosignature");
+        CANONICAL_ALIASES.put("hbofam", "hbofamily");
+        CANONICAL_ALIASES.put("natgeo", "nationalgeographic");
+        CANONICAL_ALIASES.put("natgeowild", "nationalgeographicwild");
+        CANONICAL_ALIASES.put("cn", "cartoonnetwork");
+        CANONICAL_ALIASES.put("nick", "nickelodeon");
+        CANONICAL_ALIASES.put("net", "mdtv");
+        CANONICAL_ALIASES.put("nettv", "mdtv");
+        CANONICAL_ALIASES.put("ochannel", "moji");
+        CANONICAL_ALIASES.put("mncnews", "sindonews");
+        CANONICAL_ALIASES.put("beritasatu", "btv");
+        CANONICAL_ALIASES.put("globaltv", "gtv");
+        CANONICAL_ALIASES.put("rajawalitv", "rtv");
+        CANONICAL_ALIASES.put("matchfutbol1", "matchfootball1");
+        CANONICAL_ALIASES.put("matchfutbol2", "matchfootball2");
+        CANONICAL_ALIASES.put("matchfutbol3", "matchfootball3");
+        CANONICAL_ALIASES.put("tv9my", "tv9");
+        CANONICAL_ALIASES.put("tv9malaysia", "tv9");
+        CANONICAL_ALIASES.put("ch5sg", "ch5");
+        CANONICAL_ALIASES.put("ch8sg", "ch8");
+        CANONICAL_ALIASES.put("chusg", "chu");
+        CANONICAL_ALIASES.put("channel5sg", "channel5");
+        CANONICAL_ALIASES.put("channel8sg", "channel8");
+        CANONICAL_ALIASES.put("channelusg", "channelu");
+        CANONICAL_ALIASES.put("tvnkr", "tvn");
+        CANONICAL_ALIASES.put("tvnasia", "tvn");
+        CANONICAL_ALIASES.put("tvnmoviesasia", "tvnmovies");
+    }
 
     /**
      * Strictly safe prefix families ONLY for Indonesian national quality/regional variants
@@ -111,9 +146,9 @@ final class TvChannelLogos {
 
     TvChannelLogos(Context ctx, Handler mainHandler, Runnable onIndexReady) {
         this.appCtx = ctx.getApplicationContext();
-        this.cacheDir = new File(appCtx.getCacheDir(), "tv_ch_logos_v10");
+        this.cacheDir = new File(appCtx.getCacheDir(), "tv_ch_logos_v11");
         if (!cacheDir.exists()) cacheDir.mkdirs();
-        this.indexFile = new File(appCtx.getCacheDir(), "tv_logos_idx_v3.txt");
+        this.indexFile = new File(appCtx.getCacheDir(), "tv_logos_idx_v4.txt");
         this.main = mainHandler;
         this.onIndexReady = onIndexReady;
         latestInstance = this;
@@ -124,7 +159,7 @@ final class TvChannelLogos {
 
     private void cleanupOldCacheDirsAsync() {
         exec.execute(() -> {
-            for (String old : new String[]{"tv_ch_logos_v2", "tv_ch_logos_v3", "tv_ch_logos_v4", "tv_ch_logos_v5", "tv_ch_logos_v6", "tv_ch_logos_v7", "tv_ch_logos_v8", "tv_ch_logos_v9"}) {
+            for (String old : new String[]{"tv_ch_logos_v2", "tv_ch_logos_v3", "tv_ch_logos_v4", "tv_ch_logos_v5", "tv_ch_logos_v6", "tv_ch_logos_v7", "tv_ch_logos_v8", "tv_ch_logos_v9", "tv_ch_logos_v10"}) {
                 try {
                     File d = new File(appCtx.getCacheDir(), old);
                     if (d.exists() && d.isDirectory()) {
@@ -140,11 +175,13 @@ final class TvChannelLogos {
                     }
                 } catch (Throwable ignored) {}
             }
-            try {
-                File oldIdx = new File(appCtx.getCacheDir(), "tv_logos_idx_v2.txt");
-                //noinspection ResultOfMethodCallIgnored
-                if (oldIdx.exists()) oldIdx.delete();
-            } catch (Throwable ignored) {}
+            for (String oldIdxName : new String[]{"tv_logos_idx_v2.txt", "tv_logos_idx_v3.txt"}) {
+                try {
+                    File oldIdx = new File(appCtx.getCacheDir(), oldIdxName);
+                    //noinspection ResultOfMethodCallIgnored
+                    if (oldIdx.exists()) oldIdx.delete();
+                } catch (Throwable ignored) {}
+            }
         });
     }
 
@@ -331,10 +368,11 @@ final class TvChannelLogos {
                     String normKey = normaliseChannelKey(cid.substring(0, dot));
                     if (normKey.length() < 2) continue;
                     boolean isSea = ".id".equals(suffix) || ".my".equals(suffix) || ".sg".equals(suffix);
+                    boolean isAsia = isSea || ".hk".equals(suffix) || ".kr".equals(suffix) || ".jp".equals(suffix) || ".tw".equals(suffix) || ".ph".equals(suffix) || ".th".equals(suffix);
                     // Prevent foreign countries (e.g. German n-tv, Russian RTVi, Canadian GTV) from ever
                     // hijacking Indonesian bundled channels or short ambiguous <=4-char acronyms!
                     if (!isSea && (bundled.containsKey(normKey) || normKey.length() <= 4)) continue;
-                    int score = (".id".equals(suffix) ? 50 : (isSea ? 30 : 10))
+                    int score = (".id".equals(suffix) ? 55 : (isSea ? 35 : (isAsia ? 22 : 10)))
                             + ("PNG".equals(fmt) || lowUrl.endsWith(".png") ? 10 : 0)
                             + (lowUrl.contains("wikimedia.org") || lowUrl.contains("githubusercontent.com") ? 10
                             : (lowUrl.contains("i.imgur.com") ? -4 : 0));
@@ -342,6 +380,18 @@ final class TvChannelLogos {
                     if (cur == null || score > cur) {
                         prio.put(normKey, score);
                         collected.put(normKey, url);
+                    }
+                    // Also index regional Asia suffix stripped (e.g. tvNAsia.hk -> tvn, HBOAsia.sg -> hbo)
+                    if (isAsia && normKey.endsWith("asia") && normKey.length() >= 7) {
+                        String strippedAsia = normKey.substring(0, normKey.length() - 4);
+                        if (!bundled.containsKey(strippedAsia)) {
+                            Integer curA = prio.get(strippedAsia);
+                            int sA = score - 2;
+                            if (curA == null || sA > curA) {
+                                prio.put(strippedAsia, sA);
+                                collected.put(strippedAsia, url);
+                            }
+                        }
                     }
                 }
             }
@@ -599,8 +649,16 @@ final class TvChannelLogos {
 
         List<String> base = new ArrayList<>(out);
         for (String k : base) {
+            String alias = CANONICAL_ALIASES.get(k);
+            if (alias != null) out.add(alias);
             if (hasTrailingCountryToken && k.length() >= 5 && (k.endsWith("id") || k.endsWith("my") || k.endsWith("sg"))) {
-                out.add(k.substring(0, k.length() - 2));
+                String trimmed = k.substring(0, k.length() - 2);
+                out.add(trimmed);
+                String tAlias = CANONICAL_ALIASES.get(trimmed);
+                if (tAlias != null) out.add(tAlias);
+            }
+            if (k.endsWith("asia") && k.length() >= 7) {
+                out.add(k.substring(0, k.length() - 4));
             }
             if (k.endsWith("tv") && k.length() >= 5) {
                 out.add(k.substring(0, k.length() - 2));
@@ -658,7 +716,7 @@ final class TvChannelLogos {
     static String normaliseChannelKey(String raw) {
         String s = stripDecorations(raw);
         String lower = s.toLowerCase(Locale.ROOT)
-                .replaceAll("\\b(fhd|uhd|hd|sd|4k|vip|raw|hevc|h265|50fps|60fps|backup|alt|live|nasional|lokal|local)\\b", " ");
+                .replaceAll("\\b(fhd|uhd|hd|sd|4k|vip|raw|hevc|h265|50fps|60fps|backup|alt|live|nasional|lokal|local|2024|2025|2026|2027)\\b", " ");
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < lower.length(); i++) {
             char c = lower.charAt(i);
@@ -768,8 +826,8 @@ final class TvChannelLogos {
         Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
         if (bmp == null) return null;
 
-        bmp = stripOuterWhiteBox(bmp);
         bmp = trimTransparentPadding(bmp);
+        bmp = cropWhitePaddedBadge(bmp);
 
         int w = bmp.getWidth(), h = bmp.getHeight();
         if (w > 240 || h > 84) {
@@ -799,64 +857,70 @@ final class TvChannelLogos {
     }
 
     /**
-     * Removes solid pure-white rectangular boxes around opaque-white logos (e.g. ROLL, Fitrah,
-     * Galaxy Premium) via edge flood-fill ONLY when all 4 corners are opaque pure white.
-     * Transparent PNGs and colored cards are left 100% untouched.
+     * Non-destructively crops excessive empty pure-white outer margins on square white-padded
+     * fallback badges (e.g. ROLL, Fitrah) so the wordmark renders ~2.5x larger & cleanly rounded,
+     * WITHOUT deleting any white pixels inside logos or leaving jagged halos.
      */
-    private static Bitmap stripOuterWhiteBox(Bitmap src) {
+    private static Bitmap cropWhitePaddedBadge(Bitmap src) {
         int w = src.getWidth(), h = src.getHeight();
-        if (w < 12 || h < 12 || w * h > 400_000) return src;
-        int[] corners = {
-                src.getPixel(0, 0), src.getPixel(w - 1, 0),
-                src.getPixel(0, h - 1), src.getPixel(w - 1, h - 1)
+        if (w < 40 || h < 40 || w * h > 400_000) return src;
+        // Only apply to roughly square badges whose 4 outer mid-edges are opaque pure white
+        float ratio = (float) Math.max(w, h) / (float) Math.min(w, h);
+        if (ratio > 1.35f) return src;
+        int[] edgeSamples = {
+                src.getPixel(w / 2, 2), src.getPixel(w / 2, h - 3),
+                src.getPixel(2, h / 2), src.getPixel(w - 3, h / 2),
+                src.getPixel(w / 4, 2), src.getPixel(3 * w / 4, h - 3)
         };
-        for (int c : corners) {
-            if (Color.alpha(c) < 245 || Color.red(c) < 244 || Color.green(c) < 244 || Color.blue(c) < 244) {
+        for (int c : edgeSamples) {
+            if (Color.alpha(c) < 245 || Color.red(c) < 246 || Color.green(c) < 246 || Color.blue(c) < 246) {
                 return src;
             }
         }
         int[] px = new int[w * h];
         src.getPixels(px, 0, w, 0, 0, w, h);
-        boolean[] vis = new boolean[w * h];
-        int[] q = new int[w * h];
-        int head = 0, tail = 0;
-        for (int x = 0; x < w; x++) {
-            int topIdx = x;
-            int botIdx = (h - 1) * w + x;
-            if (!vis[topIdx] && isNearWhite(px[topIdx])) { vis[topIdx] = true; q[tail++] = topIdx; }
-            if (!vis[botIdx] && isNearWhite(px[botIdx])) { vis[botIdx] = true; q[tail++] = botIdx; }
+        int top = h, bottom = -1, left = w, right = -1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int c = px[row + x];
+                int a = (c >>> 24) & 0xFF;
+                if (a < 20) continue;
+                int r = (c >>> 16) & 0xFF, g = (c >>> 8) & 0xFF, b = c & 0xFF;
+                if (r < 242 || g < 242 || b < 242) {
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                    if (x < left) left = x;
+                    if (x > right) right = x;
+                }
+            }
         }
-        for (int y = 1; y < h - 1; y++) {
-            int lIdx = y * w;
-            int rIdx = y * w + (w - 1);
-            if (!vis[lIdx] && isNearWhite(px[lIdx])) { vis[lIdx] = true; q[tail++] = lIdx; }
-            if (!vis[rIdx] && isNearWhite(px[rIdx])) { vis[rIdx] = true; q[tail++] = rIdx; }
-        }
-        while (head < tail) {
-            int cur = q[head++];
-            px[cur] = 0x00000000;
-            int cx = cur % w;
-            int cy = cur / w;
-            if (cx > 0) { int n = cur - 1; if (!vis[n] && isNearWhite(px[n])) { vis[n] = true; q[tail++] = n; } }
-            if (cx + 1 < w) { int n = cur + 1; if (!vis[n] && isNearWhite(px[n])) { vis[n] = true; q[tail++] = n; } }
-            if (cy > 0) { int n = cur - w; if (!vis[n] && isNearWhite(px[n])) { vis[n] = true; q[tail++] = n; } }
-            if (cy + 1 < h) { int n = cur + w; if (!vis[n] && isNearWhite(px[n])) { vis[n] = true; q[tail++] = n; } }
-        }
-        // Only apply if a meaningful white box existed and logo pixels remain intact
-        if (tail < (w * h) * 0.12 || tail > (w * h) * 0.96) return src;
-        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        out.setPixels(px, 0, w, 0, 0, w, h);
+        if (bottom <= top || right <= left) return src;
+        int cw = right - left + 1;
+        int ch = bottom - top + 1;
+        // Only crop when there is substantial wasted white margin (content < 72% of width or height)
+        if (cw > w * 0.78 && ch > h * 0.72) return src;
+        int padX = Math.max(8, Math.round(cw * 0.14f));
+        int padY = Math.max(8, Math.round(ch * 0.16f));
+        int x0 = Math.max(0, left - padX);
+        int y0 = Math.max(0, top - padY);
+        int x1 = Math.min(w - 1, right + padX);
+        int y1 = Math.min(h - 1, bottom + padY);
+        int nw = x1 - x0 + 1;
+        int nh = y1 - y0 + 1;
+        if (nw < 16 || nh < 16) return src;
+        Bitmap out = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        float rad = Math.min(nw, nh) * 0.18f;
+        android.graphics.RectF rect = new android.graphics.RectF(0, 0, nw, nh);
+        paint.setColor(Color.WHITE);
+        canvas.drawRoundRect(rect, rad, rad, paint);
+        paint.setXfermode(new android.graphics.PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+        canvas.drawBitmap(src, new android.graphics.Rect(x0, y0, x1 + 1, y1 + 1),
+                new android.graphics.Rect(0, 0, nw, nh), paint);
         src.recycle();
         return out;
-    }
-
-    private static boolean isNearWhite(int c) {
-        int a = (c >>> 24) & 0xFF;
-        if (a < 20) return true;
-        int r = (c >>> 16) & 0xFF;
-        int g = (c >>> 8) & 0xFF;
-        int b = c & 0xFF;
-        return r >= 236 && g >= 236 && b >= 236;
     }
 
     /** Crops wasted outer transparent margins so transparent PNG wordmarks render full-size cleanly. */
