@@ -500,8 +500,13 @@ final class TvWebRemoteServer {
                 }
             } else if ("/api/ch_logo".equals(path)) {
                 String chName = params.get("name");
+                String fallbackUrl = params.get("url");
+                if (fallbackUrl == null || (!fallbackUrl.startsWith("http://") && !fallbackUrl.startsWith("https://"))) {
+                    fallbackUrl = "";
+                }
                 LiveEpg epgInst = LiveEpg.latest();
                 String epgIc = epgInst != null ? epgInst.iconUrl(chName) : "";
+                if (epgIc == null || epgIc.isEmpty()) epgIc = fallbackUrl;
                 byte[] png = TvChannelLogos.loadLogoPngBytes(appCtx, chName, epgIc);
                 if (png != null && png.length > 0) {
                     sendBinary(out, 200, "image/png", png, "public, max-age=3600");
@@ -683,13 +688,15 @@ final class TvWebRemoteServer {
                 JSONObject r = handleGamepadKey(params.get("code"), params.get("action"));
                 sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
             } else if ("/api/tv_channels".equals(path)) {
-                s.setSoTimeout(16_000);
+                s.setSoTimeout(22_000);
                 String q = params.get("q");
+                String mode = params.get("mode");
+                String source = params.get("source");
                 String cat = params.get("cat");
                 int off = parseIntSafe(params.get("offset"), 0);
                 int lim = parseIntSafe(params.get("limit"), 60);
                 boolean ref = "1".equals(params.get("refresh"));
-                JSONObject r = ChannelAutoTuner.queryLiveChannelsJson(appCtx, q, cat, off, lim, ref);
+                JSONObject r = ChannelAutoTuner.queryLiveChannelsJson(appCtx, q, mode, source, cat, off, lim, ref);
                 sendResponse(out, 200, "application/json; charset=utf-8", r.toString());
             } else if ("/api/tv_tune".equals(path)) {
                 String uri = params.get("uri");
@@ -2825,9 +2832,12 @@ final class TvWebRemoteServer {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>CleanYourTV Remote</title>
+<script>try{var _t=localStorage.getItem('tv_remote_theme');if(_t==='light')document.documentElement.setAttribute('data-theme','light');else document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 <style>
-:root{
+:root,html[data-theme="dark"]{
+  color-scheme:dark;
   --bg:#0F1115;
   --surface:#181B21;
   --key:#232730;
@@ -2839,12 +2849,73 @@ final class TvWebRemoteServer {
   --accent:#F59E0B;
   --accent-ink:#111318;
   --ok:#4ADE80;
+  --ok-bg:rgba(29,185,84,.2);
+  --ok-border:rgba(74,222,128,.35);
+  --info:#38BDF8;
+  --info-bg:rgba(56,189,248,.18);
+  --info-border:rgba(56,189,248,.48);
+  --info-ink:#7DD3FC;
+  --info-btn-ink:#E0F2FE;
+  --np-bg1:rgba(29,185,84,.16);
+  --np-bg2:rgba(56,189,248,.10);
+  --np-btn-bg:rgba(15,23,42,.72);
+  --tv-bg1:rgba(14,165,233,.20);
+  --tv-bg2:rgba(99,102,241,.14);
+  --gp-btn-bg:rgba(99,102,241,.16);
+  --gp-btn-border:rgba(99,102,241,.55);
+  --gp-btn-ink:#A5B4FC;
+  --assist-border:#60A5FA;
+  --assist-ink:#93C5FD;
   --danger:#F87171;
   --danger-bg:#2B181A;
   --danger-ink:#FCA5A5;
+  --prog-track:rgba(148,163,184,.22);
+  --backdrop:rgba(0,0,0,.68);
+  --shadow-chassis:0 12px 30px rgba(0,0,0,.35);
+  --shadow-toast:0 8px 28px rgba(0,0,0,.5);
+  --shadow-sheet:0 20px 60px rgba(0,0,0,.6);
   --r-chassis:20px;
   --r-ctrl:10px;
   --r-chip:6px;
+}
+html[data-theme="light"]{
+  color-scheme:light;
+  --bg:#F1F5F9;
+  --surface:#FFFFFF;
+  --key:#F8FAFC;
+  --key-hover:#E2E8F0;
+  --key-active:#CBD5E1;
+  --line:#CBD5E1;
+  --ink:#0F172A;
+  --muted:#475569;
+  --accent:#D97706;
+  --accent-ink:#FFFFFF;
+  --ok:#15803D;
+  --ok-bg:rgba(22,163,74,.14);
+  --ok-border:rgba(22,163,74,.38);
+  --info:#0284C7;
+  --info-bg:rgba(2,132,199,.12);
+  --info-border:rgba(2,132,199,.42);
+  --info-ink:#0369A1;
+  --info-btn-ink:#0C4A6E;
+  --np-bg1:rgba(22,163,74,.11);
+  --np-bg2:rgba(2,132,199,.08);
+  --np-btn-bg:#FFFFFF;
+  --tv-bg1:rgba(2,132,199,.11);
+  --tv-bg2:rgba(79,70,229,.08);
+  --gp-btn-bg:rgba(79,70,229,.10);
+  --gp-btn-border:rgba(79,70,229,.42);
+  --gp-btn-ink:#4338CA;
+  --assist-border:#2563EB;
+  --assist-ink:#1D4ED8;
+  --danger:#DC2626;
+  --danger-bg:#FEF2F2;
+  --danger-ink:#B91C1C;
+  --prog-track:rgba(15,23,42,.12);
+  --backdrop:rgba(15,23,42,.45);
+  --shadow-chassis:0 10px 26px rgba(15,23,42,.08);
+  --shadow-toast:0 8px 24px rgba(15,23,42,.16);
+  --shadow-sheet:0 20px 52px rgba(15,23,42,.22);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.45;overflow-x:hidden}
@@ -2855,11 +2926,20 @@ button{font-family:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .app{max-width:420px;margin:0 auto}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.brand{min-width:0}
-.brand h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
-.brand p{margin:2px 0 0;font-size:12px;color:var(--muted)}
-.status-chip{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:var(--r-chip);background:var(--surface);border:1px solid var(--line);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.brand{min-width:0;flex:1}
+.brand h1{margin:0;font-size:18px;font-weight:700;letter-spacing:-.02em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand-meta{display:flex;align-items:center;gap:6px;margin-top:4px;min-width:0;flex-wrap:wrap}
+.brand-meta p{margin:0;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.top-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.pair-top-btn{min-height:34px;padding:0 11px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;transition:background .12s,border-color .12s}
+.pair-top-btn:hover{background:var(--key-hover);border-color:var(--accent)}
+.pair-top-btn.on{border-color:var(--ok);color:var(--ok)}
+.theme-switch{position:relative;width:46px;height:28px;border-radius:999px;border:1px solid var(--line);background:var(--key);padding:0;display:inline-flex;align-items:center;flex-shrink:0;transition:background .18s,border-color .18s}
+.theme-switch:hover{border-color:var(--accent)}
+.theme-switch .ts-thumb{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:inline-flex;align-items:center;justify-content:center;transition:transform .2s cubic-bezier(.2,.8,.2,1),background .18s;box-shadow:0 2px 5px rgba(0,0,0,.25)}
+html[data-theme="light"] .theme-switch .ts-thumb{transform:translateX(18px)}
+.status-chip{flex-shrink:0;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:var(--r-chip);background:var(--surface);border:1px solid var(--line);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
 .status-chip .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
 .status-chip.live .dot{background:var(--ok)}
 .status-chip.err{border-color:var(--danger);color:var(--danger-ink)}
@@ -2872,7 +2952,7 @@ button{font-family:inherit;color:inherit}
 .pane{display:none}
 .pane.active{display:block}
 /* Physical Hardware Remote Chassis */
-.chassis{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chassis);padding:18px 16px 20px;box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.chassis{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chassis);padding:18px 16px 20px;box-shadow:var(--shadow-chassis)}
 .power-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:18px}
 .pwr-group{display:flex;flex-direction:column;gap:4px}
 .pwr-group.end{align-items:flex-end}
@@ -2931,7 +3011,7 @@ button{font-family:inherit;color:inherit}
 .rocker button:active{background:var(--key-active)}
 .r-lbl{text-align:center;font-size:11px;font-weight:600;color:var(--muted);padding:4px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .assist-btn{min-height:50px;border-radius:12px;border:1px solid var(--accent);background:var(--key);color:var(--accent);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:7px;transition:background .1s,color .1s}
-.assist-btn.g-assist{border-color:#60a5fa;color:#93c5fd}
+.assist-btn.g-assist{border-color:var(--assist-border);color:var(--assist-ink)}
 .assist-btn.g-assist:active{background:#3b82f6;color:#fff}
 .assist-btn:active{background:var(--accent);color:var(--accent-ink)}
 /* Numeric Keypad */
@@ -3003,13 +3083,13 @@ input::placeholder{color:var(--muted);opacity:.85}
 .slider-row input[type=range]{flex:1;min-height:44px;accent-color:var(--accent)}
 .slider-row output{min-width:38px;text-align:right;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 /* Toast feedback (top position so it never blocks bottom sheet buttons) */
-.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);color:var(--ink);padding:10px 16px;border-radius:var(--r-ctrl);font-size:13px;font-weight:600;max-width:calc(100vw - 28px);text-align:center;display:none;z-index:160;box-shadow:0 8px 28px rgba(0,0,0,.5)}
+.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);color:var(--ink);padding:10px 16px;border-radius:var(--r-ctrl);font-size:13px;font-weight:600;max-width:calc(100vw - 28px);text-align:center;display:none;z-index:160;box-shadow:var(--shadow-toast)}
 .toast.show{display:block}
 .toast.err{border-color:var(--danger);color:var(--danger-ink)}
 /* Bottom Sheet Command Modal (Gemini AI & Pengingat TV) */
-.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.68);z-index:100;display:none;align-items:flex-end;justify-content:center;padding:16px}
+.sheet-bg{position:fixed;inset:0;background:var(--backdrop);z-index:100;display:none;align-items:flex-end;justify-content:center;padding:16px}
 .sheet-bg.open{display:flex}
-.sheet{width:100%;max-width:480px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chassis);padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.sheet{width:100%;max-width:480px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chassis);padding:18px;box-shadow:var(--shadow-sheet)}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .sheet-head h3{margin:0;font-size:16px;font-weight:700;color:var(--ink);letter-spacing:-.01em}
 .sheet-close{min-width:44px;min-height:44px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);display:inline-flex;align-items:center;justify-content:center}
@@ -3055,50 +3135,54 @@ input::placeholder{color:var(--muted);opacity:.85}
   *{transition:none!important;animation:none!important}
 }
 /* Dynamic Now Playing Music Control Card */
-.np-card{display:none;margin:0 0 12px;padding:12px;border-radius:14px;background:linear-gradient(135deg,rgba(29,185,84,.16),rgba(56,189,248,.10));border:1px solid rgba(29,185,84,.42)}
+.np-card{display:none;margin:0 0 12px;padding:12px;border-radius:14px;background:linear-gradient(135deg,var(--np-bg1),var(--np-bg2));border:1px solid var(--ok-border)}
 .np-card.open{display:block}
 .np-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .np-info{min-width:0;flex:1}
 .np-title{font-size:13.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np-sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.np-pill{font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(29,185,84,.2);color:#4ADE80;border:1px solid rgba(74,222,128,.35);flex-shrink:0}
+.np-pill{font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok-border);flex-shrink:0}
 .np-ctrls{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
-.np-btn{min-height:40px;border-radius:10px;border:1px solid var(--line);background:rgba(15,23,42,.72);color:var(--ink);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.np-btn{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--np-btn-bg);color:var(--ink);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .np-btn.play{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .np-extra{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
 .np-btn.sm{min-height:34px;font-size:11.5px}
-.np-btn.on{border-color:#38BDF8;color:#7DD3FC;background:rgba(56,189,248,.18)}
+.np-btn.on{border-color:var(--info);color:var(--info-ink);background:var(--info-bg)}
 /* Dynamic Live TV Channel Switcher Card & Modal */
-.tv-bar{display:none;margin:0 0 10px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,rgba(14,165,233,.20),rgba(99,102,241,.14));border:1px solid rgba(56,189,248,.48);align-items:center;justify-content:space-between;gap:10px}
+.tv-bar{display:none;margin:0 0 10px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,var(--tv-bg1),var(--tv-bg2));border:1px solid var(--info-border);align-items:center;justify-content:space-between;gap:10px}
 .tv-bar.open{display:flex}
 .tv-bar-info{min-width:0;flex:1}
-.tv-bar-title{font-size:12.5px;font-weight:800;color:#7DD3FC;display:flex;align-items:center;gap:6px}
-.tv-bar-dot{width:8px;height:8px;border-radius:50%;background:#38BDF8;box-shadow:0 0 8px #38BDF8;flex-shrink:0}
+.tv-bar-title{font-size:12.5px;font-weight:800;color:var(--info-ink);display:flex;align-items:center;gap:6px}
+.tv-bar-dot{width:8px;height:8px;border-radius:50%;background:var(--info);box-shadow:0 0 8px var(--info);flex-shrink:0}
 .tv-bar-sub{font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tv-bar-btn{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid #38BDF8;background:rgba(56,189,248,.22);color:#E0F2FE;font-size:12px;font-weight:800;flex-shrink:0}
-.ch-cats{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px;scrollbar-width:none}
+.tv-bar-btn{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--info);background:var(--info-bg);color:var(--info-btn-ink);font-size:12px;font-weight:800;flex-shrink:0}
+.ch-cats{display:flex;gap:6px;overflow-x:auto;padding:6px 0 4px;scrollbar-width:none}
 .ch-cats::-webkit-scrollbar{display:none}
-.ch-cat{white-space:nowrap;min-height:32px;padding:4px 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:700;flex-shrink:0}
-.ch-cat.on{border-color:#38BDF8;background:rgba(56,189,248,.2);color:#7DD3FC}
-.ch-list{max-height:58vh;overflow-y:auto;display:flex;flex-direction:column;gap:7px;margin-top:8px}
+.ch-cat{white-space:nowrap;min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:700;flex-shrink:0;display:inline-flex;align-items:center;gap:5px}
+.ch-cat.on{border-color:var(--info);background:var(--info-bg);color:var(--info-ink)}
+.ch-cat small{font-size:10px;opacity:.78;font-weight:600}
+.ch-src{min-height:42px;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;border-radius:11px;padding:5px 11px;line-height:1.15}
+.ch-src small{display:block;font-size:9.5px;font-weight:600;opacity:.8;margin-top:1px}
+.ch-list{max-height:54vh;overflow-y:auto;display:flex;flex-direction:column;gap:7px;margin-top:6px}
 .ch-item{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-align:left;width:100%}
-.ch-item:hover,.ch-item:active{border-color:#38BDF8;background:rgba(56,189,248,.12)}
+.ch-item:hover,.ch-item:active{border-color:var(--info);background:var(--info-bg)}
 .ch-logo{width:62px;height:40px;border-radius:9px;background:linear-gradient(135deg,#152336,#0D1522);border:1px solid rgba(255,255,255,.10);display:flex;align-items:center;justify-content:center;padding:4px 6px;flex-shrink:0;overflow:hidden;position:relative}
 .ch-logo.light{background:linear-gradient(135deg,rgba(236,244,254,.94),rgba(216,230,248,.90));border-color:rgba(148,163,184,.35)}
 .ch-logo img{max-width:100%;max-height:100%;object-fit:contain;display:block}
 .ch-logo .ch-fb{font-size:11px;font-weight:800;color:#7DD3FC;letter-spacing:.03em;text-align:center;line-height:1.1}
 .ch-logo.light .ch-fb{color:#0F172A}
 .ch-meta{min-width:0;flex:1}
-.ch-meta strong{display:block;font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ch-epg{display:block;font-size:11.5px;color:#7DD3FC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;font-weight:600}
+.ch-meta strong{display:flex;align-items:center;gap:5px;font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-meta .ch-fav{color:var(--accent);font-size:12px;flex-shrink:0}
+.ch-epg{display:block;font-size:11.5px;color:var(--info-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;font-weight:600}
 .ch-next{display:block;font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
-.ch-prog{height:3px;border-radius:3px;background:rgba(148,163,184,.22);margin-top:5px;overflow:hidden}
+.ch-prog{height:3px;border-radius:3px;background:var(--prog-track);margin-top:5px;overflow:hidden}
 .ch-prog i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#38BDF8,#22D3EE)}
 /* Quick Action Strip (Screenshot + Gamepad) */
 .quick-util{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
 .util-btn{min-height:42px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 10px}
 .util-btn:hover{border-color:var(--accent);color:var(--accent)}
-.util-btn.gp{border-color:rgba(99,102,241,.55);background:rgba(99,102,241,.16);color:#A5B4FC}
+.util-btn.gp{border-color:var(--gp-btn-border);background:var(--gp-btn-bg);color:var(--gp-btn-ink)}
 .ss-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
 .ss-modes .btn{min-height:36px;font-size:11.5px;padding:0 6px}
 /* Fullscreen Ergonomic Gamepad Overlay */
@@ -3151,11 +3235,19 @@ input::placeholder{color:var(--muted);opacity:.85}
   <header class="topbar">
     <div class="brand">
       <h1>CleanYourTV Remote</h1>
-      <p id="connMeta">Menghubungkan ke TV lokal...</p>
+      <div class="brand-meta">
+        <div class="status-chip" id="ramChip" role="button" tabindex="0" title="Ketuk untuk menyambungkan ulang" onclick="forceReconnect()" aria-live="polite">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="ramText">Memuat RAM</span>
+        </div>
+        <p id="connMeta">Menghubungkan ke TV...</p>
+      </div>
     </div>
-    <div class="status-chip" id="ramChip" role="button" tabindex="0" title="Ketuk untuk menyambungkan ulang" onclick="forceReconnect()" aria-live="polite">
-      <span class="dot" aria-hidden="true"></span>
-      <span id="ramText">Memuat RAM</span>
+    <div class="top-actions">
+      <button type="button" class="theme-switch" id="themeSw" role="switch" aria-checked="false" aria-label="Ganti tema Light atau Dark" title="Ganti tema Light / Dark" onclick="toggleTheme()">
+        <span class="ts-thumb" id="themeThumb" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="pair-top-btn" id="pairTopBtn" onclick="openPair()">Pair TV</button>
     </div>
   </header>
 
@@ -3367,7 +3459,7 @@ input::placeholder{color:var(--muted);opacity:.85}
             <button type="button" class="btn primary" onclick="takeScreenshot()">Ambil Screenshot TV</button>
             <button type="button" class="btn" onclick="openGamepad()">Buka Gamepad (Fullscreen)</button>
           </div>
-          <button type="button" class="btn" style="width:100%;margin-top:8px;border-color:rgba(56,189,248,.5);color:#7DD3FC" onclick="openTvChannels()">&#128250; Daftar Seluruh Siaran TV (Ganti Channel)</button>
+          <button type="button" class="btn" style="width:100%;margin-top:8px;border-color:var(--info-border);color:var(--info-ink)" onclick="openTvChannels()">&#128250; Daftar Siaran TV (Ganti Channel)</button>
           <p class="subhead" style="margin-top:10px">Opsi Penyimpanan Screenshot</p>
           <div class="ss-modes" role="group" aria-label="Lokasi simpan screenshot">
             <button type="button" class="btn active-state" id="ssOptHp" onclick="setSsMode('hp')">HP Saja</button>
@@ -3749,17 +3841,19 @@ input::placeholder{color:var(--muted);opacity:.85}
 <div class="sheet-bg" id="chBg" role="dialog" aria-modal="true" aria-labelledby="chTitle" onclick="if(event.target===this)closeTvChannels()">
   <div class="sheet" style="max-width:520px">
     <div class="sheet-head">
-      <h3 id="chTitle">Recent Channels TV</h3>
+      <h3 id="chTitle">Daftar Siaran TV</h3>
       <button type="button" class="sheet-close" aria-label="Tutup" onclick="closeTvChannels()">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <p class="sheet-desc" id="chMeta">Ketuk channel untuk langsung berpindah siaran di TV.</p>
+    <p class="sheet-desc" id="chMeta">Pilih Recent atau sumber siaran dari aplikasi Live TV aktif.</p>
     <div class="row">
-      <input id="chQ" type="search" autocomplete="off" placeholder="Cari channel atau acara EPG..." oninput="onChSearch()">
+      <input id="chQ" type="search" autocomplete="off" placeholder="Cari channel, kategori, atau EPG..." oninput="onChSearch()">
       <button type="button" class="btn" style="padding:0 12px" onclick="loadTvChannels(true,true)">Segarkan</button>
     </div>
-    <div class="ch-list" id="chList"><div class="state-msg">Memuat Recent Channels TV...</div></div>
+    <div class="ch-cats" id="chSources" role="tablist" aria-label="Pilih sumber siaran TV"></div>
+    <div class="ch-cats" id="chCats" style="display:none;padding-top:0" aria-label="Filter kategori"></div>
+    <div class="ch-list" id="chList"><div class="state-msg">Memuat daftar siaran TV...</div></div>
     <button type="button" class="btn" id="chMoreBtn" style="width:100%;margin-top:8px;display:none" onclick="loadTvChannels(false,false)">Muat Lainnya</button>
   </div>
 </div>
@@ -4222,8 +4316,25 @@ function go(p){post('/api/launch','pkg='+encodeURIComponent(p));}
 function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
 function med(c){post('/api/media','cmd='+encodeURIComponent(c),c!=='toggle_mv'&&c!=='close_hub'&&c!=='open_hub');}
 var _npHubOpen=false;
+var _sunSvg='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+var _moonSvg='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+function applyTheme(t){
+  var light=(t==='light');
+  document.documentElement.setAttribute('data-theme',light?'light':'dark');
+  var sw=document.getElementById('themeSw'),th=document.getElementById('themeThumb');
+  if(sw){sw.setAttribute('aria-checked',light?'true':'false');sw.title=light?'Mode Terang (ketuk ke Gelap)':'Mode Gelap (ketuk ke Terang)';}
+  if(th)th.innerHTML=light?_sunSvg:_moonSvg;
+}
+function toggleTheme(){
+  var cur=document.documentElement.getAttribute('data-theme')==='light'?'light':'dark';
+  var next=cur==='light'?'dark':'light';
+  try{localStorage.setItem('tv_remote_theme',next);}catch(e){}
+  applyTheme(next);
+}
+applyTheme((function(){try{return localStorage.getItem('tv_remote_theme')||'dark';}catch(e){return 'dark';}})());
+
 function toggleNpHub(){med(_npHubOpen?'close_hub':'open_hub');}
-var _chOff=0,_chSearchTm=null,_chItems=[];
+var _chOff=0,_chSearchTm=null,_chItems=[],_chMode='recent',_chSource='',_chCat='',_chSourcesList=[],_chCatsList=[];
 function syncLiveTvBar(j){
   var bar=document.getElementById('liveTvBar'),lbl=document.getElementById('liveTvAppLbl');
   if(!bar)return;
@@ -4243,6 +4354,41 @@ function onChSearch(){
   clearTimeout(_chSearchTm);
   _chSearchTm=setTimeout(function(){loadTvChannels(true,false);},200);
 }
+function selectChSource(idx){
+  var s=_chSourcesList[idx];if(!s)return;
+  _chMode=s.kind||'recent';
+  _chSource=s.kind==='source'?(s.id||''):'';
+  _chCat='';
+  loadTvChannels(true,false);
+}
+function selectChCat(idx){
+  _chCat=idx<0?'':(_chCatsList[idx]||'');
+  loadTvChannels(true,false);
+}
+function renderChSources(sources){
+  var el=document.getElementById('chSources');if(!el)return;
+  _chSourcesList=sources||[];
+  if(_chSourcesList.length<=1){el.style.display='none';return;}
+  el.style.display='flex';
+  var h='';
+  _chSourcesList.forEach(function(s,idx){
+    var active=(s.kind===_chMode && (s.kind!=='source' || s.id===_chSource));
+    var sub=s.sub?('<small>'+esc(s.sub)+'</small>'):(s.count?('<small>'+s.count+' siaran</small>'):'');
+    h+='<button type="button" class="ch-cat ch-src'+(active?' on':'')+'" onclick="selectChSource('+idx+')"><span>'+esc(s.label||'Live TV')+'</span>'+sub+'</button>';
+  });
+  el.innerHTML=h;
+}
+function renderChCats(cats){
+  var el=document.getElementById('chCats');if(!el)return;
+  _chCatsList=cats||[];
+  if(!_chCatsList.length||_chMode==='recent'){el.style.display='none';return;}
+  el.style.display='flex';
+  var h='<button type="button" class="ch-cat'+(!_chCat?' on':'')+'" onclick="selectChCat(-1)">Semua</button>';
+  _chCatsList.forEach(function(ct,idx){
+    h+='<button type="button" class="ch-cat'+(_chCat===ct?' on':'')+'" onclick="selectChCat('+idx+')">'+esc(ct)+'</button>';
+  });
+  el.innerHTML=h;
+}
 function onChLogoErr(img){
   img.style.display='none';
   if(img.nextElementSibling)img.nextElementSibling.style.display='block';
@@ -4250,17 +4396,21 @@ function onChLogoErr(img){
 async function loadTvChannels(reset,refresh){
   var box=document.getElementById('chList'),meta=document.getElementById('chMeta'),more=document.getElementById('chMoreBtn');
   var q=(document.getElementById('chQ')?document.getElementById('chQ').value:'').trim();
-  if(reset){_chOff=0;_chItems=[];if(box)box.innerHTML='<div class="state-msg">Memuat Recent Channels TV...</div>';}
+  if(reset){_chOff=0;_chItems=[];if(box)box.innerHTML='<div class="state-msg">Memuat daftar siaran TV...</div>';}
   try{
-    var url='/api/tv_channels?q='+encodeURIComponent(q)+'&offset='+_chOff+'&limit=40'+(refresh?'&refresh=1':'');
-    var j=await fetchJson(url,{},10000);
-    if(!j||j.ok===false){if(box)box.innerHTML='<div class="state-msg err">Gagal memuat Recent Channels TV.</div>';return;}
+    var url='/api/tv_channels?q='+encodeURIComponent(q)+'&mode='+encodeURIComponent(_chMode)+'&source='+encodeURIComponent(_chSource)+'&cat='+encodeURIComponent(_chCat)+'&offset='+_chOff+'&limit=50'+(refresh?'&refresh=1':'');
+    var j=await fetchJson(url,{},15000);
+    if(!j||j.ok===false){if(box)box.innerHTML='<div class="state-msg err">Gagal memuat daftar siaran TV.</div>';return;}
+    renderChSources(j.sources||[]);
+    renderChCats(j.categories||[]);
+    var ttl=document.getElementById('chTitle');
+    if(ttl&&j.liveTvApp)ttl.textContent='Siaran · '+j.liveTvApp;
     var arr=j.channels||[];
     if(reset)_chItems=arr.slice(); else _chItems=_chItems.concat(arr);
     _chOff=_chItems.length;
-    if(meta)meta.textContent=(j.source||'Recent Channels TV')+' · '+j.matched+' siaran';
+    if(meta)meta.textContent=(j.source||'Live TV')+' · '+j.matched+' siaran';
     if(!_chItems.length){
-      if(box)box.innerHTML='<div class="state-msg">Belum ada Recent Channels yang cocok.</div>';
+      if(box)box.innerHTML='<div class="state-msg">Belum ada siaran yang cocok di sumber ini.</div>';
     }else{
       var h='';
       _chItems.forEach(function(c,idx){
@@ -4268,16 +4418,18 @@ async function loadTvChannels(reset,refresh){
         var shortNm=nm.slice(0,8).toUpperCase();
         var cls=c.logoLightBg?'ch-logo light':'ch-logo';
         var logoHtml='<span class="'+cls+'">'+(c.logoUrl?('<img src="'+esc(c.logoUrl)+'" alt="" loading="lazy" onerror="onChLogoErr(this)"><span class="ch-fb" style="display:none">'+esc(shortNm)+'</span>'):('<span class="ch-fb">'+esc(shortNm)+'</span>'))+'</span>';
-        var epgHtml=c.epg?('<span class="ch-epg">&#9679; '+esc(c.epg)+'</span>'):'<span class="ch-next">Ketuk untuk pindah ke siaran ini</span>';
-        var nextHtml=c.epgNext?('<span class="ch-next">Berikutnya: '+esc(c.epgNext)+'</span>'):'';
+        var favHtml=c.favorite?'<span class="ch-fav" aria-label="Favorit">&#9733;</span>':'';
+        var grpInfo=(c.group&&_chMode!=='recent')?c.group:'';
+        var epgHtml=c.epg?('<span class="ch-epg">&#9679; '+esc(c.epg)+'</span>'):(grpInfo?('<span class="ch-next">'+esc(grpInfo)+'</span>'):'<span class="ch-next">Ketuk untuk pindah ke siaran ini</span>');
+        var nextHtml=c.epgNext?('<span class="ch-next">Berikutnya: '+esc(c.epgNext)+'</span>'):((c.epg&&grpInfo)?('<span class="ch-next">'+esc(grpInfo)+'</span>'):'');
         var progHtml=(typeof c.epgProgress==='number'&&c.epgProgress>=0)?('<div class="ch-prog"><i style="width:'+Math.max(3,Math.min(100,c.epgProgress))+'%"></i></div>'):'';
-        h+='<button type="button" class="ch-item" onclick="tuneChannel('+idx+')">'+logoHtml+'<span class="ch-meta"><strong>'+esc(nm)+'</strong>'+epgHtml+nextHtml+progHtml+'</span></button>';
+        h+='<button type="button" class="ch-item" onclick="tuneChannel('+idx+')">'+logoHtml+'<span class="ch-meta"><strong>'+favHtml+esc(nm)+'</strong>'+epgHtml+nextHtml+progHtml+'</span></button>';
       });
       if(box)box.innerHTML=h;
     }
     if(more)more.style.display=j.hasMore?'inline-flex':'none';
   }catch(e){
-    if(box&&reset)box.innerHTML='<div class="state-msg err">Gagal memuat Recent Channels. Periksa koneksi Wi-Fi.</div>';
+    if(box&&reset)box.innerHTML='<div class="state-msg err">Gagal memuat daftar siaran. Periksa koneksi Wi-Fi.</div>';
   }
 }
 function tuneChannel(idx){
@@ -4661,6 +4813,8 @@ async function load(force){
       var vOn=!!(j.v2Paired&&j.v2Connected);
       var rOn=!!j.rootInputReady;
       vb.classList.toggle('on',vOn||rOn);
+      var ptb=document.getElementById('pairTopBtn');
+      if(ptb)ptb.classList.toggle('on',vOn||rOn);
       if(vOn){vt.textContent='Remote Penuh Aktif (TV v2)';vbtn.textContent='Kelola';}
       else if(rOn){vt.textContent='Remote Penuh Aktif (Root Input · Semua Aplikasi)';vbtn.textContent='Info';}
       else if(j.v2Blocked){vt.textContent='Mode Aksesibilitas (STB v4.6 blokir port 6466 lokal)';vbtn.textContent='Info';}

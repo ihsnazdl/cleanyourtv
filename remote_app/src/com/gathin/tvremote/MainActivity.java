@@ -71,19 +71,121 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_WALL = 202;
     private static final int REQ_MEDIA_PROJ = 203;
 
-    private static final int BG = 0xFF0D1117;
-    private static final int SURF = 0xFF161B22;
-    private static final int SURF2 = 0xFF1F2630;
-    private static final int LINE = 0xFF2A3340;
-    private static final int AMBER = 0xFFF59E0B;
-    private static final int AMBER_DIM = 0x26F59E0B;
-    private static final int BLUE = 0xFF60A5FA;
-    private static final int BLUE_DIM = 0x263B82F6;
-    private static final int GREEN = 0xFF10B981;
-    private static final int GREEN_DIM = 0x2610B981;
-    private static final int RED = 0xFFEF4444;
-    private static final int INK = 0xFFF3F4F6;
-    private static final int MUTED = 0xFF9CA3AF;
+    private boolean isDarkTheme = true;
+    private int BG = 0xFF0D1117;
+    private int SURF = 0xFF161B22;
+    private int SURF2 = 0xFF1F2630;
+    private int LINE = 0xFF2A3340;
+    private int AMBER = 0xFFF59E0B;
+    private int AMBER_DIM = 0x26F59E0B;
+    private int ACCENT_INK = 0xFF0D1117;
+    private int BLUE = 0xFF60A5FA;
+    private int BLUE_DIM = 0x263B82F6;
+    private int GREEN = 0xFF10B981;
+    private int GREEN_DIM = 0x2610B981;
+    private int RED = 0xFFEF4444;
+    private int DANGER_BG = 0x33EF4444;
+    private int DANGER_INK = 0xFFFCA5A5;
+    private int INK = 0xFFF3F4F6;
+    private int MUTED = 0xFF9CA3AF;
+    private int HINT_INK = 0xFF6B7280;
+    private int INFO_BG = 0xFF0E2233;
+    private int INFO_BORDER = 0x8838BDF8;
+    private int INFO_INK = 0xFF7DD3FC;
+    private int INFO_BTN_BG = 0x3338BDF8;
+    private int INFO_BTN_STROKE = 0xFF38BDF8;
+    private int INFO_BTN_INK = 0xFFE0F2FE;
+    private int PROG_TRACK = 0x3394A3B8;
+    private int NP_BG = 0xFF11211B;
+    private int NP_BORDER = 0x6610B981;
+    private int GP_BG = 0x266366F1;
+    private int GP_BORDER = 0xFF818CF8;
+    private int GP_INK = 0xFFA5B4FC;
+    private int RIPPLE = 0x33F59E0B;
+    private int DLG_THEME = android.R.style.Theme_DeviceDefault_Dialog_Alert;
+
+    private void applyThemePalette(boolean dark) {
+        isDarkTheme = dark;
+        if (dark) {
+            BG = 0xFF0D1117;
+            SURF = 0xFF161B22;
+            SURF2 = 0xFF1F2630;
+            LINE = 0xFF2A3340;
+            AMBER = 0xFFF59E0B;
+            AMBER_DIM = 0x26F59E0B;
+            ACCENT_INK = 0xFF0D1117;
+            BLUE = 0xFF60A5FA;
+            BLUE_DIM = 0x263B82F6;
+            GREEN = 0xFF10B981;
+            GREEN_DIM = 0x2610B981;
+            RED = 0xFFEF4444;
+            DANGER_BG = 0x33EF4444;
+            DANGER_INK = 0xFFFCA5A5;
+            INK = 0xFFF3F4F6;
+            MUTED = 0xFF9CA3AF;
+            HINT_INK = 0xFF6B7280;
+            INFO_BG = 0xFF0E2233;
+            INFO_BORDER = 0x8838BDF8;
+            INFO_INK = 0xFF7DD3FC;
+            INFO_BTN_BG = 0x3338BDF8;
+            INFO_BTN_STROKE = 0xFF38BDF8;
+            INFO_BTN_INK = 0xFFE0F2FE;
+            PROG_TRACK = 0x3394A3B8;
+            NP_BG = 0xFF11211B;
+            NP_BORDER = 0x6610B981;
+            GP_BG = 0x266366F1;
+            GP_BORDER = 0xFF818CF8;
+            GP_INK = 0xFFA5B4FC;
+            RIPPLE = 0x33F59E0B;
+            DLG_THEME = android.R.style.Theme_DeviceDefault_Dialog_Alert;
+        } else {
+            BG = 0xFFF1F5F9;
+            SURF = 0xFFFFFFFF;
+            SURF2 = 0xFFF8FAFC;
+            LINE = 0xFFCBD5E1;
+            AMBER = 0xFFD97706;
+            AMBER_DIM = 0x1FD97706;
+            ACCENT_INK = 0xFFFFFFFF;
+            BLUE = 0xFF2563EB;
+            BLUE_DIM = 0x1A2563EB;
+            GREEN = 0xFF15803D;
+            GREEN_DIM = 0x1F16A34A;
+            RED = 0xFFDC2626;
+            DANGER_BG = 0xFFFEF2F2;
+            DANGER_INK = 0xFFB91C1C;
+            INK = 0xFF0F172A;
+            MUTED = 0xFF475569;
+            HINT_INK = 0xFF64748B;
+            INFO_BG = 0xFFE0F2FE;
+            INFO_BORDER = 0x990284C7;
+            INFO_INK = 0xFF0369A1;
+            INFO_BTN_BG = 0x260284C7;
+            INFO_BTN_STROKE = 0xFF0284C7;
+            INFO_BTN_INK = 0xFF0C4A6E;
+            PROG_TRACK = 0x220F172A;
+            NP_BG = 0xFFECFDF5;
+            NP_BORDER = 0x8016A34A;
+            GP_BG = 0x1A4F46E5;
+            GP_BORDER = 0xFF6366F1;
+            GP_INK = 0xFF4338CA;
+            RIPPLE = 0x22D97706;
+            DLG_THEME = android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;
+        }
+        try {
+            android.view.Window w = getWindow();
+            w.setStatusBarColor(BG);
+            w.setNavigationBarColor(SURF);
+            int flags = w.getDecorView().getSystemUiVisibility();
+            if (dark) {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            } else {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            w.getDecorView().setSystemUiVisibility(flags);
+        } catch (Throwable ignored) {}
+    }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private AtvRemoteClient atv;
@@ -207,6 +309,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        boolean darkPref = getSharedPreferences("tvremote_prefs", MODE_PRIVATE).getBoolean("remote_dark", true);
+        applyThemePalette(darkPref);
+        int restoreTab = savedInstanceState != null ? savedInstanceState.getInt("active_tab", 0) : 0;
         atv = new AtvRemoteClient(this, () -> main.post(this::refreshStatusBadge));
         http = new HttpBridge();
         http.setHost(atv.getHost());
@@ -258,13 +363,19 @@ public class MainActivity extends Activity {
         root.addView(toastBar, tlp);
 
         setContentView(root);
-        selectTab(0);
+        selectTab(Math.max(0, Math.min(3, restoreTab)));
         if (!atv.hasSavedHost()) {
             triggerSilentAutoDiscover();
         }
         loadStatus();
         loadApps();
         main.postDelayed(statusPoller, 4500);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("active_tab", activeTab);
     }
 
     @Override
@@ -324,7 +435,7 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(16), dp(12), dp(16), dp(10));
+        bar.setPadding(dp(16), dp(12), dp(14), dp(10));
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -333,32 +444,55 @@ public class MainActivity extends Activity {
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
-        statusRow.setPadding(0, dp(2), 0, 0);
-        statusRow.setOnClickListener(v -> showPairDialog());
+        statusRow.setPadding(0, dp(3), 0, 0);
 
         statusDot = new View(this);
         statusDot.setBackground(oval(MUTED));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
-        dlp.setMarginEnd(dp(6));
+        dlp.setMarginEnd(dp(5));
         statusRow.addView(statusDot, dlp);
 
-        statusText = label("Menghubungkan...", 11.5f, Typeface.NORMAL, MUTED);
+        statusText = label("Menghubungkan...", 11f, Typeface.NORMAL, MUTED);
         statusText.setSingleLine(true);
         statusText.setEllipsize(TextUtils.TruncateAt.END);
-        statusRow.addView(statusText);
-        titles.addView(statusRow);
+        statusText.setOnClickListener(v -> showPairDialog());
+        statusRow.addView(statusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        bar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        ramChip = label("RAM —", 11f, Typeface.BOLD, MUTED);
-        ramChip.setPadding(dp(10), dp(6), dp(10), dp(6));
-        ramChip.setBackground(round(SURF, dp(10), LINE, dp(1)));
+        ramChip = label("RAM —", 10.5f, Typeface.BOLD, MUTED);
+        ramChip.setPadding(dp(7), dp(2), dp(7), dp(2));
+        ramChip.setBackground(round(SURF, dp(7), LINE, dp(1)));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.setMarginEnd(dp(6));
-        bar.addView(ramChip, rlp);
+        rlp.setMarginStart(dp(6));
+        statusRow.addView(ramChip, rlp);
+
+        titles.addView(statusRow);
+        LinearLayout.LayoutParams tWrap = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tWrap.setMarginEnd(dp(8));
+        bar.addView(titles, tWrap);
+
+        // Light / Dark pill toggle switch placed cleanly right beside Pair TV
+        FrameLayout sw = new FrameLayout(this);
+        sw.setContentDescription(isDarkTheme ? "Mode gelap. Ketuk untuk mode terang" : "Mode terang. Ketuk untuk mode gelap");
+        sw.setBackground(round(SURF2, dp(99), LINE, dp(1)));
+        TextView thumb = label(isDarkTheme ? "☾" : "☀", 11.5f, Typeface.BOLD, ACCENT_INK);
+        thumb.setGravity(Gravity.CENTER);
+        thumb.setBackground(oval(AMBER));
+        FrameLayout.LayoutParams thLp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        thLp.gravity = (isDarkTheme ? Gravity.START : Gravity.END) | Gravity.CENTER_VERTICAL;
+        thLp.setMargins(dp(3), 0, dp(3), 0);
+        sw.addView(thumb, thLp);
+        sw.setOnClickListener(v -> {
+            haptic(v);
+            boolean nextDark = !isDarkTheme;
+            getSharedPreferences("tvremote_prefs", MODE_PRIVATE).edit().putBoolean("remote_dark", nextDark).apply();
+            recreate();
+        });
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(46), dp(28));
+        swLp.setMarginEnd(dp(6));
+        bar.addView(sw, swLp);
 
         TextView pairBtn = pillBtn("Pair TV", SURF2, LINE, INK, 12f);
-        pairBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        pairBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
         pairBtn.setOnClickListener(v -> showPairDialog());
         bar.addView(pairBtn);
         return bar;
@@ -489,7 +623,7 @@ public class MainActivity extends Activity {
         cqlp.setMarginStart(dp(6));
         utilRow.addView(castQuick, cqlp);
 
-        TextView gpQuick = pillBtn("Gamepad", 0x266366F1, 0xFF818CF8, 0xFFA5B4FC, 11.5f);
+        TextView gpQuick = pillBtn("Gamepad", GP_BG, GP_BORDER, GP_INK, 11.5f);
         gpQuick.setOnClickListener(v -> { haptic(v); openGamepad(); });
         LinearLayout.LayoutParams gplp = new LinearLayout.LayoutParams(0, dp(40), 1f);
         gplp.setMarginStart(dp(6));
@@ -497,7 +631,7 @@ public class MainActivity extends Activity {
         p.addView(utilRow, urlp);
 
         // Active HP -> TV Cast Stop Banner (auto-visible while casting)
-        castStopBanner = pillBtn("● Screencast HP → TV Aktif · Ketuk untuk Hentikan", 0x33EF4444, RED, 0xFFFCA5A5, 11.5f);
+        castStopBanner = pillBtn("● Screencast HP → TV Aktif · Ketuk untuk Hentikan", DANGER_BG, RED, DANGER_INK, 11.5f);
         castStopBanner.setOnClickListener(v -> { haptic(v); stopPhoneCast(); });
         castStopBanner.setVisibility(PhoneCastService.isCasting() ? View.VISIBLE : View.GONE);
         p.addView(castStopBanner, lpTop(dp(40), dp(8)));
@@ -1010,10 +1144,10 @@ public class MainActivity extends Activity {
 
         LinearLayout ssActRow = new LinearLayout(this);
         ssActRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView ssTakeBtn = pillBtn("Ambil Screenshot TV", AMBER, AMBER, BG, 12.5f);
+        TextView ssTakeBtn = pillBtn("Ambil Screenshot TV", AMBER, AMBER, ACCENT_INK, 12.5f);
         ssTakeBtn.setOnClickListener(v -> { haptic(v); takeTvScreenshot(); });
         ssActRow.addView(ssTakeBtn, new LinearLayout.LayoutParams(0, dp(44), 1.25f));
-        TextView gpOpenBtn = pillBtn("Buka Gamepad", 0x266366F1, 0xFF818CF8, 0xFFA5B4FC, 12f);
+        TextView gpOpenBtn = pillBtn("Buka Gamepad", GP_BG, GP_BORDER, GP_INK, 12f);
         gpOpenBtn.setOnClickListener(v -> { haptic(v); openGamepad(); });
         LinearLayout.LayoutParams gpolp = new LinearLayout.LayoutParams(0, dp(44), 1f);
         gpolp.setMarginStart(dp(8));
@@ -1661,7 +1795,7 @@ public class MainActivity extends Activity {
                 : (kind == 1 ? "Durasi Slide Widget Monitor TV"
                 : "Durasi Slide Widget Sholat (4 Slide)");
         String param = kind == 0 ? "movie=" : (kind == 1 ? "monitor=" : "prayer=");
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle(title)
                 .setItems(labels, (d, which) -> {
                     int v = vals[which];
@@ -1677,7 +1811,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < vals.length; i++) {
             labels[i] = vals[i] <= 0 ? "Off (Tepat saat tayang)" : (vals[i] + " menit sebelum acara");
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Pre-Alert Pengingat TV")
                 .setItems(labels, (d, which) -> {
                     http.post("/api/reminder_pre_min", "min=" + vals[which],
@@ -1691,7 +1825,7 @@ public class MainActivity extends Activity {
         String name = queryFileName(uri);
         boolean isApk = name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk");
         if (isApk) {
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new AlertDialog.Builder(this, DLG_THEME)
                     .setTitle("Opsi Instal APK: " + name)
                     .setMessage("Pilih apakah file APK tetap disimpan di penyimpanan STB atau langsung diinstal lalu otomatis dihapus:")
                     .setPositiveButton("Simpan di STB + Instal", (d, w) -> {
@@ -1967,7 +2101,7 @@ public class MainActivity extends Activity {
             labels[i] = WP_SOURCES[i][1];
             checked[i] = padded.contains("," + WP_SOURCES[i][0] + ",");
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Pilih Sumber Wallpaper Online")
                 .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked)
                 .setPositiveButton("Simpan", (d, w) -> {
@@ -1991,7 +2125,7 @@ public class MainActivity extends Activity {
     private void showWpIntervalDialog() {
         int checked = 2;
         for (int i = 0; i < WP_INTERVALS.length; i++) if (WP_INTERVALS[i] == wpIntervalMin) checked = i;
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Interval Ganti Wallpaper Otomatis")
                 .setSingleChoiceItems(WP_INTERVAL_LABELS, checked, (d, which) -> {
                     d.dismiss();
@@ -2012,7 +2146,7 @@ public class MainActivity extends Activity {
             labels[i] = LAUNCHER_LANGS[i][1];
             if (LAUNCHER_LANGS[i][0].equalsIgnoreCase(currentLauncherLang)) checked = i;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Pilih Bahasa Launcher TV")
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
@@ -2040,7 +2174,7 @@ public class MainActivity extends Activity {
             labels[i + 1] = a.optString("name", a.optString("pkg"));
             if (a.optString("pkg").equals(currentBootPkg)) checked = i + 1;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Start on Boot (Buka Saat TV Nyala)")
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
@@ -2173,7 +2307,7 @@ public class MainActivity extends Activity {
         if (canUninstall) {
             opts.add(updatedSystem ? "Hapus Pembaruan" : "Uninstall Aplikasi");
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle(appName)
                 .setItems(opts.toArray(new String[0]), (d, which) -> {
                     if (which == 0) {
@@ -2183,7 +2317,7 @@ public class MainActivity extends Activity {
                     } else if (which == 2 && canUninstall) {
                         String q = (updatedSystem ? "Hapus pembaruan \"" : "Uninstall \"") + appName
                                 + "\" di TV?\n\nDialog konfirmasi sistem akan terbuka di layar TV.";
-                        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        new AlertDialog.Builder(this, DLG_THEME)
                                 .setTitle(updatedSystem ? "Hapus Pembaruan" : "Uninstall Aplikasi")
                                 .setMessage(q)
                                 .setPositiveButton(updatedSystem ? "Hapus Pembaruan" : "Uninstall", (d2, w2) -> {
@@ -2262,7 +2396,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < vals.length; i++) {
             labels[i] = vals[i] <= 0 ? "Mati (Off)" : (fmtLongSec(vals[i]) + " idle saat musik diputar");
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Durasi Ambient Musik Now Playing Hub")
                 .setItems(labels, (d, which) -> {
                     http.post("/api/ambient_sec", "sec=" + vals[which],
@@ -2300,7 +2434,7 @@ public class MainActivity extends Activity {
         String[] opts = {"Simpan ke HP Saja", "Simpan Barengan di HP + STB", "Simpan di STB Saja"};
         String[] vals = {"hp", "both", "stb"};
         int checked = "both".equals(ssSaveMode) ? 1 : ("stb".equals(ssSaveMode) ? 2 : 0);
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Opsi Simpan Screenshot TV")
                 .setSingleChoiceItems(opts, checked, (d, which) -> {
                     d.dismiss();
@@ -2346,7 +2480,7 @@ public class MainActivity extends Activity {
                         "Cast HP → TV · HD (Tajam 1440p)",
                         "Cast HP → TV · Low (Cepat & Ringan)"
                 };
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Screencast 2 Arah")
                 .setItems(opts, (d, which) -> {
                     if (which == 0) {
@@ -2410,18 +2544,18 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12), dp(9), dp(10), dp(9));
-        bar.setBackground(round(0xFF0E2233, dp(14), 0x8838BDF8, dp(1)));
+        bar.setBackground(round(INFO_BG, dp(14), INFO_BORDER, dp(1)));
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        liveTvBarTitle = label("● Live TV Aktif", 12.5f, Typeface.BOLD, 0xFF7DD3FC);
+        liveTvBarTitle = label("● Live TV Aktif", 12.5f, Typeface.BOLD, INFO_INK);
         liveTvBarTitle.setSingleLine(true);
         liveTvBarTitle.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(liveTvBarTitle);
         info.addView(label("Pilih & pindah siaran langsung dari HP", 11f, Typeface.NORMAL, MUTED));
         bar.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView btn = pillBtn("Daftar Siaran", 0x3338BDF8, 0xFF38BDF8, 0xFFE0F2FE, 11.5f);
+        TextView btn = pillBtn("Daftar Siaran", INFO_BTN_BG, INFO_BTN_STROKE, INFO_BTN_INK, 11.5f);
         btn.setPadding(dp(12), dp(8), dp(12), dp(8));
         btn.setOnClickListener(v -> { haptic(v); showTvChannelsDialog(); });
         bar.addView(btn);
@@ -2444,12 +2578,12 @@ public class MainActivity extends Activity {
         body.setBackgroundColor(SURF);
         body.setPadding(dp(14), dp(10), dp(14), dp(10));
 
-        TextView metaTv = label("Memuat Recent Channels TV...", 11.5f, Typeface.NORMAL, MUTED);
+        TextView metaTv = label("Memuat daftar siaran TV...", 11.5f, Typeface.NORMAL, MUTED);
         body.addView(metaTv);
 
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        EditText qEdit = inputBox("Cari channel atau acara EPG...");
+        EditText qEdit = inputBox("Cari channel, kategori, atau EPG...");
         searchRow.addView(qEdit, new LinearLayout.LayoutParams(0, dp(42), 1f));
         TextView refBtn = pillBtn("Segarkan", SURF2, LINE, INK, 11.5f);
         refBtn.setPadding(dp(10), 0, dp(10), 0);
@@ -2458,20 +2592,40 @@ public class MainActivity extends Activity {
         searchRow.addView(refBtn, rlp);
         body.addView(searchRow, lpTop(dp(42), dp(8)));
 
+        android.widget.HorizontalScrollView srcScroll = new android.widget.HorizontalScrollView(this);
+        srcScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout srcRow = new LinearLayout(this);
+        srcRow.setOrientation(LinearLayout.HORIZONTAL);
+        srcScroll.addView(srcRow);
+        srcScroll.setVisibility(View.GONE);
+        body.addView(srcScroll, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(8)));
+
+        android.widget.HorizontalScrollView catScroll = new android.widget.HorizontalScrollView(this);
+        catScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout catRow = new LinearLayout(this);
+        catRow.setOrientation(LinearLayout.HORIZONTAL);
+        catScroll.addView(catRow);
+        catScroll.setVisibility(View.GONE);
+        body.addView(catScroll, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(6)));
+
         ScrollView listScroll = new ScrollView(this);
         LinearLayout listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         listScroll.addView(listBox);
-        body.addView(listScroll, lpTop(dp(360), dp(8)));
+        body.addView(listScroll, lpTop(dp(330), dp(8)));
 
         TextView moreBtn = pillBtn("Muat Lainnya", SURF2, LINE, AMBER, 12f);
         moreBtn.setVisibility(View.GONE);
         body.addView(moreBtn, lpTop(dp(40), dp(8)));
 
         final int[] offset = {0};
+        final String[] curMode = {"recent"};
+        final String[] curSource = {""};
+        final String[] curCat = {""};
         final Runnable[] searchDebounce = {null};
         final Runnable[] loadFn = new Runnable[1];
         final boolean[] forceRefreshNext = {false};
+        final AlertDialog[] dlgRef = {null};
 
         loadFn[0] = () -> {
             final boolean isReset = (offset[0] == 0);
@@ -2480,24 +2634,101 @@ public class MainActivity extends Activity {
             String q = qEdit.getText().toString().trim();
             if (isReset) {
                 listBox.removeAllViews();
-                listBox.addView(label("Memuat Recent Channels TV...", 12f, Typeface.NORMAL, MUTED));
+                listBox.addView(label("Memuat daftar siaran TV...", 12f, Typeface.NORMAL, MUTED));
                 moreBtn.setVisibility(View.GONE);
             }
             String ep = "/api/tv_channels?q=" + HttpBridge.enc(q)
-                    + "&offset=" + offset[0] + "&limit=40" + (doRef ? "&refresh=1" : "");
+                    + "&mode=" + HttpBridge.enc(curMode[0])
+                    + "&source=" + HttpBridge.enc(curSource[0])
+                    + "&cat=" + HttpBridge.enc(curCat[0])
+                    + "&offset=" + offset[0] + "&limit=50" + (doRef ? "&refresh=1" : "");
             http.get(ep, (ok, j, msg) -> main.post(() -> {
                 if (!ok || j == null) {
                     if (isReset) {
                         listBox.removeAllViews();
-                        listBox.addView(label("Gagal memuat Recent Channels TV.", 12f, Typeface.NORMAL, RED));
+                        listBox.addView(label("Gagal memuat daftar siaran TV.", 12f, Typeface.NORMAL, RED));
                     }
                     return;
                 }
-                metaTv.setText(j.optString("source", "Recent Channels TV") + " · " + j.optInt("matched", 0) + " siaran");
+                String appLbl = j.optString("liveTvApp", "").trim();
+                if (dlgRef[0] != null && !appLbl.isEmpty()) {
+                    dlgRef[0].setTitle("Siaran · " + appLbl);
+                }
+                metaTv.setText(j.optString("source", "Live TV") + " · " + j.optInt("matched", 0) + " siaran");
+
+                JSONArray srcs = j.optJSONArray("sources");
+                if (srcs != null && srcs.length() > 1) {
+                    srcRow.removeAllViews();
+                    srcScroll.setVisibility(View.VISIBLE);
+                    for (int i = 0; i < srcs.length(); i++) {
+                        JSONObject sObj = srcs.optJSONObject(i);
+                        if (sObj == null) continue;
+                        final String sId = sObj.optString("id", "");
+                        final String sKind = sObj.optString("kind", "recent");
+                        final String sLabel = sObj.optString("label", "Live TV");
+                        final String sSub = sObj.optString("sub", "");
+                        final int sCnt = sObj.optInt("count", 0);
+                        boolean active = sKind.equals(curMode[0])
+                                && (!"source".equals(sKind) || sId.equals(curSource[0]));
+
+                        LinearLayout chip = new LinearLayout(this);
+                        chip.setOrientation(LinearLayout.VERTICAL);
+                        chip.setPadding(dp(11), dp(6), dp(11), dp(6));
+                        chip.setBackground(rippleRect(active ? INFO_BG : BG, dp(11),
+                                active ? INFO_BTN_STROKE : LINE, dp(1)));
+                        chip.addView(label(sLabel, 11.5f, Typeface.BOLD, active ? INFO_INK : INK));
+                        String subTxt = !sSub.isEmpty() ? sSub : (sCnt > 0 ? (sCnt + " siaran") : "");
+                        if (!subTxt.isEmpty()) {
+                            chip.addView(label(subTxt, 9.5f, Typeface.NORMAL, active ? INFO_INK : MUTED));
+                        }
+                        chip.setOnClickListener(v -> {
+                            haptic(v);
+                            curMode[0] = sKind;
+                            curSource[0] = "source".equals(sKind) ? sId : "";
+                            curCat[0] = "";
+                            offset[0] = 0;
+                            loadFn[0].run();
+                        });
+                        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        if (i > 0) clp.setMarginStart(dp(6));
+                        srcRow.addView(chip, clp);
+                    }
+                } else {
+                    srcScroll.setVisibility(View.GONE);
+                }
+
+                JSONArray cats = j.optJSONArray("categories");
+                if (cats != null && cats.length() > 0 && !"recent".equals(curMode[0])) {
+                    catRow.removeAllViews();
+                    catScroll.setVisibility(View.VISIBLE);
+                    for (int i = -1; i < cats.length(); i++) {
+                        final String cName = (i < 0) ? "" : cats.optString(i, "").trim();
+                        final String cDisp = (i < 0) ? "Semua" : cName;
+                        if (cDisp.isEmpty()) continue;
+                        boolean active = cName.equals(curCat[0]);
+                        TextView cChip = pillBtn(cDisp, active ? INFO_BG : BG,
+                                active ? INFO_BTN_STROKE : LINE, active ? INFO_INK : MUTED, 11f);
+                        cChip.setPadding(dp(11), dp(5), dp(11), dp(5));
+                        cChip.setOnClickListener(v -> {
+                            haptic(v);
+                            curCat[0] = cName;
+                            offset[0] = 0;
+                            loadFn[0].run();
+                        });
+                        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+                        if (i >= 0) clp.setMarginStart(dp(6));
+                        catRow.addView(cChip, clp);
+                    }
+                } else {
+                    catScroll.setVisibility(View.GONE);
+                }
+
                 if (isReset) listBox.removeAllViews();
                 JSONArray arr = j.optJSONArray("channels");
                 if (arr == null || arr.length() == 0) {
-                    if (isReset) listBox.addView(label("Belum ada Recent Channels yang cocok.", 12f, Typeface.NORMAL, MUTED));
+                    if (isReset) listBox.addView(label("Belum ada siaran yang cocok di sumber ini.", 12f, Typeface.NORMAL, MUTED));
                     moreBtn.setVisibility(View.GONE);
                     return;
                 }
@@ -2506,6 +2737,8 @@ public class MainActivity extends Activity {
                     JSONObject c = arr.optJSONObject(i);
                     if (c == null) continue;
                     final String cName = c.optString("name", "");
+                    final String cGroup = c.optString("group", "").trim();
+                    final boolean cFav = c.optBoolean("favorite", false);
                     final String cEpg = c.optString("epg", "").trim();
                     final String cNext = c.optString("epgNext", "").trim();
                     final int cProg = c.optInt("epgProgress", -1);
@@ -2521,7 +2754,6 @@ public class MainActivity extends Activity {
                     row.setPadding(dp(10), dp(9), dp(10), dp(9));
                     row.setBackground(rippleRect(BG, dp(12), LINE, dp(1)));
 
-                    // Adaptive logo container (soft frosted light box for dark logos like MNCTV/Kompas TV, dark glass otherwise)
                     FrameLayout logoBox = new FrameLayout(this);
                     logoBox.setPadding(dp(5), dp(4), dp(5), dp(4));
                     logoBox.setBackground(round(lightBg ? 0xFFE6EFFB : 0xFF131E2E, dp(9),
@@ -2552,14 +2784,19 @@ public class MainActivity extends Activity {
 
                     LinearLayout inf = new LinearLayout(this);
                     inf.setOrientation(LinearLayout.VERTICAL);
-                    TextView nmTv = label(cName, 13.5f, Typeface.BOLD, INK);
+                    String dispTitle = (cFav ? "★ " : "") + cName;
+                    TextView nmTv = label(dispTitle, 13.5f, Typeface.BOLD, INK);
                     nmTv.setSingleLine(true); nmTv.setEllipsize(TextUtils.TruncateAt.END);
                     inf.addView(nmTv);
 
                     if (!cEpg.isEmpty()) {
-                        TextView epgTv = label("● " + cEpg, 11.5f, Typeface.BOLD, 0xFF7DD3FC);
+                        TextView epgTv = label("● " + cEpg, 11.5f, Typeface.BOLD, INFO_INK);
                         epgTv.setSingleLine(true); epgTv.setEllipsize(TextUtils.TruncateAt.END);
                         inf.addView(epgTv, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(2)));
+                    } else if (!cGroup.isEmpty() && !"recent".equals(curMode[0])) {
+                        TextView grpTv = label(cGroup, 11f, Typeface.NORMAL, MUTED);
+                        grpTv.setSingleLine(true); grpTv.setEllipsize(TextUtils.TruncateAt.END);
+                        inf.addView(grpTv, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(2)));
                     } else {
                         TextView subTv = label("Ketuk untuk pindah ke siaran ini", 11f, Typeface.NORMAL, MUTED);
                         subTv.setSingleLine(true); subTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -2570,14 +2807,18 @@ public class MainActivity extends Activity {
                         TextView nxTv = label("Berikutnya: " + cNext, 10.5f, Typeface.NORMAL, MUTED);
                         nxTv.setSingleLine(true); nxTv.setEllipsize(TextUtils.TruncateAt.END);
                         inf.addView(nxTv, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(1)));
+                    } else if (!cEpg.isEmpty() && !cGroup.isEmpty() && !"recent".equals(curMode[0])) {
+                        TextView grpTv = label(cGroup, 10.5f, Typeface.NORMAL, MUTED);
+                        grpTv.setSingleLine(true); grpTv.setEllipsize(TextUtils.TruncateAt.END);
+                        inf.addView(grpTv, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(1)));
                     }
 
                     if (cProg >= 0) {
                         LinearLayout progTrack = new LinearLayout(this);
                         progTrack.setOrientation(LinearLayout.HORIZONTAL);
-                        progTrack.setBackground(round(0x3394A3B8, dp(2), 0, 0));
+                        progTrack.setBackground(round(PROG_TRACK, dp(2), 0, 0));
                         View fill = new View(this);
-                        fill.setBackground(round(0xFF38BDF8, dp(2), 0, 0));
+                        fill.setBackground(round(INFO_BTN_STROKE, dp(2), 0, 0));
                         int pct = Math.max(3, Math.min(100, cProg));
                         progTrack.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, pct));
                         if (pct < 100) {
@@ -2625,11 +2866,12 @@ public class MainActivity extends Activity {
             }
         });
 
-        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Recent Channels TV")
+        AlertDialog dlg = new AlertDialog.Builder(this, DLG_THEME)
+                .setTitle("Daftar Siaran TV")
                 .setView(body)
                 .setNegativeButton("Tutup", null)
                 .create();
+        dlgRef[0] = dlg;
         dlg.show();
         loadFn[0].run();
     }
@@ -2638,7 +2880,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(12), dp(10), dp(12), dp(10));
-        box.setBackground(round(0xFF11211B, dp(14), 0x6610B981, dp(1)));
+        box.setBackground(round(NP_BG, dp(14), NP_BORDER, dp(1)));
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -2669,7 +2911,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < lbls.length; i++) {
             final String cmd = cmds[i];
             boolean isPlay = (i == 2);
-            TextView b = pillBtn(lbls[i], isPlay ? AMBER : SURF2, isPlay ? AMBER : LINE, isPlay ? BG : INK, isPlay ? 14f : 12f);
+            TextView b = pillBtn(lbls[i], isPlay ? AMBER : SURF2, isPlay ? AMBER : LINE, isPlay ? ACCENT_INK : INK, isPlay ? 14f : 12f);
             if (isPlay) npPlayBtn = b;
             b.setOnClickListener(v -> {
                 haptic(v);
@@ -2927,7 +3169,7 @@ public class MainActivity extends Activity {
         auxRow.addView(clrB, clp);
         box.addView(auxRow, lpTop(dp(38), dp(8)));
 
-        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog dlg = new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Keyboard HP → " + (app == null || app.isEmpty() ? "TV" : app))
                 .setView(box)
                 .setNegativeButton("Tutup", (d, w) -> dismissAutoKbDialog())
@@ -3225,7 +3467,7 @@ public class MainActivity extends Activity {
                     for (int i = 0; i < list.size(); i++) {
                         items[i] = list.get(i).name + " (" + list.get(i).ip + ")";
                     }
-                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    new AlertDialog.Builder(this, DLG_THEME)
                             .setTitle("Pilih TV CleanYourTV")
                             .setItems(items, (d2, which) -> {
                                 HttpBridge.DiscoveredTv tv = list.get(which);
@@ -3304,7 +3546,7 @@ public class MainActivity extends Activity {
         br.addView(subPin, spl);
         body.addView(br, lpTop(dp(44), dp(10)));
 
-        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog dlg = new AlertDialog.Builder(this, DLG_THEME)
                 .setTitle("Koneksi & Pairing TV")
                 .setView(body)
                 .setNeutralButton("Reset Pairing", (d, w) -> {
@@ -3377,7 +3619,7 @@ public class MainActivity extends Activity {
     private EditText inputBox(String hint) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setHintTextColor(0xFF6B7280);
+        e.setHintTextColor(HINT_INK);
         e.setTextColor(INK);
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         e.setSingleLine(true);
@@ -3527,11 +3769,11 @@ public class MainActivity extends Activity {
     }
 
     private RippleDrawable rippleRect(int fill, int rad, int stroke, int sw) {
-        return new RippleDrawable(ColorStateList.valueOf(0x33F59E0B), round(fill, rad, stroke, sw), round(Color.WHITE, rad, 0, 0));
+        return new RippleDrawable(ColorStateList.valueOf(RIPPLE), round(fill, rad, stroke, sw), round(Color.WHITE, rad, 0, 0));
     }
 
     private RippleDrawable rippleOval(int fill, int stroke, int sw) {
-        return new RippleDrawable(ColorStateList.valueOf(0x33F59E0B), oval(fill, stroke, sw), oval(Color.WHITE));
+        return new RippleDrawable(ColorStateList.valueOf(RIPPLE), oval(fill, stroke, sw), oval(Color.WHITE));
     }
 
     private FrameLayout.LayoutParams wheelPos(int grav, int l, int t, int r, int b, int w, int h) {
