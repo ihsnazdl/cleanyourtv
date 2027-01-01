@@ -4809,7 +4809,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Math.round(24 * density), Math.round(20 * density), Math.round(24 * density), Math.round(18 * density));
+        box.setPadding(Math.round(22 * density), Math.round(16 * density), Math.round(22 * density), Math.round(16 * density));
         box.setClickable(true);
         box.setClipChildren(false);
         box.setClipToPadding(false);
@@ -4822,27 +4822,41 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         final android.graphics.Typeface gsfBody = gsfReg != null ? gsfReg : android.graphics.Typeface.DEFAULT;
 
         TextView kicker = new TextView(this);
-        kicker.setText("SUMBER CHANNEL BERANDA");
+        kicker.setText(LauncherLocale.pick(this, "SUMBER CHANNEL BERANDA", "HOME CHANNEL SOURCES"));
         kicker.setTextSize(10f);
         kicker.setTextColor(0xFF7DD3FC);
         kicker.setTypeface(gsfMed);
         box.addView(kicker);
 
         TextView hdr = new TextView(this);
-        hdr.setText("Aktif/Nonaktif & Urutan Aplikasi Channel");
-        hdr.setTextSize(17f);
+        hdr.setText(LauncherLocale.pick(this,
+                "Aktif/Nonaktif, Urutan & Jumlah Kartu Channel",
+                "Toggle, Reorder & Channel Card Limits"));
+        hdr.setTextSize(16.5f);
         hdr.setTextColor(Color.WHITE);
-        hdr.setPadding(0, Math.round(3 * density), 0, Math.round(2 * density));
+        hdr.setPadding(0, Math.round(2 * density), 0, Math.round(2 * density));
         hdr.setTypeface(gsfBold);
         box.addView(hdr);
 
         TextView subHint = new TextView(this);
-        subHint.setText("OK: Aktif/Nonaktif  ·  Kanan (▲ ▼): Ubah Urutan Baris Channel");
+        subHint.setText(LauncherLocale.pick(this,
+                "OK: Aktif/Nonaktif  ·  ▲ ▼: Ubah Urutan  ·  Kanan: Atur Jumlah Kartu",
+                "OK: Toggle  ·  ▲ ▼: Reorder  ·  Right: Card Limits"));
         subHint.setTextSize(10.5f);
         subHint.setTextColor(0xA8FFFFFF);
         subHint.setPadding(0, 0, 0, Math.round(10 * density));
         subHint.setTypeface(gsfBody);
         box.addView(subHint);
+
+        LinearLayout bodyCols = new LinearLayout(this);
+        bodyCols.setOrientation(LinearLayout.HORIZONTAL);
+        bodyCols.setClipChildren(false);
+        bodyCols.setClipToPadding(false);
+
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.setClipChildren(false);
+        leftCol.setClipToPadding(false);
 
         TextView done = new TextView(this);
         done.setId(View.generateViewId());
@@ -4862,15 +4876,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             otherLimitBtns[oi].setId(View.generateViewId());
         }
         final int[] curOtherLimit = {TvChannels.getOtherChannelLimit(this)};
+        final int[] lastLeftCardId = {View.NO_ID};
 
         if (apps.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("Belum ada aplikasi yang mempublikasikan channel di TV ini.");
+            empty.setText(LauncherLocale.pick(this,
+                    "Belum ada aplikasi yang mempublikasikan channel di TV ini.",
+                    "No apps have published Home channels on this TV yet."));
             empty.setTextSize(13f);
             empty.setTextColor(0xB8FFFFFF);
             empty.setPadding(0, Math.round(8 * density), 0, Math.round(14 * density));
             empty.setTypeface(gsfBody);
-            box.addView(empty);
+            leftCol.addView(empty);
         } else {
             android.widget.ScrollView sv = new android.widget.ScrollView(this);
             sv.setVerticalScrollBarEnabled(false);
@@ -5087,7 +5104,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     ups[i].setNextFocusLeftId(cards[i].getId());
                     ups[i].setNextFocusRightId(downs[i].getId());
                     downs[i].setNextFocusLeftId(ups[i].getId());
-                    downs[i].setNextFocusRightId(downs[i].getId());
+                    downs[i].setNextFocusRightId(limitBtns[0].getId());
                     int upCard = i > 0 ? cards[i - 1].getId() : cards[0].getId();
                     int upU = i > 0 ? ups[i - 1].getId() : ups[0].getId();
                     int upD = i > 0 ? downs[i - 1].getId() : downs[0].getId();
@@ -5103,7 +5120,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     downs[i].setNextFocusDownId(dnD);
                 }
                 if (n > 0) {
-                    for (TextView lb : limitBtns) lb.setNextFocusUpId(cards[n - 1].getId());
+                    lastLeftCardId[0] = cards[0].getId();
+                    limitBtns[0].setNextFocusLeftId(downs[0].getId());
+                    limitBtns[2].setNextFocusLeftId(downs[0].getId());
+                    otherLimitBtns[0].setNextFocusLeftId(downs[Math.min(n - 1, 2)].getId());
+                    done.setNextFocusLeftId(downs[n - 1].getId());
                 }
 
                 if (restoreFocus[0] >= 0 && restoreFocus[0] < n) {
@@ -5124,35 +5145,44 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             svWrap.addView(sv, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             GlassScrollBar.attach(svWrap, sv, 0, false);
-            int maxListH = Math.min(Math.round(215 * density), Math.round((apps.size() * 52 + 14) * density));
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, maxListH);
-            slp.bottomMargin = Math.round(6 * density);
-            box.addView(svWrap, slp);
+            int maxListH = Math.round(300 * density);
+            leftCol.addView(svWrap, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, maxListH));
         }
 
-        // Card count selectors: Sparkle TV (20/30/40/50) + Other App Channels (12/20/30)
+        // Right Column: Sparkle TV Card Limit (2x2) + Other App Card Limit (1x3) + Selesai
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setClipChildren(false);
+        rightCol.setClipToPadding(false);
+
         LinearLayout limitSection = new LinearLayout(this);
         limitSection.setOrientation(LinearLayout.VERTICAL);
-        limitSection.setPadding(Math.round(12 * density), Math.round(8 * density), Math.round(12 * density), Math.round(8 * density));
+        limitSection.setPadding(Math.round(13 * density), Math.round(11 * density), Math.round(13 * density), Math.round(11 * density));
         GradientDrawable limCardBg = new GradientDrawable();
-        limCardBg.setCornerRadius(13 * density);
+        limCardBg.setCornerRadius(14 * density);
         limCardBg.setColor(0x16FFFFFF);
         limCardBg.setStroke(Math.round(density), 0x28FFFFFF);
         limitSection.setBackground(limCardBg);
 
         TextView limTitle = new TextView(this);
         limTitle.setText(LauncherLocale.pick(this,
-                "Jumlah Kartu Sparkle TV Terbaru",
-                "Sparkle TV Recent Card Limit"));
-        limTitle.setTextSize(11f);
-        limTitle.setTextColor(0xE0FFFFFF);
-        limTitle.setTypeface(gsfMed);
+                "Sparkle TV Terbaru",
+                "Sparkle TV Recent"));
+        limTitle.setTextSize(12f);
+        limTitle.setTextColor(0xFF7DD3FC);
+        limTitle.setTypeface(gsfBold);
         limitSection.addView(limTitle);
 
-        LinearLayout limRow = new LinearLayout(this);
-        limRow.setOrientation(LinearLayout.HORIZONTAL);
-        limRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView limSub = new TextView(this);
+        limSub.setText(LauncherLocale.pick(this,
+                "Jumlah kartu saluran terbaru di Beranda",
+                "Recent live TV cards on Home"));
+        limSub.setTextSize(10f);
+        limSub.setTextColor(0xA8FFFFFF);
+        limSub.setTypeface(gsfBody);
+        limitSection.addView(limSub);
+
         Runnable[] syncLimitPills = new Runnable[1];
         syncLimitPills[0] = () -> {
             for (int li = 0; li < sparkleLimits.length; li++) {
@@ -5198,53 +5228,83 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 btn.setBackground(bg);
             }
         };
-        for (int li = 0; li < sparkleLimits.length; li++) {
-            final int idxL = li;
-            final int val = sparkleLimits[li];
-            TextView btn = limitBtns[li];
-            btn.setText(val + LauncherLocale.pick(this, " kartu", " cards"));
-            btn.setGravity(Gravity.CENTER);
-            btn.setTextSize(11f);
-            btn.setTypeface(gsfBold);
-            btn.setFocusable(true);
-            btn.setClickable(true);
-            btn.setPadding(Math.round(6 * density), Math.round(6 * density), Math.round(6 * density), Math.round(6 * density));
-            btn.setNextFocusLeftId(idxL > 0 ? limitBtns[idxL - 1].getId() : btn.getId());
-            btn.setNextFocusRightId(idxL + 1 < sparkleLimits.length ? limitBtns[idxL + 1].getId() : btn.getId());
-            btn.setNextFocusDownId(otherLimitBtns[Math.min(idxL, otherLimits.length - 1)].getId());
-            btn.setOnFocusChangeListener((v, f) -> {
-                syncLimitPills[0].run();
-                v.animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f).setDuration(95).start();
-            });
-            btn.setOnClickListener(v -> {
-                curLimit[0] = val;
-                TvChannels.setSparkleRecentLimit(this, val);
-                syncLimitPills[0].run();
-                if (tvChannels != null) tvChannels.load(this::applyChannels);
-                Toast.makeText(this, LauncherLocale.pick(this,
-                        "Sparkle TV Terbaru: " + val + " kartu",
-                        "Sparkle TV Recent: " + val + " cards"), Toast.LENGTH_SHORT).show();
-            });
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (li > 0) blp.leftMargin = Math.round(6 * density);
-            limRow.addView(btn, blp);
+
+        // 2x2 grid for Sparkle TV limits (20, 30 / 40, 50)
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout limRow = new LinearLayout(this);
+            limRow.setOrientation(LinearLayout.HORIZONTAL);
+            limRow.setGravity(Gravity.CENTER_VERTICAL);
+            for (int colIdx = 0; colIdx < 2; colIdx++) {
+                final int li = rowIdx * 2 + colIdx;
+                final int val = sparkleLimits[li];
+                TextView btn = limitBtns[li];
+                btn.setText(val + LauncherLocale.pick(this, " kartu", " cards"));
+                btn.setGravity(Gravity.CENTER);
+                btn.setTextSize(11.5f);
+                btn.setTypeface(gsfBold);
+                btn.setSingleLine(true);
+                btn.setFocusable(true);
+                btn.setClickable(true);
+                btn.setPadding(Math.round(8 * density), Math.round(7 * density), Math.round(8 * density), Math.round(7 * density));
+                if (colIdx == 1) btn.setNextFocusLeftId(limitBtns[li - 1].getId());
+                if (colIdx == 0) btn.setNextFocusRightId(limitBtns[li + 1].getId());
+                else btn.setNextFocusRightId(btn.getId());
+                if (rowIdx == 0) {
+                    btn.setNextFocusUpId(btn.getId());
+                    btn.setNextFocusDownId(limitBtns[li + 2].getId());
+                } else {
+                    btn.setNextFocusUpId(limitBtns[li - 2].getId());
+                    btn.setNextFocusDownId(otherLimitBtns[colIdx == 0 ? 0 : 2].getId());
+                }
+                btn.setOnFocusChangeListener((v, f) -> {
+                    syncLimitPills[0].run();
+                    v.animate().scaleX(f ? 1.04f : 1f).scaleY(f ? 1.04f : 1f).setDuration(95).start();
+                });
+                btn.setOnClickListener(v -> {
+                    curLimit[0] = val;
+                    TvChannels.setSparkleRecentLimit(this, val);
+                    syncLimitPills[0].run();
+                    if (tvChannels != null) tvChannels.load(this::applyChannels);
+                    Toast.makeText(this, LauncherLocale.pick(this,
+                            "Sparkle TV Terbaru: " + val + " kartu",
+                            "Sparkle TV Recent: " + val + " cards"), Toast.LENGTH_SHORT).show();
+                });
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (colIdx > 0) blp.leftMargin = Math.round(6 * density);
+                limRow.addView(btn, blp);
+            }
+            LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lrlp.topMargin = Math.round(rowIdx == 0 ? 7 * density : 6 * density);
+            limitSection.addView(limRow, lrlp);
         }
-        LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrlp.topMargin = Math.round(5 * density);
-        limitSection.addView(limRow, lrlp);
+
+        // Divider + Other App Channels Limit (12, 20, 30)
+        View limDiv = new View(this);
+        limDiv.setBackgroundColor(0x22FFFFFF);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(density)));
+        divLp.topMargin = Math.round(11 * density);
+        divLp.bottomMargin = Math.round(9 * density);
+        limitSection.addView(limDiv, divLp);
 
         TextView otherLimTitle = new TextView(this);
         otherLimTitle.setText(LauncherLocale.pick(this,
-                "Jumlah Kartu Channel Aplikasi Lain (YouTube, Netflix, Vidio, Nuvio, dll.)",
-                "Other App Channel Card Limit (YouTube, Netflix, Vidio, Nuvio, etc.)"));
-        otherLimTitle.setTextSize(11f);
-        otherLimTitle.setTextColor(0xE0FFFFFF);
-        otherLimTitle.setTypeface(gsfMed);
-        LinearLayout.LayoutParams oltlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        oltlp.topMargin = Math.round(8 * density);
-        limitSection.addView(otherLimTitle, oltlp);
+                "Channel Aplikasi Lain",
+                "Other App Channels"));
+        otherLimTitle.setTextSize(12f);
+        otherLimTitle.setTextColor(0xFF4ADE80);
+        otherLimTitle.setTypeface(gsfBold);
+        limitSection.addView(otherLimTitle);
+
+        TextView otherLimSub = new TextView(this);
+        otherLimSub.setText(LauncherLocale.pick(this,
+                "YouTube, Netflix, Vidio, Nuvio, dll.",
+                "YouTube, Netflix, Vidio, Nuvio, etc."));
+        otherLimSub.setTextSize(10f);
+        otherLimSub.setTextColor(0xA8FFFFFF);
+        otherLimSub.setTypeface(gsfBody);
+        limitSection.addView(otherLimSub);
 
         LinearLayout otherLimRow = new LinearLayout(this);
         otherLimRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -5253,16 +5313,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             final int idxO = oi;
             final int val = otherLimits[oi];
             TextView btn = otherLimitBtns[oi];
-            btn.setText(val + LauncherLocale.pick(this, " kartu", " cards"));
+            btn.setText(String.valueOf(val));
             btn.setGravity(Gravity.CENTER);
-            btn.setTextSize(11f);
+            btn.setTextSize(12f);
             btn.setTypeface(gsfBold);
+            btn.setSingleLine(true);
             btn.setFocusable(true);
             btn.setClickable(true);
-            btn.setPadding(Math.round(6 * density), Math.round(6 * density), Math.round(6 * density), Math.round(6 * density));
-            btn.setNextFocusLeftId(idxO > 0 ? otherLimitBtns[idxO - 1].getId() : btn.getId());
+            btn.setPadding(Math.round(6 * density), Math.round(7 * density), Math.round(6 * density), Math.round(7 * density));
+            if (idxO > 0) btn.setNextFocusLeftId(otherLimitBtns[idxO - 1].getId());
             btn.setNextFocusRightId(idxO + 1 < otherLimits.length ? otherLimitBtns[idxO + 1].getId() : btn.getId());
-            btn.setNextFocusUpId(limitBtns[Math.min(idxO, sparkleLimits.length - 1)].getId());
+            btn.setNextFocusUpId(limitBtns[idxO == 0 ? 2 : 3].getId());
             btn.setNextFocusDownId(done.getId());
             btn.setOnFocusChangeListener((v, f) -> {
                 syncLimitPills[0].run();
@@ -5284,15 +5345,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         syncLimitPills[0].run();
         LinearLayout.LayoutParams olrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        olrlp.topMargin = Math.round(5 * density);
+        olrlp.topMargin = Math.round(7 * density);
         limitSection.addView(otherLimRow, olrlp);
 
-        LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lslp.topMargin = Math.round(4 * density);
-        box.addView(limitSection, lslp);
-        done.setNextFocusUpId(otherLimitBtns[0].getId());
+        rightCol.addView(limitSection, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        View spacer = new View(this);
+        rightCol.addView(spacer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        done.setNextFocusUpId(otherLimitBtns[0].getId());
+        done.setNextFocusDownId(done.getId());
+        done.setNextFocusRightId(done.getId());
         done.setText(LauncherLocale.pick(this, "Selesai", "Done"));
         done.setGravity(Gravity.CENTER);
         done.setTextSize(13.5f);
@@ -5316,10 +5379,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         done.setOnClickListener(v -> dlg.dismiss());
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = Math.round(8 * density);
-        box.addView(done, dlp);
+        dlp.topMargin = Math.round(10 * density);
+        rightCol.addView(done, dlp);
 
-        outer.addView(box, new FrameLayout.LayoutParams(Math.round(480 * density), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        LinearLayout.LayoutParams lclp = new LinearLayout.LayoutParams(0, Math.round(300 * density), 1.32f);
+        LinearLayout.LayoutParams rclp = new LinearLayout.LayoutParams(0, Math.round(300 * density), 0.92f);
+        rclp.leftMargin = Math.round(14 * density);
+        bodyCols.addView(leftCol, lclp);
+        bodyCols.addView(rightCol, rclp);
+        box.addView(bodyCols, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int modalW = Math.min(Math.round(760 * density),
+                getResources().getDisplayMetrics().widthPixels - Math.round(64 * density));
+        outer.addView(box, new FrameLayout.LayoutParams(modalW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        GlassTheme.enhanceLightReadability(box);
         dlg.setContentView(outer);
         dlg.show();
     }
