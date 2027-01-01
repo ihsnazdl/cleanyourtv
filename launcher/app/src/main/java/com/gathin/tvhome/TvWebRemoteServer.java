@@ -3026,7 +3026,7 @@ html[data-theme="light"]{
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.45;overflow-x:hidden}
-body{min-height:100dvh;padding:16px 14px 36px}
+body{min-height:100dvh;padding:16px 14px calc(86px + env(safe-area-inset-bottom))}
 button,a[href],summary,select,label[for],input[type="range"],input[type="file"]{cursor:pointer}
 button:disabled,input:disabled{cursor:not-allowed;opacity:.52}
 button{font-family:inherit;color:inherit}
@@ -3051,8 +3051,8 @@ html[data-theme="light"] .theme-switch .ts-thumb{transform:translateX(18px)}
 .status-chip.live .dot{background:var(--ok)}
 .status-chip.err{border-color:var(--danger);color:var(--danger-ink)}
 .status-chip.err .dot{background:var(--danger)}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:16px}
-.tab{min-height:44px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:var(--r-ctrl);font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 4px;transition:background .12s,color .12s,border-color .12s}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:60;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:0;padding:8px 8px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
+.tab{min-height:44px;border:1px solid transparent;background:transparent;color:var(--muted);border-radius:var(--r-ctrl);font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .12s,color .12s,border-color .12s}
 .tab:hover{background:var(--key);color:var(--ink)}
 .tab.active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .layout{display:block}
@@ -3170,7 +3170,7 @@ input::placeholder{color:var(--muted);opacity:.85}
 .state-msg{padding:14px 4px;font-size:13px;color:var(--muted);text-align:center}
 .state-msg.err{color:var(--danger-ink)}
 /* App Launcher List */
-.app-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;max-height:340px;overflow-y:auto;padding-right:2px}
+.app-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
 .app-card{display:flex;align-items:stretch;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--bg);overflow:hidden;min-width:0}
 .app-card:hover{border-color:var(--muted)}
 .app-btn{flex:1;min-height:48px;padding:8px 8px 8px 10px;border:none;background:transparent;color:var(--ink);display:flex;align-items:center;gap:8px;text-align:left;min-width:0;transition:background .1s}
@@ -3254,7 +3254,8 @@ input::placeholder{color:var(--muted);opacity:.85}
 @media (min-width:760px){
   body{padding:24px 24px 48px}
   .app{max-width:960px}
-  .tabs{max-width:460px;grid-template-columns:repeat(3,1fr)}
+  .tabs{position:static;background:transparent;border-top:none;padding:0;margin-bottom:16px;max-width:520px;grid-template-columns:repeat(4,1fr);gap:6px}
+  .tab{border-color:var(--line);background:var(--surface);font-size:12.5px;padding:0 6px}
   #t1{display:none}
   .layout{display:grid;grid-template-columns:360px minmax(0,1fr);gap:24px;align-items:start}
   #p1{display:block!important;position:sticky;top:24px}
@@ -3382,7 +3383,8 @@ input::placeholder{color:var(--muted);opacity:.85}
   <nav class="tabs" role="tablist" aria-label="Pilih panel remote">
     <button type="button" role="tab" class="tab active" id="t1" aria-selected="true" aria-controls="p1" onclick="sw(1)">Remote</button>
     <button type="button" role="tab" class="tab" id="t3" aria-selected="false" aria-controls="p3" onclick="sw(3)">Touchpad</button>
-    <button type="button" role="tab" class="tab" id="t2" aria-selected="false" aria-controls="p2" onclick="sw(2)">Alat &amp; File</button>
+    <button type="button" role="tab" class="tab" id="t5" aria-selected="false" aria-controls="p5" onclick="sw(5)">Aplikasi</button>
+    <button type="button" role="tab" class="tab" id="t2" aria-selected="false" aria-controls="p2" onclick="sw(2)">Alat</button>
     <button type="button" class="tab" id="t4" onclick="openGamepad()">Gamepad</button>
   </nav>
 
@@ -3879,13 +3881,16 @@ input::placeholder{color:var(--muted);opacity:.85}
             </div>
           </form>
         </div>
+      </section>
 
+      <!-- PANEL 5: INSTALLED STB APPS (DEDICATED TAB) -->
+      <section class="pane" id="p5" role="tabpanel" aria-labelledby="t5">
         <div class="section">
           <div class="sec-head">
             <h2>Aplikasi Terpasang di STB</h2>
             <div style="display:flex;align-items:center;gap:8px">
               <span class="sec-meta" id="appCnt">Memuat</span>
-              <button type="button" class="btn" style="min-height:32px;padding:0 10px;font-size:12px" onclick="loadApps()">Muat Ulang</button>
+              <button type="button" class="btn" style="min-height:36px;padding:0 10px;font-size:12px" onclick="loadApps()">Muat Ulang</button>
             </div>
           </div>
           <p class="sec-desc">Tap nama aplikasi untuk membuka · ⓘ Info · ✕ Uninstall (adaptif untuk aplikasi pengguna).</p>
@@ -4094,20 +4099,22 @@ function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':
 function isWide(){return window.matchMedia&&window.matchMedia('(min-width:760px)').matches;}
 function sw(n){
   if(isWide()&&n===1)n=3;
-  [1,2,3].forEach(function(i){
+  [1,2,3,5].forEach(function(i){
     var p=document.getElementById('p'+i),t=document.getElementById('t'+i);
     if(p)p.classList.toggle('active',i===n);
     if(t){t.classList.toggle('active',i===n);t.setAttribute('aria-selected',i===n?'true':'false');}
   });
   if(n===2){if(!_appsLoaded)loadApps();if(!_chSrcLoaded)loadChannelSources(false);loadFiles();}
   if(n===3){post('/api/mouse/toggle','show=1',true);}
+  if(n===5){if(!_appsLoaded)loadApps();}
+  try{if(!isWide())window.scrollTo(0,0);}catch(e){}
 }
 window.addEventListener('resize',function(){
   if(isWide()&&document.getElementById('t1').classList.contains('active'))sw(3);
 });
 document.querySelector('.tabs').addEventListener('keydown',function(e){
   if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
-  var vis=[1,3,2].filter(function(i){var el=document.getElementById('t'+i);return el&&el.offsetParent!==null;});
+  var vis=[1,3,5,2].filter(function(i){var el=document.getElementById('t'+i);return el&&el.offsetParent!==null;});
   var idx=vis.indexOf(vis.find(function(i){return document.getElementById('t'+i)===document.activeElement;}));
   if(idx<0)return;
   e.preventDefault();

@@ -219,8 +219,8 @@ public class MainActivity extends Activity {
     };
 
     private FrameLayout contentHost;
-    private final View[] tabPages = new View[4];
-    private final TextView[] tabBtns = new TextView[4];
+    private final View[] tabPages = new View[5];
+    private final TextView[] tabBtns = new TextView[5];
     private int activeTab;
     private boolean pairDialogShowing;
     private TextView webBtn;
@@ -347,8 +347,9 @@ public class MainActivity extends Activity {
         tabPages[0] = buildRemoteTab();
         tabPages[1] = buildTrackpadTab();
         tabPages[2] = buildAiTab();
-        tabPages[3] = buildToolsTab();
-        for (int i = 0; i < 4; i++) {
+        tabPages[3] = buildAppsTab();
+        tabPages[4] = buildToolsTab();
+        for (int i = 0; i < 5; i++) {
             tabPages[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
             contentHost.addView(tabPages[i], new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -369,7 +370,7 @@ public class MainActivity extends Activity {
         root.addView(toastBar, tlp);
 
         setContentView(root);
-        selectTab(Math.max(0, Math.min(3, restoreTab)));
+        selectTab(Math.max(0, Math.min(4, restoreTab)));
         if (!atv.hasSavedHost()) {
             triggerSilentAutoDiscover();
         }
@@ -508,12 +509,15 @@ public class MainActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setBackgroundColor(SURF);
-        nav.setPadding(dp(8), dp(7), dp(8), dp(10));
-        String[] labels = {"Remote", "Touchpad", "Suara & AI", "Alat & File"};
-        for (int i = 0; i < 4; i++) {
+        nav.setPadding(dp(6), dp(7), dp(6), dp(10));
+        String[] labels = {"Remote", "Touchpad", "Suara & AI", "Aplikasi", "Alat"};
+        for (int i = 0; i < 5; i++) {
             final int idx = i;
-            TextView tv = label(labels[i], 11.5f, Typeface.BOLD, MUTED);
+            TextView tv = label(labels[i], 11f, Typeface.BOLD, MUTED);
             tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setPadding(dp(2), 0, dp(2), 0);
             tv.setMinimumHeight(dp(44));
             tv.setOnClickListener(v -> {
                 haptic(v);
@@ -530,14 +534,15 @@ public class MainActivity extends Activity {
 
     private void selectTab(int idx) {
         activeTab = idx;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             boolean on = (i == idx);
             tabPages[i].setVisibility(on ? View.VISIBLE : View.GONE);
             tabBtns[i].setTextColor(on ? AMBER : MUTED);
             tabBtns[i].setBackground(on ? round(AMBER_DIM, dp(10), AMBER, dp(1)) : round(Color.TRANSPARENT, dp(10), 0, 0));
         }
         if (idx == 1) http.post("/api/mouse/toggle", "show=1", null);
-        if (idx == 3) {
+        if (idx == 3 && !appsLoaded) loadApps();
+        if (idx == 4) {
             if (!appsLoaded) loadApps();
             loadFiles();
         }
@@ -1652,7 +1657,26 @@ public class MainActivity extends Activity {
         sysCard.addView(bootResetBtn, lpTop(dp(42), dp(8)));
         p.addView(sysCard, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(12)));
 
-        // 5. Aplikasi Terpasang di STB (Live search + icons + adaptive Info/Uninstall!)
+        // 5. Web Remote Fallback Shortcut
+        webBtn = pillBtn("Buka Web Remote di Browser (" + atv.getHost() + ":8765)", SURF, LINE, AMBER, 12f);
+        webBtn.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(http.baseUrl()))); }
+            catch (Throwable ignored) { showToast("Gagal membuka browser", true); }
+        });
+        p.addView(webBtn, lpTop(dp(46), dp(12)));
+
+        return sv;
+    }
+
+    // ---- TAB 3: APLIKASI TERPASANG DI STB (DEDICATED BOTTOM TAB) ----
+    private View buildAppsTab() {
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setPadding(dp(16), dp(4), dp(16), dp(22));
+        sv.addView(p);
+
         LinearLayout aCard = card();
         LinearLayout ah = new LinearLayout(this);
         ah.setOrientation(LinearLayout.HORIZONTAL);
@@ -1664,7 +1688,7 @@ public class MainActivity extends Activity {
         TextView refApps = pillBtn("Muat Ulang", BG, LINE, INK, 11f);
         refApps.setPadding(dp(10), dp(4), dp(10), dp(4));
         refApps.setOnClickListener(v -> { haptic(v); loadApps(); });
-        LinearLayout.LayoutParams ralp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+        LinearLayout.LayoutParams ralp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
         ralp.setMarginStart(dp(8));
         ah.addView(refApps, ralp);
         aCard.addView(ah);
@@ -1679,15 +1703,7 @@ public class MainActivity extends Activity {
         appsGridBox = new LinearLayout(this);
         appsGridBox.setOrientation(LinearLayout.VERTICAL);
         aCard.addView(appsGridBox, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(8)));
-        p.addView(aCard, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(12)));
-
-        // 6. Web Remote Fallback Shortcut
-        webBtn = pillBtn("Buka Web Remote di Browser (" + atv.getHost() + ":8765)", SURF, LINE, AMBER, 12f);
-        webBtn.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(http.baseUrl()))); }
-            catch (Throwable ignored) { showToast("Gagal membuka browser", true); }
-        });
-        p.addView(webBtn, lpTop(dp(46), dp(12)));
+        p.addView(aCard);
 
         return sv;
     }
