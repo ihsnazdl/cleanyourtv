@@ -50,15 +50,17 @@ final class TvChannels {
     private static final Uri PROGRAMS_URI = Uri.parse("content://android.media.tv/preview_program");
     private static final Uri EPG_PROGRAMS_URI = Uri.parse("content://android.media.tv/program");
     private static final Uri WATCH_NEXT_URI = Uri.parse("content://android.media.tv/watch_next_program");
-    private static final int MAX_PROGRAMS_PER_CHANNEL = 12;
+    private static final int DEFAULT_OTHER_CHANNEL_LIMIT = 20;
     private static final int DEFAULT_SPARKLE_RECENT = 30;
-    private static final int MAX_CHANNELS = 24;
+    private static final int MAX_CHANNELS = 32;
     private static final String PREF_SPARKLE_HISTORY = "sparkle_recent_history";
     private static final String KEY_SPARKLE_HISTORY_JSON = "items_v1";
     private static final String PREF_CHANNEL_SOURCES = "channel_sources_prefs";
     private static final String KEY_DISABLED_PKGS = "disabled_channel_pkgs";
     private static final String KEY_ORDER_PKGS = "ordered_channel_pkgs";
     private static final String KEY_SPARKLE_RECENT_LIMIT = "sparkle_recent_limit";
+    private static final String KEY_OTHER_CHANNEL_LIMIT = "other_channel_limit";
+    private static final Set<String> AUTO_INITIALIZED_PKGS = Collections.synchronizedSet(new HashSet<>());
 
     static int getSparkleRecentLimit(Context ctx) {
         if (ctx == null) return DEFAULT_SPARKLE_RECENT;
@@ -78,15 +80,34 @@ final class TvChannels {
         ChannelAutoTuner.clearLiveCache();
     }
 
+    static int getOtherChannelLimit(Context ctx) {
+        if (ctx == null) return DEFAULT_OTHER_CHANNEL_LIMIT;
+        int v = ctx.getApplicationContext()
+                .getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE)
+                .getInt(KEY_OTHER_CHANNEL_LIMIT, DEFAULT_OTHER_CHANNEL_LIMIT);
+        if (v == 12 || v == 20 || v == 30) return v;
+        return DEFAULT_OTHER_CHANNEL_LIMIT;
+    }
+
+    static void setOtherChannelLimit(Context ctx, int limit) {
+        if (ctx == null) return;
+        int safe = (limit == 12 || limit == 20 || limit == 30) ? limit : DEFAULT_OTHER_CHANNEL_LIMIT;
+        ctx.getApplicationContext()
+                .getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_OTHER_CHANNEL_LIMIT, safe).apply();
+    }
+
     static final class ChannelAppOption {
         final String pkg;
         final String label;
+        final int itemCount;
         boolean enabled;
 
-        ChannelAppOption(String pkg, String label, boolean enabled) {
+        ChannelAppOption(String pkg, String label, boolean enabled, int itemCount) {
             this.pkg = pkg;
             this.label = label;
             this.enabled = enabled;
+            this.itemCount = itemCount;
         }
     }
 
@@ -156,9 +177,44 @@ final class TvChannels {
         return pi >= 0 ? pi : PREFERRED_ORDER.size();
     }
 
+    /**
+     * Sends explicit component-targeted android.media.tv.action.INITIALIZE_PROGRAMS broadcasts
+     * (Android 8+ safe) so newly installed or enabled TV apps publish their preview channels.
+     */
+    static void initializePackageChannels(Context ctx, String targetPkg) {
+        if (ctx == null || targetPkg == null || targetPkg.isEmpty()) return;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            Intent q = new Intent("android.media.tv.action.INITIALIZE_PROGRAMS");
+            q.setPackage(targetPkg);
+            List<android.content.pm.ResolveInfo> ris = pm.queryBroadcastReceivers(q, 0);
+            boolean sentExplicit = false;
+            if (ris != null) {
+                for (android.content.pm.ResolveInfo ri : ris) {
+                    if (ri == null || ri.activityInfo == null) continue;
+                    Intent explicit = new Intent("android.media.tv.action.INITIALIZE_PROGRAMS");
+                    explicit.setComponent(new android.content.ComponentName(
+                            ri.activityInfo.packageName, ri.activityInfo.name));
+                    explicit.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+                    try {
+                        ctx.sendBroadcast(explicit);
+                        sentExplicit = true;
+                    } catch (Throwable ignored) {}
+                }
+            }
+            if (!sentExplicit) {
+                Intent fallback = new Intent("android.media.tv.action.INITIALIZE_PROGRAMS");
+                fallback.setPackage(targetPkg);
+                fallback.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+                ctx.sendBroadcast(fallback);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     /** Discovers ALL installed apps that support or publish Home preview channels / Watch Next rows. */
     static List<ChannelAppOption> discoverChannelApps(Context ctx) {
         Map<String, String> found = new LinkedHashMap<>();
+        Map<String, Integer> counts = new LinkedHashMap<>();
         PackageManager pm = ctx.getPackageManager();
         ContentResolver cr = ctx.getContentResolver();
         // 1. All TYPE_PREVIEW channel providers (including browsable=0)
@@ -172,12 +228,31 @@ final class TvChannels {
                 }
             }
         } catch (Throwable ignored) {}
+        // 1b. Count published preview_program rows per package
+        try (Cursor c = cr.query(PROGRAMS_URI,
+                new String[]{"package_name"}, null, null, null)) {
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String pk = safe(c, "package_name");
+                    if (!pk.isEmpty()) {
+                        addChannelCandidate(pm, found, pk);
+                        Integer cur = counts.get(pk);
+                        counts.put(pk, cur == null ? 1 : (cur + 1));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
         // 2. All Watch Next publishers
         try (Cursor c = cr.query(WATCH_NEXT_URI,
                 new String[]{"package_name"}, null, null, null)) {
             if (c != null) {
                 while (c.moveToNext()) {
-                    addChannelCandidate(pm, found, safe(c, "package_name"));
+                    String pk = safe(c, "package_name");
+                    if (!pk.isEmpty()) {
+                        addChannelCandidate(pm, found, pk);
+                        Integer cur = counts.get(pk);
+                        counts.put(pk, cur == null ? 1 : (cur + 1));
+                    }
                 }
             }
         } catch (Throwable ignored) {}
@@ -196,7 +271,9 @@ final class TvChannels {
 
         List<ChannelAppOption> out = new ArrayList<>();
         for (Map.Entry<String, String> e : found.entrySet()) {
-            out.add(new ChannelAppOption(e.getKey(), e.getValue(), isPkgEnabled(ctx, e.getKey())));
+            Integer cnt = counts.get(e.getKey());
+            out.add(new ChannelAppOption(e.getKey(), e.getValue(),
+                    isPkgEnabled(ctx, e.getKey()), cnt == null ? 0 : cnt));
         }
         List<String> customOrder = loadPkgOrder(ctx);
         Collections.sort(out, (a, b) -> {
@@ -402,6 +479,7 @@ final class TvChannels {
                 }
             };
             try {
+                appContext.getContentResolver().registerContentObserver(CHANNELS_URI, true, observer);
                 appContext.getContentResolver().registerContentObserver(PROGRAMS_URI, true, observer);
                 appContext.getContentResolver().registerContentObserver(WATCH_NEXT_URI, true, observer);
                 observing = true;
@@ -426,19 +504,28 @@ final class TvChannels {
         if (queryExec.isShutdown()) return;
         queryExec.execute(() -> {
             List<ChannelRow> all = queryChannels();
+            int otherLim = getOtherChannelLimit(appContext);
             ChannelRow pinned = null;
             ChannelRow continueFromPreview = null;
             List<ChannelRow> rest = new ArrayList<>();
+            Set<String> loadedPkgs = new HashSet<>();
             String watchNextTitle = LauncherLocale.pick(appContext, "Lanjutkan Menonton", "Continue Watching");
             for (ChannelRow r : all) {
+                loadedPkgs.add(r.pkg);
                 if (pinned == null && SPARKLE_PKG.equals(r.pkg)) {
                     pinned = r;
-                } else if (continueFromPreview == null && isContinueHeader(r.header)) {
-                    continueFromPreview = new ChannelRow(-200L, r.pkg, watchNextTitle, r.programs);
                 } else {
+                    // Always keep EVERY enabled app's row (never drop Nuvio or any app whose channel
+                    // is titled "Lanjutkan Menonton" / "Continue Watching"!).
+                    if (continueFromPreview == null && isContinueHeader(r.header)) {
+                        continueFromPreview = new ChannelRow(-200L, r.pkg, watchNextTitle, r.programs);
+                    }
                     rest.add(r);
                 }
             }
+            // Auto-initialize newly installed/enabled apps declaring INITIALIZE_PROGRAMS with 0 rows yet
+            triggerAutoInitForMissingApps(loadedPkgs);
+
             ChannelRow wn = queryWatchNext();
             if (wn == null) wn = continueFromPreview;
             if (wn == null && !rest.isEmpty()) {
@@ -447,7 +534,7 @@ final class TvChannels {
                 for (ChannelRow r : rest) {
                     if (r.pkg.contains("spotify")) continue;
                     int take = Math.min(3, r.programs.size());
-                    for (int i = 0; i < take && mixed.size() < MAX_PROGRAMS_PER_CHANNEL; i++) {
+                    for (int i = 0; i < take && mixed.size() < otherLim; i++) {
                         mixed.add(r.programs.get(i));
                     }
                 }
@@ -460,6 +547,25 @@ final class TvChannels {
             rows = rest;
             mainHandler.post(onLoaded);
         });
+    }
+
+    private void triggerAutoInitForMissingApps(Set<String> loadedPkgs) {
+        try {
+            PackageManager pm = appContext.getPackageManager();
+            Intent q = new Intent("android.media.tv.action.INITIALIZE_PROGRAMS");
+            List<android.content.pm.ResolveInfo> ris = pm.queryBroadcastReceivers(q, 0);
+            if (ris == null || ris.isEmpty()) return;
+            for (android.content.pm.ResolveInfo ri : ris) {
+                if (ri == null || ri.activityInfo == null) continue;
+                String pkg = ri.activityInfo.packageName;
+                if (pkg == null || pkg.isEmpty() || loadedPkgs.contains(pkg)) continue;
+                if (!isPkgEnabled(appContext, pkg)) continue;
+                if (AUTO_INITIALIZED_PKGS.add(pkg)) {
+                    android.util.Log.i("TvHomePreview", "Auto-initializing newly detected channel app: " + pkg);
+                    initializePackageChannels(appContext, pkg);
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     private String localizeChannelName(String raw) {
@@ -534,8 +640,9 @@ final class TvChannels {
         android.util.Log.i("TvHomePreview", "WatchNext rows found: " + items.size() + " (withProgress=" + withProgress + ")");
         if (items.isEmpty()) return null;
         Collections.sort(order, (a, b) -> Long.compare(b[1], a[1]));
+        int wnLim = getOtherChannelLimit(appContext);
         List<Program> sorted = new ArrayList<>();
-        for (int i = 0; i < order.size() && sorted.size() < MAX_PROGRAMS_PER_CHANNEL; i++) {
+        for (int i = 0; i < order.size() && sorted.size() < wnLim; i++) {
             sorted.add(items.get((int) order.get(i)[0]));
         }
         return new ChannelRow(-100L, "watch_next",
@@ -678,7 +785,7 @@ final class TvChannels {
                 int cmp = Integer.compare(b.weight, a.weight);
                 return cmp != 0 ? cmp : Long.compare(b.id, a.id);
             });
-            int limit = SPARKLE_PKG.equals(pkg) ? getSparkleRecentLimit(appContext) : MAX_PROGRAMS_PER_CHANNEL;
+            int limit = SPARKLE_PKG.equals(pkg) ? getSparkleRecentLimit(appContext) : getOtherChannelLimit(appContext);
             if (SPARKLE_PKG.equals(pkg)) {
                 progs = mergeSparkleHistory(progs, limit);
             } else if (progs.size() > limit) {
