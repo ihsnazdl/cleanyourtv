@@ -159,7 +159,7 @@ final class TvWebRemoteServer {
                     try {
                         ServerSocket ss = new ServerSocket();
                         ss.setReuseAddress(true);
-                        ss.bind(new java.net.InetSocketAddress(PORT), 64);
+                        ss.bind(new java.net.InetSocketAddress(PORT), 128);
                         bound = ss;
                         break;
                     } catch (Throwable bindErr) {
@@ -239,6 +239,8 @@ final class TvWebRemoteServer {
         ByteArrayOutputStream bos = new ByteArrayOutputStream(128);
         int b;
         while ((b = in.read()) != -1) {
+            // Immediately drop TLS ClientHello (0x16) or binary probes so Chrome HTTPS-First falls back to HTTP in <5ms
+            if (bos.size() == 0 && b < 0x20 && b != '\r' && b != '\n') return null;
             if (b == '\n') break;
             if (b != '\r') bos.write(b);
             if (bos.size() > 8192) break;
@@ -251,8 +253,8 @@ final class TvWebRemoteServer {
         try (Socket s = sock) {
             BufferedInputStream bis = new BufferedInputStream(s.getInputStream(), 32768);
             OutputStream out = s.getOutputStream();
-            for (int reqCount = 0; reqCount < 100 && running; reqCount++) {
-                s.setSoTimeout(reqCount == 0 ? 6_000 : 10_000);
+            for (int reqCount = 0; reqCount < 200 && running; reqCount++) {
+                s.setSoTimeout(reqCount == 0 ? 15_000 : 65_000);
                 String reqLine;
                 try {
                     reqLine = readAsciiLine(bis);
@@ -267,6 +269,7 @@ final class TvWebRemoteServer {
 
                 long contentLen = 0;
                 boolean clientClose = "HTTP/1.0".equalsIgnoreCase(proto);
+                boolean acceptGzip = false;
                 String line;
                 while ((line = readAsciiLine(bis)) != null && !line.isEmpty()) {
                     String low = line.toLowerCase(Locale.ROOT);
@@ -279,6 +282,8 @@ final class TvWebRemoteServer {
                         String val = low.substring(11).trim();
                         if (val.contains("close")) clientClose = true;
                         else if (val.contains("keep-alive")) clientClose = false;
+                    } else if (low.startsWith("accept-encoding:")) {
+                        if (low.contains("gzip")) acceptGzip = true;
                     }
                 }
 
@@ -296,18 +301,36 @@ final class TvWebRemoteServer {
                         || "/api/cast/frame".equals(path))
                         || "/epg.xml".equals(path) || "/epg.xml.gz".equals(path)
                         || "/api/input_focus".equals(path);
-                boolean keepAlive = !clientClose && !closeOnly && reqCount < 99;
+                boolean keepAlive = !clientClose && !closeOnly && reqCount < 199;
                 KEEP_ALIVE_TL.set(keepAlive);
 
-                if ("OPTIONS".equals(method)) {
+                if ("OPTIONS".equals(method) || "/favicon.ico".equals(path)) {
                     String hdr = "HTTP/1.1 204 No Content\r\n"
                             + "Access-Control-Allow-Origin: *\r\n"
                             + "Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n"
                             + "Access-Control-Allow-Headers: Content-Type\r\n"
                             + "Content-Length: 0\r\n"
-                            + (keepAlive ? "Connection: keep-alive\r\nKeep-Alive: timeout=10, max=100\r\n\r\n" : "Connection: close\r\n\r\n");
+                            + (keepAlive ? "Connection: keep-alive\r\nKeep-Alive: timeout=65, max=200\r\n\r\n" : "Connection: close\r\n\r\n");
                     out.write(hdr.getBytes(StandardCharsets.UTF_8));
                     out.flush();
+                    if (!keepAlive) return;
+                    continue;
+                }
+
+                if ("GET".equals(method) && ("/".equals(path) || "/index.html".equals(path))) {
+                    if (acceptGzip) {
+                        byte[] gz = getWebUiGzip();
+                        if (gz != null) {
+                            Map<String, String> ex = new LinkedHashMap<>();
+                            ex.put("Content-Encoding", "gzip");
+                            ex.put("Vary", "Accept-Encoding");
+                            sendBinaryWithHeaders(out, 200, "text/html; charset=utf-8", gz, "no-store, no-cache, must-revalidate", ex);
+                            if (!keepAlive) return;
+                            continue;
+                        }
+                    }
+                    sendBinary(out, 200, "text/html; charset=utf-8",
+                            getWebUiHtml().getBytes(StandardCharsets.UTF_8), "no-store, no-cache, must-revalidate");
                     if (!keepAlive) return;
                     continue;
                 }
@@ -2920,7 +2943,7 @@ final class TvWebRemoteServer {
             }
         }
         if (Boolean.TRUE.equals(KEEP_ALIVE_TL.get())) {
-            h.append("Connection: keep-alive\r\nKeep-Alive: timeout=10, max=100\r\n\r\n");
+            h.append("Connection: keep-alive\r\nKeep-Alive: timeout=65, max=200\r\n\r\n");
         } else {
             h.append("Connection: close\r\n\r\n");
         }
@@ -2965,12 +2988,27 @@ final class TvWebRemoteServer {
     }
 
     private static String webUiHtmlCache;
+    private static byte[] webUiGzipCache;
     private static String getWebUiHtml() {
         if (webUiHtmlCache == null) {
             webUiHtmlCache = new StringBuilder(WEB_UI_BODY_1.length() + WEB_UI_BODY_2.length() + WEB_UI_JS.length())
                     .append(WEB_UI_BODY_1).append(WEB_UI_BODY_2).append(WEB_UI_JS).toString();
         }
         return webUiHtmlCache;
+    }
+    private static synchronized byte[] getWebUiGzip() {
+        if (webUiGzipCache != null) return webUiGzipCache;
+        try {
+            byte[] raw = getWebUiHtml().getBytes(StandardCharsets.UTF_8);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(32768);
+            try (java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(bos)) {
+                gz.write(raw);
+            }
+            webUiGzipCache = bos.toByteArray();
+            return webUiGzipCache;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
     private static final String WEB_UI_BODY_1 = """
 <!doctype html>
@@ -4112,10 +4150,16 @@ var _keyQueue=Promise.resolve(),_keyPending=0,_cmdMode='gemini',_recog=null,_rec
 var _loadBusy=false,_loadFails=0,_loadGen=0,_loadAbort=null,_kbAbort=null,_kbGen=0,_postLoadTimer=null;
 function fetchJson(url,opts,timeoutMs,retries){
   var left=typeof retries==='number'?retries:1;
+  var extSig=opts&&opts.signal;
   function attempt(){
     var ctrl=window.AbortController?new AbortController():null;
     var timedOut=false;
     var tm=ctrl?setTimeout(function(){timedOut=true;try{ctrl.abort();}catch(e){}},timeoutMs||6000):null;
+    var onExt=null;
+    if(extSig&&ctrl){
+      if(extSig.aborted)ctrl.abort();
+      else{onExt=function(){try{ctrl.abort();}catch(e){}};extSig.addEventListener('abort',onExt,{once:true});}
+    }
     var cfg=Object.assign({cache:'no-store'},opts||{});
     if(ctrl)cfg.signal=ctrl.signal;
     return fetch(url,cfg).then(function(r){
@@ -4123,12 +4167,12 @@ function fetchJson(url,opts,timeoutMs,retries){
       return r.json();
     }).catch(function(err){
       var isHttp=err&&err.message&&err.message.indexOf('HTTP ')===0;
-      if(left>0&&!isHttp&&!timedOut&&!document.hidden){
+      if(left>0&&!isHttp&&!timedOut&&!(extSig&&extSig.aborted)&&!document.hidden){
         left--;
         return new Promise(function(res){setTimeout(res,180);}).then(attempt);
       }
       throw err;
-    }).finally(function(){if(tm)clearTimeout(tm);});
+    }).finally(function(){if(tm)clearTimeout(tm);if(extSig&&onExt)extSig.removeEventListener('abort',onExt);});
   }
   return attempt();
 }
@@ -5126,14 +5170,9 @@ async function load(force){
   var tm=ctrl?setTimeout(function(){timedOut=true;try{ctrl.abort();}catch(e){}},6500):null;
   try{
     _loadAbort=ctrl;
-    var opts={cache:'no-store'};
-    if(ctrl)opts.signal=ctrl.signal;
-    var r=await fetch('/api/status',opts);
+    var j=await fetchJson('/api/status',ctrl?{signal:ctrl.signal}:{},6500,1);
     if(tm)clearTimeout(tm);
     if(_loadAbort===ctrl)_loadAbort=null;
-    if(myGen!==_loadGen)return;
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    var j=await r.json();
     if(myGen!==_loadGen)return;
     _loadFails=0;
     chip.classList.add('live');chip.classList.remove('err');
@@ -5240,6 +5279,7 @@ document.addEventListener('visibilitychange',function(){
   }
 });
 window.addEventListener('online',function(){forceReconnect();});
+window.addEventListener('pageshow',function(e){if(e&&e.persisted)forceReconnect();});
 window.addEventListener('focus',function(){if(!_loadBusy&&!document.hidden)load(false);});
 if(isWide())sw(3);
 load(true);

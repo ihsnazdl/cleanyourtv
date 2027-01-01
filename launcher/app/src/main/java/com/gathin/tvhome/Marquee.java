@@ -7,19 +7,74 @@ import android.widget.EditText;
 import android.widget.TextView;
 
 /**
- * Enables smooth infinite horizontal marquee scrolling on single-line TextViews
- * that would otherwise clip with "..." across the launcher.
+ * Enables reliable horizontal marquee scrolling on single-line TextViews,
+ * working around Android 10's quirk where setSelected(true) before attach/VISIBLE
+ * or after setText() leaves marquee permanently stopped at "...".
  */
 final class Marquee {
+    private static final int TAG_ATTACH_HOOK = 0x7f0e91a1;
+
     private Marquee() {}
 
+    /** Configures a TextView for marquee and starts scrolling after layout/attach. */
     static void apply(TextView tv) {
         if (tv == null || tv instanceof EditText) return;
+        configure(tv);
+        ensureAttachHook(tv);
+        restart(tv);
+    }
+
+    /** Configures a TextView for marquee but keeps it stationary until focused via setRunning(). */
+    static void prepareFocusOnly(TextView tv) {
+        if (tv == null || tv instanceof EditText) return;
+        configure(tv);
+        tv.setSelected(false);
+    }
+
+    /** Starts or stops marquee cleanly (e.g. on card focus change in a RecyclerView). */
+    static void setRunning(TextView tv, boolean run) {
+        if (tv == null || tv instanceof EditText) return;
+        if (run) {
+            configure(tv);
+            restart(tv);
+        } else {
+            tv.setSelected(false);
+        }
+    }
+
+    private static void configure(TextView tv) {
         tv.setSingleLine(true);
         tv.setEllipsize(TextUtils.TruncateAt.MARQUEE);
         tv.setMarqueeRepeatLimit(-1);
         tv.setHorizontallyScrolling(true);
-        tv.setSelected(true);
+    }
+
+    private static void restart(TextView tv) {
+        tv.setSelected(false);
+        tv.post(() -> {
+            if (tv.isAttachedToWindow() && tv.getVisibility() == View.VISIBLE) {
+                tv.setSelected(false);
+                tv.setSelected(true);
+            } else {
+                tv.setSelected(true);
+            }
+        });
+    }
+
+    private static void ensureAttachHook(TextView tv) {
+        if (Boolean.TRUE.equals(tv.getTag(TAG_ATTACH_HOOK))) return;
+        tv.setTag(TAG_ATTACH_HOOK, Boolean.TRUE);
+        tv.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                if (v instanceof TextView && v.isSelected()) {
+                    restart((TextView) v);
+                }
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {}
+        });
     }
 
     /**

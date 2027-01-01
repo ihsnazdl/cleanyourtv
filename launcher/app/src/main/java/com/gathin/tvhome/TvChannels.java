@@ -1372,13 +1372,17 @@ final class TvChannels {
             h.title.setText(p.title);
             channels.bindPoster(h.poster, h.fallback, h.fallbackBadge, h.channelLogo, h.fallbackTitle, h.fallbackEpg,
                     h.epgTrack, h.epgFill, p);
-            if (!h.card.isFocused()) {
+            boolean isFoc = h.card.isFocused();
+            if (!isFoc) {
                 h.card.animate().cancel();
                 h.card.setScaleX(1f);
                 h.card.setScaleY(1f);
                 h.card.setTranslationZ(0f);
                 h.title.setTextColor(0xE0FFFFFF);
             }
+            Marquee.setRunning(h.title, isFoc);
+            Marquee.setRunning(h.fallbackTitle, isFoc);
+            Marquee.setRunning(h.fallbackEpg, isFoc);
             h.card.setOnClickListener(v -> openProgram(v.getContext(), p, v));
             h.card.setOnLongClickListener(v -> {
                 if (channelIndex == -1 && nav != null) {
@@ -1392,6 +1396,9 @@ final class TvChannels {
                 v.animate().scaleX(scale).scaleY(scale).setDuration(140).start();
                 v.setTranslationZ(focused ? 8f : 0f);
                 h.title.setTextColor(focused ? 0xFFFFFFFF : 0xE0FFFFFF);
+                Marquee.setRunning(h.title, focused);
+                Marquee.setRunning(h.fallbackTitle, focused);
+                Marquee.setRunning(h.fallbackEpg, focused);
                 if (focused) nav.onProgramFocused(channelIndex, v);
             });
             h.card.setOnKeyListener((v, keyCode, event) -> {
@@ -1473,8 +1480,9 @@ final class TvChannels {
                 epgTrack = v.findViewById(R.id.programEpgTrack);
                 epgFill = v.findViewById(R.id.programEpgFill);
                 title = v.findViewById(R.id.programTitle);
-                Marquee.apply(title);
-                if (fallbackEpg != null) Marquee.apply(fallbackEpg);
+                Marquee.prepareFocusOnly(title);
+                if (fallbackTitle != null) Marquee.prepareFocusOnly(fallbackTitle);
+                if (fallbackEpg != null) Marquee.prepareFocusOnly(fallbackEpg);
                 float r = 14f * v.getResources().getDisplayMetrics().density;
                 poster.setOutlineProvider(new ViewOutlineProvider() {
                     @Override
