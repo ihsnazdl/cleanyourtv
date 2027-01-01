@@ -5112,8 +5112,8 @@ function renderChannelSources(j){
     h+='<div class="ch-src-meta"><strong class="ch-src-name">'+en+'</strong><span class="ch-src-badge '+bCls+'">'+bTxt+'</span></div>';
     h+='<div class="ch-src-ctrls">';
     h+='<button type="button" class="ch-src-tog'+(on?' on':'')+'" aria-pressed="'+(on?'true':'false')+'" data-pkg="'+ep+'" data-en="'+(on?'0':'1')+'" onclick="toggleChSrc(this.dataset.pkg,this.dataset.en==1)">'+(on?'Aktif':'Mati')+'</button>';
-    h+='<button type="button" class="ch-src-mv" aria-label="Naikkan '+en+'"'+(i===0?' disabled':'')+' data-pkg="'+ep+'" onclick="moveChSrc(this.dataset.pkg,\'up\')">&#9650;</button>';
-    h+='<button type="button" class="ch-src-mv" aria-label="Turunkan '+en+'"'+(i===arr.length-1?' disabled':'')+' data-pkg="'+ep+'" onclick="moveChSrc(this.dataset.pkg,\'down\')">&#9660;</button>';
+    h+='<button type="button" class="ch-src-mv" aria-label="Naikkan '+en+'"'+(i===0?' disabled':'')+' data-pkg="'+ep+'" data-dir="up" onclick="moveChSrc(this.dataset.pkg,this.dataset.dir)">&#9650;</button>';
+    h+='<button type="button" class="ch-src-mv" aria-label="Turunkan '+en+'"'+(i===arr.length-1?' disabled':'')+' data-pkg="'+ep+'" data-dir="down" onclick="moveChSrc(this.dataset.pkg,this.dataset.dir)">&#9660;</button>';
     h+='</div></div>';
   }
   box.innerHTML=h;
