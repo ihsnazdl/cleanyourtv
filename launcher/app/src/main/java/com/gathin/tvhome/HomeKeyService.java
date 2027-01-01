@@ -199,6 +199,8 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     private void loadConfig() {
+        // Ensure Web Remote (:8765) & UDP discovery (:8766) stay alive even if Home Activity isn't open
+        TvWebRemoteServer.ensureStarted(this);
         // Keycodes and the panel choice can also come from a theme; theme.sh restarts this service.
         Config config = Config.load(this);
         // restore_key_services: note that this helper runs, so Home can put it back after a force stop. Here, not

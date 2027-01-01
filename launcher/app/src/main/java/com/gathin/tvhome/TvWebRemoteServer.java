@@ -74,6 +74,7 @@ final class TvWebRemoteServer {
     private static volatile TvWebRemoteServer instance;
     private static volatile WeakReference<Activity> activeRef = new WeakReference<>(null);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ThreadLocal<Boolean> KEEP_ALIVE_TL = new ThreadLocal<>();
 
     private final Context appCtx;
     private final Map<String, byte[]> iconCache = new ConcurrentHashMap<>();
@@ -248,107 +249,143 @@ final class TvWebRemoteServer {
 
     private void handleClient(Socket sock) {
         try (Socket s = sock) {
-            s.setSoTimeout(6_000);
             BufferedInputStream bis = new BufferedInputStream(s.getInputStream(), 32768);
-            String reqLine = readAsciiLine(bis);
-            if (reqLine == null || reqLine.isEmpty()) return;
-            String[] parts = reqLine.split(" ");
-            String method = parts.length > 0 ? parts[0] : "GET";
-            String fullPath = parts.length > 1 ? parts[1] : "/";
+            OutputStream out = s.getOutputStream();
+            for (int reqCount = 0; reqCount < 100 && running; reqCount++) {
+                s.setSoTimeout(reqCount == 0 ? 6_000 : 10_000);
+                String reqLine;
+                try {
+                    reqLine = readAsciiLine(bis);
+                } catch (java.net.SocketTimeoutException ste) {
+                    return;
+                }
+                if (reqLine == null || reqLine.isEmpty()) return;
+                String[] parts = reqLine.split(" ");
+                String method = parts.length > 0 ? parts[0] : "GET";
+                String fullPath = parts.length > 1 ? parts[1] : "/";
+                String proto = parts.length > 2 ? parts[2] : "HTTP/1.1";
 
-            long contentLen = 0;
-            String line;
-            while ((line = readAsciiLine(bis)) != null && !line.isEmpty()) {
-                if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
-                    try {
-                        contentLen = Long.parseLong(line.substring(15).trim());
-                    } catch (Throwable ignored) {
+                long contentLen = 0;
+                boolean clientClose = "HTTP/1.0".equalsIgnoreCase(proto);
+                String line;
+                while ((line = readAsciiLine(bis)) != null && !line.isEmpty()) {
+                    String low = line.toLowerCase(Locale.ROOT);
+                    if (low.startsWith("content-length:")) {
+                        try {
+                            contentLen = Long.parseLong(line.substring(15).trim());
+                        } catch (Throwable ignored) {
+                        }
+                    } else if (low.startsWith("connection:")) {
+                        String val = low.substring(11).trim();
+                        if (val.contains("close")) clientClose = true;
+                        else if (val.contains("keep-alive")) clientClose = false;
                     }
                 }
-            }
 
-            OutputStream out = s.getOutputStream();
-            if ("OPTIONS".equals(method)) {
-                String hdr = "HTTP/1.1 204 No Content\r\n"
-                        + "Access-Control-Allow-Origin: *\r\n"
-                        + "Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n"
-                        + "Access-Control-Allow-Headers: Content-Type\r\n"
-                        + "Content-Length: 0\r\n"
-                        + "Connection: close\r\n\r\n";
-                out.write(hdr.getBytes(StandardCharsets.UTF_8));
-                out.flush();
-                return;
-            }
-
-            String path = fullPath;
-            Map<String, String> params = new HashMap<>();
-            int qIdx = fullPath.indexOf('?');
-            if (qIdx >= 0) {
-                path = fullPath.substring(0, qIdx);
-                parseParams(fullPath.substring(qIdx + 1), params);
-            }
-
-            // Binary streaming endpoints (large files & wallpaper — zero base64 / zero OOM)
-            if ("POST".equals(method) && "/api/upload".equals(path)) {
-                s.setSoTimeout(60_000);
-                boolean keepApk = !"0".equals(params.get("keep"));
-                sendResponse(out, 200, "application/json; charset=utf-8",
-                        handleFileUpload(bis, contentLen, params.get("name"), keepApk));
-                return;
-            }
-            if ("POST".equals(method) && "/api/wallpaper".equals(path)) {
-                s.setSoTimeout(90_000);
-                sendResponse(out, 200, "application/json; charset=utf-8",
-                        handleWallpaperUpload(bis, contentLen, params.get("name")));
-                return;
-            }
-            if ("POST".equals(method) && "/api/gemini_audio".equals(path)) {
-                s.setSoTimeout(45_000);
-                sendResponse(out, 200, "application/json; charset=utf-8",
-                        handleAudioUpload(bis, contentLen, params.get("mime"), "reminder".equals(params.get("mode"))));
-                return;
-            }
-            if ("POST".equals(method) && "/api/cast/frame".equals(path)) {
-                s.setSoTimeout(10_000);
-                sendResponse(out, 200, "application/json; charset=utf-8",
-                        handleCastFrameUpload(bis, contentLen));
-                return;
-            }
-
-            String body = "";
-            if (contentLen > 0 && contentLen < 65536) {
-                byte[] buf = new byte[(int) contentLen];
-                int read = 0;
-                while (read < buf.length) {
-                    int n = bis.read(buf, read, buf.length - read);
-                    if (n < 0) break;
-                    read += n;
+                String path = fullPath;
+                Map<String, String> params = new HashMap<>();
+                int qIdx = fullPath.indexOf('?');
+                if (qIdx >= 0) {
+                    path = fullPath.substring(0, qIdx);
+                    parseParams(fullPath.substring(qIdx + 1), params);
                 }
-                body = new String(buf, 0, read, StandardCharsets.UTF_8);
-            }
-            if (!body.isEmpty() && body.contains("=")) {
-                parseParams(body, params);
-            }
 
-            if (("GET".equals(method) || "HEAD".equals(method))
-                    && ("/epg.xml".equals(path) || "/epg.xml.gz".equals(path))) {
-                s.setSoTimeout(30_000);
-                boolean gz = "/epg.xml.gz".equals(path);
-                byte[] data = LiveEpg.exportCombinedXmltv(gz);
-                String ctype = gz ? "application/gzip" : "application/xml; charset=utf-8";
-                if ("HEAD".equals(method)) {
-                    String hdr = "HTTP/1.1 200 OK\r\n"
-                            + "Content-Type: " + ctype + "\r\n"
-                            + "Content-Length: " + data.length + "\r\n"
-                            + "Cache-Control: no-cache\r\n"
-                            + "Connection: close\r\n\r\n";
+                boolean closeOnly = "POST".equals(method) && ("/api/upload".equals(path)
+                        || "/api/wallpaper".equals(path)
+                        || "/api/gemini_audio".equals(path)
+                        || "/api/cast/frame".equals(path))
+                        || "/epg.xml".equals(path) || "/epg.xml.gz".equals(path)
+                        || "/api/input_focus".equals(path);
+                boolean keepAlive = !clientClose && !closeOnly && reqCount < 99;
+                KEEP_ALIVE_TL.set(keepAlive);
+
+                if ("OPTIONS".equals(method)) {
+                    String hdr = "HTTP/1.1 204 No Content\r\n"
+                            + "Access-Control-Allow-Origin: *\r\n"
+                            + "Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n"
+                            + "Access-Control-Allow-Headers: Content-Type\r\n"
+                            + "Content-Length: 0\r\n"
+                            + (keepAlive ? "Connection: keep-alive\r\nKeep-Alive: timeout=10, max=100\r\n\r\n" : "Connection: close\r\n\r\n");
                     out.write(hdr.getBytes(StandardCharsets.UTF_8));
                     out.flush();
-                } else {
-                    sendBinary(out, 200, ctype, data, "no-cache");
+                    if (!keepAlive) return;
+                    continue;
                 }
-                return;
+
+                // Binary streaming endpoints (large files & wallpaper — zero base64 / zero OOM)
+                if ("POST".equals(method) && "/api/upload".equals(path)) {
+                    s.setSoTimeout(60_000);
+                    boolean keepApk = !"0".equals(params.get("keep"));
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            handleFileUpload(bis, contentLen, params.get("name"), keepApk));
+                    return;
+                }
+                if ("POST".equals(method) && "/api/wallpaper".equals(path)) {
+                    s.setSoTimeout(90_000);
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            handleWallpaperUpload(bis, contentLen, params.get("name")));
+                    return;
+                }
+                if ("POST".equals(method) && "/api/gemini_audio".equals(path)) {
+                    s.setSoTimeout(45_000);
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            handleAudioUpload(bis, contentLen, params.get("mime"), "reminder".equals(params.get("mode"))));
+                    return;
+                }
+                if ("POST".equals(method) && "/api/cast/frame".equals(path)) {
+                    s.setSoTimeout(10_000);
+                    sendResponse(out, 200, "application/json; charset=utf-8",
+                            handleCastFrameUpload(bis, contentLen));
+                    return;
+                }
+
+                String body = "";
+                if (contentLen > 0 && contentLen < 65536) {
+                    byte[] buf = new byte[(int) contentLen];
+                    int read = 0;
+                    while (read < buf.length) {
+                        int n = bis.read(buf, read, buf.length - read);
+                        if (n < 0) break;
+                        read += n;
+                    }
+                    body = new String(buf, 0, read, StandardCharsets.UTF_8);
+                } else if (contentLen >= 65536) {
+                    keepAlive = false;
+                    KEEP_ALIVE_TL.set(false);
+                }
+                if (!body.isEmpty() && body.contains("=")) {
+                    parseParams(body, params);
+                }
+
+                if (("GET".equals(method) || "HEAD".equals(method))
+                        && ("/epg.xml".equals(path) || "/epg.xml.gz".equals(path))) {
+                    s.setSoTimeout(30_000);
+                    boolean gz = "/epg.xml.gz".equals(path);
+                    byte[] data = LiveEpg.exportCombinedXmltv(gz);
+                    String ctype = gz ? "application/gzip" : "application/xml; charset=utf-8";
+                    if ("HEAD".equals(method)) {
+                        String hdr = "HTTP/1.1 200 OK\r\n"
+                                + "Content-Type: " + ctype + "\r\n"
+                                + "Content-Length: " + data.length + "\r\n"
+                                + "Cache-Control: no-cache\r\n"
+                                + "Connection: close\r\n\r\n";
+                        out.write(hdr.getBytes(StandardCharsets.UTF_8));
+                        out.flush();
+                    } else {
+                        sendBinary(out, 200, ctype, data, "no-cache");
+                    }
+                    return;
+                }
+                dispatchRequest(s, out, method, path, params);
+                if (!keepAlive) return;
             }
+        } catch (Throwable ignored) {
+        } finally {
+            KEEP_ALIVE_TL.remove();
+        }
+    }
+
+    private void dispatchRequest(Socket s, OutputStream out, String method, String path, Map<String, String> params) throws Exception {
             if ("GET".equals(method) && ("/".equals(path) || "/index.html".equals(path))) {
                 sendResponse(out, 200, "text/html; charset=utf-8", getWebUiHtml());
             } else if ("/api/status".equals(path)) {
@@ -944,8 +981,6 @@ final class TvWebRemoteServer {
             } else {
                 sendResponse(out, 404, "text/plain; charset=utf-8", "Not Found");
             }
-        } catch (Throwable ignored) {
-        }
     }
 
     private String handleFileUpload(InputStream in, long contentLen, String rawName, boolean keepApk) {
@@ -2884,7 +2919,11 @@ final class TvWebRemoteServer {
                 h.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
             }
         }
-        h.append("Connection: close\r\n\r\n");
+        if (Boolean.TRUE.equals(KEEP_ALIVE_TL.get())) {
+            h.append("Connection: keep-alive\r\nKeep-Alive: timeout=10, max=100\r\n\r\n");
+        } else {
+            h.append("Connection: close\r\n\r\n");
+        }
         out.write(h.toString().getBytes(StandardCharsets.UTF_8));
         out.write(bytes);
         out.flush();
@@ -4070,16 +4109,28 @@ input::placeholder{color:var(--muted);opacity:.85}
 <script>
 var _apps=[],_appsLoaded=false,_appsErr=false,_mVis=true,_mDx=0,_mDy=0,_mTimer=null,_mLast=null,_mStart=null,_mMoved=0;
 var _keyQueue=Promise.resolve(),_keyPending=0,_cmdMode='gemini',_recog=null,_recActive=false;
-var _loadBusy=false,_loadFails=0,_loadAbort=null,_kbAbort=null,_postLoadTimer=null;
-function fetchJson(url,opts,timeoutMs){
-  var ctrl=window.AbortController?new AbortController():null;
-  var tm=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},timeoutMs||5000):null;
-  var cfg=Object.assign({cache:'no-store'},opts||{});
-  if(ctrl)cfg.signal=ctrl.signal;
-  return fetch(url,cfg).then(function(r){
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    return r.json();
-  }).finally(function(){if(tm)clearTimeout(tm);});
+var _loadBusy=false,_loadFails=0,_loadGen=0,_loadAbort=null,_kbAbort=null,_kbGen=0,_postLoadTimer=null;
+function fetchJson(url,opts,timeoutMs,retries){
+  var left=typeof retries==='number'?retries:1;
+  function attempt(){
+    var ctrl=window.AbortController?new AbortController():null;
+    var timedOut=false;
+    var tm=ctrl?setTimeout(function(){timedOut=true;try{ctrl.abort();}catch(e){}},timeoutMs||6000):null;
+    var cfg=Object.assign({cache:'no-store'},opts||{});
+    if(ctrl)cfg.signal=ctrl.signal;
+    return fetch(url,cfg).then(function(r){
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      return r.json();
+    }).catch(function(err){
+      var isHttp=err&&err.message&&err.message.indexOf('HTTP ')===0;
+      if(left>0&&!isHttp&&!timedOut&&!document.hidden){
+        left--;
+        return new Promise(function(res){setTimeout(res,180);}).then(attempt);
+      }
+      throw err;
+    }).finally(function(){if(tm)clearTimeout(tm);});
+  }
+  return attempt();
 }
 function scheduleRefresh(){
   clearTimeout(_postLoadTimer);
@@ -4087,13 +4138,18 @@ function scheduleRefresh(){
 }
 function forceReconnect(){
   pulse();
-  if(_loadAbort){try{_loadAbort.abort();}catch(e){}}
-  if(_kbAbort){try{_kbAbort.abort();}catch(e){}}
+  _loadGen++;
+  if(_loadAbort){try{_loadAbort.abort();}catch(e){}_loadAbort=null;}
+  _kbGen++;
+  if(_kbAbort){try{_kbAbort.abort();}catch(e){}_kbAbort=null;}
+  _kbPolling=false;
   _loadBusy=false;_loadFails=0;
   var rt=document.getElementById('ramText');if(rt)rt.textContent='Menyambung...';
   load(true);
-  if(!_appsLoaded||_appsErr)loadApps();
-  if(_autoKbOn&&!_kbPolling)pollInputFocus();
+  var p5=document.getElementById('p5'),p2=document.getElementById('p2');
+  if((!_appsLoaded||_appsErr)&&(p5&&p5.classList.contains('active')))loadApps();
+  if((!_chSrcLoaded)&&(p2&&p2.classList.contains('active')))loadChannelSources(false);
+  if(_autoKbOn)setTimeout(pollInputFocus,400);
 }
 function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function isWide(){return window.matchMedia&&window.matchMedia('(min-width:760px)').matches;}
@@ -4145,7 +4201,8 @@ function tip(m,isErr){if(!m||m==='OK')return;var t=document.getElementById('toas
 async function post(u,b,quiet){
   pulse();
   try{
-    var j=await fetchJson(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b||''},5500);
+    var j=await fetchJson(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b||''},6000,1);
+    if(_loadFails>0){_loadFails=0;scheduleRefresh();}
     if(!quiet)tip(j.msg,j.ok===false);
     if(u!=='/api/key')scheduleRefresh();
   }catch(e){tip('Tidak dapat terhubung ke TV. Periksa koneksi Wi-Fi.',true);}
@@ -4156,8 +4213,8 @@ function k(c){
   if(_keyPending>=4)return;
   _keyPending++;
   _keyQueue=_keyQueue.then(function(){
-    return fetchJson('/api/key',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c)},3500)
-      .then(function(j){if(j.ok===false||(!q&&j.msg&&j.msg!=='OK'))tip(j.msg,j.ok===false);})
+    return fetchJson('/api/key',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c)},4500,1)
+      .then(function(j){if(_loadFails>0){_loadFails=0;scheduleRefresh();}if(j.ok===false||(!q&&j.msg&&j.msg!=='OK'))tip(j.msg,j.ok===false);})
       .catch(function(){tip('Koneksi ke TV terputus sementara. Ketuk status RAM untuk sambung ulang.',true);})
       .finally(function(){_keyPending=Math.max(0,_keyPending-1);});
   });
@@ -4438,16 +4495,19 @@ async function clearKb(){
 async function pollInputFocus(){
   if(_kbPolling)return;
   _kbPolling=true;
-  while(_autoKbOn&&!document.hidden){
+  var myGen=++_kbGen;
+  while(_autoKbOn&&!document.hidden&&myGen===_kbGen){
     try{
-      var q='/api/input_focus?wait=8'+(_kbSeq>=0?('&since='+_kbSeq+'&active='+(_kbActive?1:0)):'');
-      _kbAbort=window.AbortController?new AbortController():null;
-      var tm=_kbAbort?setTimeout(function(){try{_kbAbort.abort();}catch(e){}},12000):null;
+      var q='/api/input_focus?wait=4'+(_kbSeq>=0?('&since='+_kbSeq+'&active='+(_kbActive?1:0)):'');
+      var ctrl=window.AbortController?new AbortController():null;
+      _kbAbort=ctrl;
+      var tm=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},8000):null;
       var opts={cache:'no-store'};
-      if(_kbAbort)opts.signal=_kbAbort.signal;
+      if(ctrl)opts.signal=ctrl.signal;
       var r=await fetch(q,opts);
       if(tm)clearTimeout(tm);
-      _kbAbort=null;
+      if(_kbAbort===ctrl)_kbAbort=null;
+      if(myGen!==_kbGen)break;
       var j=await r.json();
       if(j&&j.ok){
         var first=(_kbSeq<0);
@@ -4463,15 +4523,16 @@ async function pollInputFocus(){
         }
       }
     }catch(e){
+      if(myGen!==_kbGen)break;
       _kbAbort=null;
       if(document.hidden||!_autoKbOn)break;
-      await new Promise(function(res){setTimeout(res,2200);});
+      await new Promise(function(res){setTimeout(res,2000);});
     }
   }
-  _kbPolling=false;
+  if(myGen===_kbGen)_kbPolling=false;
 }
 syncAutoKbBtn();
-if(_autoKbOn)setTimeout(pollInputFocus,900);
+if(_autoKbOn)setTimeout(pollInputFocus,1200);
 function go(p){post('/api/launch','pkg='+encodeURIComponent(p));}
 function vol(d){post('/api/volume','dir='+encodeURIComponent(d),true);}
 function med(c){post('/api/media','cmd='+encodeURIComponent(c),c!=='toggle_mv'&&c!=='close_hub'&&c!=='open_hub');}
@@ -4919,7 +4980,7 @@ async function sendWall(f){
 async function loadFiles(){
   var box=document.getElementById('fList');
   try{
-    var r=await fetch('/api/files');var j=await r.json();var arr=j.files||[];
+    var j=await fetchJson('/api/files',{},6000,1);var arr=j.files||[];
     if(!arr.length){box.innerHTML='<div class="state-msg">Belum ada file tersimpan. Pilih "Kirim File / APK" di atas.</div>';return;}
     var h='';
     arr.slice(0,12).forEach(function(x){
@@ -4949,7 +5010,7 @@ function renderApps(){
   var h='';
   list.forEach(function(a){
     var ep=esc(a.pkg),en=esc(a.name);
-    h+='<div class="app-card"><button type="button" class="app-btn" data-pkg="'+ep+'" onclick="go(this.dataset.pkg)"><img width="28" height="28" loading="lazy" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt=""><span>'+en+'</span></button>';
+    h+='<div class="app-card"><button type="button" class="app-btn" data-pkg="'+ep+'" onclick="go(this.dataset.pkg)"><img width="28" height="28" loading="lazy" decoding="async" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt=""><span>'+en+'</span></button>';
     h+='<button type="button" class="app-act" title="Info Aplikasi" aria-label="Info '+en+'" data-pkg="'+ep+'" onclick="appInfo(this.dataset.pkg)">&#9432;</button>';
     if(a.canUninstall){
       h+='<button type="button" class="app-act del" title="'+(a.updatedSystem?'Hapus Pembaruan':'Uninstall')+'" aria-label="Uninstall '+en+'" data-pkg="'+ep+'" data-name="'+en+'" data-upd="'+(a.updatedSystem?'1':'0')+'" onclick="uninstallApp(this.dataset.pkg,this.dataset.name,this.dataset.upd==1)">&#10005;</button>';
@@ -4959,7 +5020,7 @@ function renderApps(){
   box.innerHTML=h;
 }
 async function loadApps(){
-  try{var r=await fetch('/api/apps');var j=await r.json();_apps=j.apps||[];_appsLoaded=true;_appsErr=false;renderApps();syncBootSelect();}
+  try{var j=await fetchJson('/api/apps',{},8000,1);_apps=j.apps||[];_appsLoaded=true;_appsErr=false;renderApps();syncBootSelect();}
   catch(e){_appsErr=true;renderApps();}
 }
 var _chSrcLoaded=false,_chSrcBusy=false;
@@ -5003,7 +5064,7 @@ function renderChannelSources(j){
     var bCls=on?(cnt>0?'on':'empty'):'off';
     var bTxt=on?(cnt>0?('AKTIF · '+cnt):'AKTIF · 0'):'NONAKTIF';
     h+='<div class="ch-src-row">';
-    h+='<img class="ch-src-ic" width="28" height="28" loading="lazy" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt="">';
+    h+='<img class="ch-src-ic" width="28" height="28" loading="lazy" decoding="async" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt="">';
     h+='<div class="ch-src-meta"><strong class="ch-src-name">'+en+'</strong><span class="ch-src-badge '+bCls+'">'+bTxt+'</span></div>';
     h+='<div class="ch-src-ctrls">';
     h+='<button type="button" class="ch-src-tog'+(on?' on':'')+'" aria-pressed="'+(on?'true':'false')+'" data-pkg="'+ep+'" data-en="'+(on?'0':'1')+'" onclick="toggleChSrc(this.dataset.pkg,this.dataset.en==1)">'+(on?'Aktif':'Mati')+'</button>';
@@ -5017,8 +5078,7 @@ async function loadChannelSources(showFeedback){
   var box=document.getElementById('chSrcList');
   if(!_chSrcLoaded&&box)box.innerHTML='<div class="state-msg">Memuat daftar sumber channel TV...</div>';
   try{
-    var r=await fetch('/api/channel_sources',{cache:'no-store'});
-    var j=await r.json();
+    var j=await fetchJson('/api/channel_sources',{},7000,1);
     renderChannelSources(j);
     if(showFeedback&&j&&j.ok!==false)tip('Daftar sumber channel diperbarui.');
   }catch(e){
@@ -5030,8 +5090,7 @@ async function postChannelSource(body,recheckDelay){
   if(_chSrcBusy)return;
   _chSrcBusy=true;
   try{
-    var r=await fetch('/api/channel_sources/set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body});
-    var j=await r.json();
+    var j=await fetchJson('/api/channel_sources/set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body},7000,1);
     if(j&&j.ok!==false){
       renderChannelSources(j);
       if(j.msg)tip(j.msg);
@@ -5058,18 +5117,24 @@ function setToggle(id,label,on){
 async function load(force){
   if(_loadBusy&&!force)return;
   if(document.hidden&&!force)return;
+  if(force&&_loadAbort){try{_loadAbort.abort();}catch(e){}_loadAbort=null;}
+  var myGen=++_loadGen;
   _loadBusy=true;
   var chip=document.getElementById('ramChip'),rt=document.getElementById('ramText'),meta=document.getElementById('connMeta'),rems=document.getElementById('rems');
+  var ctrl=window.AbortController?new AbortController():null;
+  var timedOut=false;
+  var tm=ctrl?setTimeout(function(){timedOut=true;try{ctrl.abort();}catch(e){}},6500):null;
   try{
-    _loadAbort=window.AbortController?new AbortController():null;
-    var tm=_loadAbort?setTimeout(function(){try{_loadAbort.abort();}catch(e){}},4000):null;
+    _loadAbort=ctrl;
     var opts={cache:'no-store'};
-    if(_loadAbort)opts.signal=_loadAbort.signal;
+    if(ctrl)opts.signal=ctrl.signal;
     var r=await fetch('/api/status',opts);
     if(tm)clearTimeout(tm);
-    _loadAbort=null;
+    if(_loadAbort===ctrl)_loadAbort=null;
+    if(myGen!==_loadGen)return;
     if(!r.ok)throw new Error('HTTP '+r.status);
     var j=await r.json();
+    if(myGen!==_loadGen)return;
     _loadFails=0;
     chip.classList.add('live');chip.classList.remove('err');
     rt.textContent='RAM '+j.availRamMb+' MB';
@@ -5144,34 +5209,40 @@ async function load(force){
       rems.innerHTML=h;
     }
   }catch(e){
-    _loadAbort=null;
+    if(tm)clearTimeout(tm);
+    if(_loadAbort===ctrl)_loadAbort=null;
+    if(myGen!==_loadGen)return;
+    if(!timedOut&&e&&e.name==='AbortError')return;
     _loadFails++;
-    if(_loadFails>=2||force){
+    if(_loadFails>=2){
       chip.classList.remove('live');chip.classList.add('err');
       rt.textContent='Terputus · Tap';
       meta.textContent='Menyambung ulang ke TV lokal... (ketuk RAM/Terputus untuk coba segera)';
       if(rems&&!rems.children.length)rems.innerHTML='<div class="state-msg err">Gagal memuat pengingat. Pastikan TV dan HP di Wi-Fi yang sama.</div>';
+    }else if(force){
+      setTimeout(function(){if(myGen===_loadGen&&!document.hidden)load(false);},500);
     }
   }finally{
-    _loadBusy=false;
+    if(myGen===_loadGen)_loadBusy=false;
   }
 }
 document.addEventListener('visibilitychange',function(){
   if(document.hidden){
-    if(_kbAbort){try{_kbAbort.abort();}catch(e){}}
-    if(_loadAbort){try{_loadAbort.abort();}catch(e){}}
+    _loadGen++;
+    if(_loadAbort){try{_loadAbort.abort();}catch(e){}_loadAbort=null;}
+    _kbGen++;
+    if(_kbAbort){try{_kbAbort.abort();}catch(e){}_kbAbort=null;}
+    _kbPolling=false;_loadBusy=false;
   }else{
     _loadBusy=false;_loadFails=0;
     load(true);
-    if(_autoKbOn&&!_kbPolling)setTimeout(pollInputFocus,250);
+    if(_autoKbOn&&!_kbPolling)setTimeout(pollInputFocus,450);
   }
 });
 window.addEventListener('online',function(){forceReconnect();});
-window.addEventListener('focus',function(){if(!_loadBusy)load(false);});
+window.addEventListener('focus',function(){if(!_loadBusy&&!document.hidden)load(false);});
 if(isWide())sw(3);
 load(true);
-setTimeout(function(){loadApps();},450);
-setTimeout(function(){loadChannelSources(false);},800);
 setInterval(function(){if(!document.hidden)load(false);},5000);
 </script>
 </body>

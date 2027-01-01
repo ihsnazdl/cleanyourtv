@@ -82,7 +82,7 @@ final class AtvRemoteClient {
     private SSLContext sslCtx;
     private X509Certificate clientCert;
 
-    private volatile String host = "192.168.18.8";
+    private volatile String host = "";
     private volatile boolean paired;
     private volatile int protoVer = 1;
     private volatile boolean connected;
@@ -116,7 +116,7 @@ final class AtvRemoteClient {
         this.listener = listener;
         activeInstance = this;
         SharedPreferences sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        host = sp.getString(KEY_HOST, "192.168.18.8");
+        host = sp.getString(KEY_HOST, "").trim();
         paired = sp.getBoolean(KEY_PAIRED, false);
         protoVer = sp.getInt(KEY_PROTO, 1);
         serverName = sp.getString(KEY_SERVER_NAME, "");

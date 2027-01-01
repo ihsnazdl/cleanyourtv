@@ -52,7 +52,7 @@ final class HttpBridge {
     private String pendingLiveText;
     private boolean liveTextDraining;
     private final LruCache<String, Bitmap> iconCache = new LruCache<>(120);
-    private volatile String host = "192.168.18.8";
+    private volatile String host = "";
 
     static final class DiscoveredTv {
         final String ip;
@@ -110,7 +110,8 @@ final class HttpBridge {
     }
 
     String baseUrl() {
-        return "http://" + host + ":" + PORT;
+        String h = host == null ? "" : host.trim();
+        return h.isEmpty() ? "" : ("http://" + h + ":" + PORT);
     }
 
     void postKey(String codeStr, JsonCb cb) {
@@ -502,9 +503,11 @@ final class HttpBridge {
 
     /** Blocking long-poll GET for dedicated background watcher threads (never starves exec pool). */
     JSONObject getLongPollSync(String path, int readTimeoutMs) {
+        String base = baseUrl();
+        if (base.isEmpty()) return null;
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(baseUrl() + path).openConnection();
+            c = (HttpURLConnection) new URL(base + path).openConnection();
             c.setConnectTimeout(2500);
             c.setReadTimeout(Math.max(4000, readTimeoutMs));
             c.setRequestMethod("GET");
@@ -562,7 +565,7 @@ final class HttpBridge {
     }
 
     void fetchIcon(String pkg, BitmapCb cb) {
-        if (pkg == null || pkg.isEmpty()) return;
+        if (pkg == null || pkg.isEmpty() || baseUrl().isEmpty()) return;
         Bitmap cached = iconCache.get(pkg);
         if (cached != null) {
             cb.onBitmap(cached);
@@ -632,9 +635,14 @@ final class HttpBridge {
     }
 
     private void doGet(String path, JsonCb cb) {
+        String base = baseUrl();
+        if (base.isEmpty()) {
+            if (cb != null) cb.onDone(false, null, "Mencari IP TV otomatis...");
+            return;
+        }
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(baseUrl() + path).openConnection();
+            c = (HttpURLConnection) new URL(base + path).openConnection();
             c.setConnectTimeout(3000);
             c.setReadTimeout(path.startsWith("/api/tv_channels") ? 20000 : 5000);
             c.setRequestMethod("GET");
@@ -647,10 +655,15 @@ final class HttpBridge {
     }
 
     private void doPost(String path, String formBody, JsonCb cb) {
+        String base = baseUrl();
+        if (base.isEmpty()) {
+            if (cb != null) cb.onDone(false, null, "IP TV belum ditemukan. Ketuk Pair TV untuk cari otomatis.");
+            return;
+        }
         HttpURLConnection c = null;
         try {
             byte[] body = (formBody == null ? "" : formBody).getBytes(StandardCharsets.UTF_8);
-            c = (HttpURLConnection) new URL(baseUrl() + path).openConnection();
+            c = (HttpURLConnection) new URL(base + path).openConnection();
             c.setConnectTimeout(2500);
             c.setReadTimeout(5000);
             c.setRequestMethod("POST");

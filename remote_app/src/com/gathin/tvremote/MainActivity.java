@@ -278,7 +278,7 @@ public class MainActivity extends Activity {
     private LinearLayout npCard;
     private TextView npTitleTv, npSubTv, npBadgeTv, npPlayBtn, npMvBtn, npHubBtn;
     private boolean npHubOpenNow;
-    private boolean autoDiscoverTried;
+    private long lastAutoDiscoverMs;
     private volatile boolean inputPollRunning;
     private Thread inputPollThread;
     private int lastKbSeq = -1;
@@ -1657,10 +1657,16 @@ public class MainActivity extends Activity {
         sysCard.addView(bootResetBtn, lpTop(dp(42), dp(8)));
         p.addView(sysCard, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(12)));
 
-        // 5. Web Remote Fallback Shortcut
-        webBtn = pillBtn("Buka Web Remote di Browser (" + atv.getHost() + ":8765)", SURF, LINE, AMBER, 12f);
+        // 5. Web Remote Fallback Shortcut (dinamis mengikuti IP STB/TV aktif)
+        webBtn = pillBtn("", SURF, LINE, AMBER, 12f);
+        syncWebBtn();
         webBtn.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(http.baseUrl()))); }
+            String url = http.baseUrl();
+            if (url.isEmpty()) {
+                showPairDialog();
+                return;
+            }
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
             catch (Throwable ignored) { showToast("Gagal membuka browser", true); }
         });
         p.addView(webBtn, lpTop(dp(46), dp(12)));
@@ -2033,7 +2039,26 @@ public class MainActivity extends Activity {
     }
 
     // ---- Sync Status, Files, Apps ----
+    private void syncWebBtn() {
+        if (webBtn == null) return;
+        String h = atv != null ? atv.getHost() : "";
+        if (h == null || h.trim().isEmpty()) {
+            webBtn.setText("Buka Web Remote di Browser (Cari IP TV...)");
+        } else {
+            webBtn.setText("Buka Web Remote di Browser (" + h.trim() + ":8765)");
+        }
+    }
+
     private void loadStatus() {
+        if (http.baseUrl().isEmpty()) {
+            httpOnline = false;
+            main.post(() -> {
+                refreshStatusBadge();
+                if (ramChip != null) { ramChip.setText("Mencari TV"); ramChip.setTextColor(MUTED); }
+                triggerSilentAutoDiscover();
+            });
+            return;
+        }
         http.get("/api/status", (ok, j, msg) -> {
             httpOnline = ok;
             main.post(() -> {
@@ -2041,11 +2066,15 @@ public class MainActivity extends Activity {
                 if (!ok || j == null) {
                     ramChip.setText("Offline");
                     ramChip.setTextColor(MUTED);
-                    if (!autoDiscoverTried) {
-                        triggerSilentAutoDiscover();
-                    }
+                    triggerSilentAutoDiscover();
                     return;
                 }
+                String tvIp = j.optString("ip", "").trim();
+                if (!tvIp.isEmpty() && !tvIp.equals(atv.getHost())) {
+                    atv.setHost(tvIp);
+                    http.setHost(tvIp);
+                }
+                syncWebBtn();
                 ramChip.setText("RAM " + j.optInt("availRamMb", 0) + " MB");
                 ramChip.setTextColor(GREEN);
                 setToggle(lsBtn, "Live Score", j.optBoolean("liveScore"));
@@ -3683,7 +3712,9 @@ public class MainActivity extends Activity {
 
     // ---- Pairing & Auto-Discovery Dialog ----
     private void triggerSilentAutoDiscover() {
-        autoDiscoverTried = true;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (lastAutoDiscoverMs > 0 && (now - lastAutoDiscoverMs) < 12_000L) return;
+        lastAutoDiscoverMs = now;
         http.discoverTvs(true, list -> {
             if (list == null || list.isEmpty()) return;
             HttpBridge.DiscoveredTv first = list.get(0);
@@ -3702,9 +3733,7 @@ public class MainActivity extends Activity {
         if (clean.isEmpty()) return;
         atv.setHost(clean);
         http.setHost(atv.getHost());
-        if (webBtn != null) {
-            webBtn.setText("Buka Web Remote di Browser (" + atv.getHost() + ":8765)");
-        }
+        syncWebBtn();
         appsLoaded = false;
         lastKbSeq = -1;
         stopInputFocusWatcher();
