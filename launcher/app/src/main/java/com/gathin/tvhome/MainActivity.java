@@ -4617,6 +4617,23 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         });
     }
 
+    void refreshChannelsFromRemote(boolean followUp) {
+        handler.post(() -> {
+            if (tvChannels != null && !singleRow && !stopped) {
+                tvChannels.load(this::applyChannels);
+            }
+            if (controlCenter != null) controlCenter.refreshDynamicInfo();
+        });
+        if (followUp) {
+            handler.postDelayed(() -> {
+                if (tvChannels != null && !singleRow && !stopped) {
+                    tvChannels.load(this::applyChannels);
+                }
+                if (controlCenter != null) controlCenter.refreshDynamicInfo();
+            }, 2200L);
+        }
+    }
+
     void openLauncherMenuFromRemote() {
         handler.post(() -> {
             if (controlCenter != null && controlCenter.isOpen()) controlCenter.close();

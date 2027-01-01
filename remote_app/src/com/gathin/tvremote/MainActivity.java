@@ -243,6 +243,12 @@ public class MainActivity extends Activity {
     private boolean apkKeepOn = true;
     private TextView slMovieBtn, slMonBtn, slPrayerBtn, preMinBtn, ambSecBtn;
     private int curSlideMovie = 8, curSlideMon = 9, curSlidePrayer = 15, curPreMin = 5, curAmbSec = 60;
+    private TextView chSrcBadge;
+    private final TextView[] spLimBtns = new TextView[4];
+    private final TextView[] othLimBtns = new TextView[3];
+    private static final int[] SP_LIMITS = {20, 30, 40, 50};
+    private static final int[] OTH_LIMITS = {12, 20, 30};
+    private int curSparkleLimit = 30, curOtherLimit = 20;
     private TextView wpResetBtn, wpAutoBtn, wpIvLabel, wpSrcBtn;
     private boolean wpAutoOn;
     private int wpIntervalMin = 30;
@@ -1508,6 +1514,54 @@ public class MainActivity extends Activity {
         }), lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(4)));
         p.addView(sCard, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(12)));
 
+        // 3b. Sumber Channel Beranda (toggle, urutan & jumlah kartu langsung dari HP)
+        LinearLayout chCard = card();
+        LinearLayout chHead = new LinearLayout(this);
+        chHead.setOrientation(LinearLayout.HORIZONTAL);
+        chHead.setGravity(Gravity.CENTER_VERTICAL);
+        chHead.addView(label("Sumber Channel Beranda", 15.5f, Typeface.BOLD, INK),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        chSrcBadge = label("Sparkle 30 · Lain 20", 11f, Typeface.BOLD, MUTED);
+        chHead.addView(chSrcBadge);
+        chCard.addView(chHead);
+        chCard.addView(sub("Atur aplikasi channel di Beranda TV, urutan tampilan, dan jumlah kartu."),
+                lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(4)));
+
+        chCard.addView(sub("Sparkle TV Terbaru (Beranda & Recent)"), lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(8)));
+        LinearLayout spRow = new LinearLayout(this);
+        spRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < SP_LIMITS.length; i++) {
+            final int lim = SP_LIMITS[i];
+            TextView b = pillBtn(String.valueOf(lim), BG, LINE, INK, 12.5f);
+            b.setOnClickListener(v -> { haptic(v); applyChannelLimit(true, lim); });
+            spLimBtns[i] = b;
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+            if (i > 0) blp.setMarginStart(dp(6));
+            spRow.addView(b, blp);
+        }
+        chCard.addView(spRow, lpTop(dp(42), dp(4)));
+
+        chCard.addView(sub("Channel Aplikasi Lain (Netflix, Vidio, Spotify, Nuvio, dll.)"),
+                lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(8)));
+        LinearLayout othRow = new LinearLayout(this);
+        othRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < OTH_LIMITS.length; i++) {
+            final int lim = OTH_LIMITS[i];
+            TextView b = pillBtn(String.valueOf(lim), BG, LINE, INK, 12.5f);
+            b.setOnClickListener(v -> { haptic(v); applyChannelLimit(false, lim); });
+            othLimBtns[i] = b;
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+            if (i > 0) blp.setMarginStart(dp(6));
+            othRow.addView(b, blp);
+        }
+        chCard.addView(othRow, lpTop(dp(42), dp(4)));
+        syncChLimitUi();
+
+        TextView manageChBtn = pillBtn("Kelola Aplikasi & Urutan Channel", AMBER_DIM, AMBER, AMBER, 12.5f);
+        manageChBtn.setOnClickListener(v -> { haptic(v); showChannelSourcesDialog(); });
+        chCard.addView(manageChBtn, lpTop(dp(44), dp(10)));
+        p.addView(chCard, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(12)));
+
         // 4. Lokasi TV
         LinearLayout lCard = card();
         LinearLayout lh = new LinearLayout(this);
@@ -2053,6 +2107,9 @@ public class MainActivity extends Activity {
                     String aLbl = j.optString("ambientMusicLabel", fmtLongSec(curAmbSec));
                     ambSecBtn.setText("Ambient Musik Now Playing Hub: " + aLbl);
                 }
+                if (j.has("sparkleRecentLimit")) curSparkleLimit = j.optInt("sparkleRecentLimit", curSparkleLimit);
+                if (j.has("otherChannelLimit")) curOtherLimit = j.optInt("otherChannelLimit", curOtherLimit);
+                syncChLimitUi();
                 syncNowPlayingCard(j);
                 syncLiveTvBar(j);
 
@@ -2570,6 +2627,211 @@ public class MainActivity extends Activity {
             String app = j.optString("liveTvApp", "").trim();
             liveTvBarTitle.setText("● " + (app.isEmpty() ? "Live TV" : app) + " Aktif");
         }
+    }
+
+    private void syncChLimitUi() {
+        for (int i = 0; i < SP_LIMITS.length; i++) {
+            TextView b = spLimBtns[i];
+            if (b == null) continue;
+            boolean on = SP_LIMITS[i] == curSparkleLimit;
+            b.setBackground(rippleRect(on ? AMBER : BG, dp(10), on ? AMBER : LINE, dp(1)));
+            b.setTextColor(on ? ACCENT_INK : INK);
+        }
+        for (int i = 0; i < OTH_LIMITS.length; i++) {
+            TextView b = othLimBtns[i];
+            if (b == null) continue;
+            boolean on = OTH_LIMITS[i] == curOtherLimit;
+            b.setBackground(rippleRect(on ? AMBER : BG, dp(10), on ? AMBER : LINE, dp(1)));
+            b.setTextColor(on ? ACCENT_INK : INK);
+        }
+        if (chSrcBadge != null) {
+            chSrcBadge.setText("Sparkle " + curSparkleLimit + " · Lain " + curOtherLimit);
+        }
+    }
+
+    private void applyChannelLimit(boolean isSparkle, int val) {
+        if (isSparkle) curSparkleLimit = val;
+        else curOtherLimit = val;
+        syncChLimitUi();
+        String body = (isSparkle ? "sparkleLimit=" : "otherLimit=") + val;
+        http.post("/api/channel_sources/set", body, (ok, j, m) -> main.post(() -> {
+            if (ok && j != null) {
+                curSparkleLimit = j.optInt("sparkleLimit", curSparkleLimit);
+                curOtherLimit = j.optInt("otherLimit", curOtherLimit);
+                syncChLimitUi();
+            }
+            showToast(m, !ok);
+        }));
+    }
+
+    private void showChannelSourcesDialog() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setBackgroundColor(SURF);
+        body.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView metaTv = label("Memuat sumber channel TV...", 11.5f, Typeface.NORMAL, MUTED);
+        topBar.addView(metaTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView refBtn = pillBtn("Segarkan", SURF2, LINE, INK, 11.5f);
+        refBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        topBar.addView(refBtn);
+        body.addView(topBar);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listBox);
+        body.addView(scroll, lpTop(dp(360), dp(10)));
+
+        final boolean[] busy = {false};
+        final AlertDialog[] dlgRef = {null};
+        final Runnable[] fetchFn = new Runnable[1];
+        final java.util.function.Consumer<JSONObject>[] renderFn = new java.util.function.Consumer[1];
+
+        renderFn[0] = (j) -> {
+            listBox.removeAllViews();
+            if (j == null || !j.optBoolean("ok", true)) {
+                metaTv.setText("Gagal memuat sumber channel");
+                listBox.addView(label("Gagal membaca daftar sumber channel TV. Tekan Segarkan.", 12f, Typeface.NORMAL, RED));
+                return;
+            }
+            curSparkleLimit = j.optInt("sparkleLimit", curSparkleLimit);
+            curOtherLimit = j.optInt("otherLimit", curOtherLimit);
+            syncChLimitUi();
+            String sum = j.optString("summary", "");
+            metaTv.setText((sum.isEmpty() ? "Sumber Channel" : sum) + " · Tap Aktif/Mati atau ▲ ▼");
+            JSONArray arr = j.optJSONArray("apps");
+            if (arr == null || arr.length() == 0) {
+                listBox.addView(label("Belum ada aplikasi yang mempublikasikan channel di TV ini.", 12f, Typeface.NORMAL, MUTED));
+                return;
+            }
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject a = arr.optJSONObject(i);
+                if (a == null) continue;
+                final int idx = i;
+                final int total = arr.length();
+                final String pkg = a.optString("pkg", "");
+                final String appLabel = a.optString("label", pkg);
+                final boolean enabled = a.optBoolean("enabled", false);
+                final int itemCnt = a.optInt("itemCount", 0);
+
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(10), dp(9), dp(10), dp(9));
+                row.setBackground(round(BG, dp(12), LINE, dp(1)));
+
+                ImageView iv = new ImageView(this);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                row.addView(iv, new LinearLayout.LayoutParams(dp(28), dp(28)));
+                http.fetchIcon(pkg, bmp -> main.post(() -> {
+                    if (bmp != null) iv.setImageBitmap(bmp);
+                }));
+
+                LinearLayout info = new LinearLayout(this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                TextView nameTv = label(appLabel, 13f, Typeface.BOLD, INK);
+                nameTv.setMaxLines(2);
+                nameTv.setEllipsize(TextUtils.TruncateAt.END);
+                info.addView(nameTv);
+
+                String bTxt = enabled ? (itemCnt > 0 ? ("AKTIF · " + itemCnt) : "AKTIF · 0") : "NONAKTIF";
+                int bColor = enabled ? (itemCnt > 0 ? GREEN : INFO_INK) : MUTED;
+                TextView badgeTv = label(bTxt, 10.5f, Typeface.BOLD, bColor);
+                info.addView(badgeTv, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, dp(2)));
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                ilp.setMarginStart(dp(10));
+                ilp.setMarginEnd(dp(8));
+                row.addView(info, ilp);
+
+                TextView togBtn = pillBtn(enabled ? "Aktif" : "Mati",
+                        enabled ? GREEN_DIM : SURF2,
+                        enabled ? GREEN : LINE,
+                        enabled ? GREEN : MUTED, 11.5f);
+                togBtn.setPadding(dp(10), 0, dp(10), 0);
+                togBtn.setOnClickListener(v -> {
+                    if (busy[0]) return;
+                    haptic(v);
+                    busy[0] = true;
+                    final boolean nextEn = !enabled;
+                    http.post("/api/channel_sources/set",
+                            "pkg=" + HttpBridge.enc(pkg) + "&enabled=" + (nextEn ? "1" : "0"),
+                            (ok, res, msg) -> main.post(() -> {
+                                busy[0] = false;
+                                showToast(msg, !ok);
+                                if (ok && res != null) renderFn[0].accept(res);
+                                if (ok && nextEn) {
+                                    main.postDelayed(() -> {
+                                        if (dlgRef[0] != null && dlgRef[0].isShowing()) fetchFn[0].run();
+                                    }, 2400L);
+                                }
+                            }));
+                });
+                row.addView(togBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+
+                TextView upBtn = pillBtn("▲", SURF2, LINE, idx == 0 ? HINT_INK : INK, 12f);
+                upBtn.setEnabled(idx > 0);
+                upBtn.setAlpha(idx == 0 ? 0.4f : 1f);
+                upBtn.setOnClickListener(v -> {
+                    if (busy[0] || idx == 0) return;
+                    haptic(v);
+                    busy[0] = true;
+                    http.post("/api/channel_sources/set",
+                            "move=" + HttpBridge.enc(pkg) + "&dir=up",
+                            (ok, res, msg) -> main.post(() -> {
+                                busy[0] = false;
+                                showToast(msg, !ok);
+                                if (ok && res != null) renderFn[0].accept(res);
+                            }));
+                });
+                LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(40), dp(40));
+                ulp.setMarginStart(dp(5));
+                row.addView(upBtn, ulp);
+
+                TextView dnBtn = pillBtn("▼", SURF2, LINE, idx == total - 1 ? HINT_INK : INK, 12f);
+                dnBtn.setEnabled(idx < total - 1);
+                dnBtn.setAlpha(idx == total - 1 ? 0.4f : 1f);
+                dnBtn.setOnClickListener(v -> {
+                    if (busy[0] || idx >= total - 1) return;
+                    haptic(v);
+                    busy[0] = true;
+                    http.post("/api/channel_sources/set",
+                            "move=" + HttpBridge.enc(pkg) + "&dir=down",
+                            (ok, res, msg) -> main.post(() -> {
+                                busy[0] = false;
+                                showToast(msg, !ok);
+                                if (ok && res != null) renderFn[0].accept(res);
+                            }));
+                });
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(40), dp(40));
+                dlp.setMarginStart(dp(4));
+                row.addView(dnBtn, dlp);
+
+                listBox.addView(row, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : dp(7)));
+            }
+        };
+
+        fetchFn[0] = () -> {
+            if (listBox.getChildCount() == 0) {
+                listBox.addView(label("Memuat daftar sumber channel TV...", 12f, Typeface.NORMAL, MUTED));
+            }
+            http.get("/api/channel_sources", (ok, j, m) -> main.post(() -> renderFn[0].accept(ok ? j : null)));
+        };
+
+        refBtn.setOnClickListener(v -> { haptic(v); fetchFn[0].run(); });
+
+        AlertDialog dlg = new AlertDialog.Builder(this, DLG_THEME)
+                .setTitle("Sumber Channel Beranda")
+                .setView(body)
+                .setNeutralButton("Buka di TV", (d, w) -> http.postKey("CHANNEL_SOURCES", (ok, j, m) -> showToast(m, !ok)))
+                .setPositiveButton("Selesai", null)
+                .create();
+        dlgRef[0] = dlg;
+        dlg.show();
+        fetchFn[0].run();
     }
 
     private void showTvChannelsDialog() {

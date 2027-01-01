@@ -708,6 +708,10 @@ final class TvWebRemoteServer {
                 ChannelAutoTuner.TuneResult tr = ChannelAutoTuner.tuneDirect(appCtx, uri, tifId, pkg, title);
                 sendResponse(out, 200, "application/json; charset=utf-8",
                         new JSONObject().put("ok", tr.ok).put("msg", tr.message).put("channel", tr.targetName).toString());
+            } else if ("/api/channel_sources".equals(path)) {
+                sendResponse(out, 200, "application/json; charset=utf-8", buildChannelSourcesJson(null));
+            } else if ("/api/channel_sources/set".equals(path)) {
+                sendResponse(out, 200, "application/json; charset=utf-8", handleChannelSourcesSet(params));
             } else if ("/api/boost".equals(path)) {
                 TvBooster.Result res = TvBooster.boost(appCtx);
                 boolean startedCache = HomeKeyService.startAllAppsCacheClean(res.freedRamMb, res.killedApps);
@@ -2422,6 +2426,8 @@ final class TvWebRemoteServer {
             o.put("slideMonitorSec", PopupDurations.slideMonitorSec(appCtx));
             o.put("slidePrayerSec", PrayerHome.getSlideScheduleSec(appCtx));
             o.put("preReminderMin", PopupDurations.preReminderMin(appCtx));
+            o.put("sparkleRecentLimit", TvChannels.getSparkleRecentLimit(appCtx));
+            o.put("otherChannelLimit", TvChannels.getOtherChannelLimit(appCtx));
             JSONArray rem = new JSONArray();
             List<ShowReminders.Item> list = ShowReminders.loadAll(appCtx);
             for (ShowReminders.Item it : list) {
@@ -2445,6 +2451,108 @@ final class TvWebRemoteServer {
             return o.toString();
         } catch (Throwable e) {
             return "{}";
+        }
+    }
+
+    private String buildChannelSourcesJson(String msg) {
+        try {
+            List<TvChannels.ChannelAppOption> apps = TvChannels.discoverChannelApps(appCtx);
+            int enabledCount = 0;
+            JSONArray arr = new JSONArray();
+            for (TvChannels.ChannelAppOption a : apps) {
+                if (a.enabled) enabledCount++;
+                arr.put(new JSONObject()
+                        .put("pkg", a.pkg)
+                        .put("label", a.label)
+                        .put("enabled", a.enabled)
+                        .put("itemCount", a.itemCount));
+            }
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            if (msg != null && !msg.isEmpty()) o.put("msg", msg);
+            o.put("sparkleLimit", TvChannels.getSparkleRecentLimit(appCtx));
+            o.put("otherLimit", TvChannels.getOtherChannelLimit(appCtx));
+            o.put("enabledCount", enabledCount);
+            o.put("totalCount", apps.size());
+            o.put("summary", apps.isEmpty() ? "Tidak ada" : (enabledCount + "/" + apps.size() + " aktif"));
+            o.put("apps", arr);
+            return o.toString();
+        } catch (Throwable e) {
+            return "{\"ok\":false,\"msg\":\"Gagal membaca sumber channel TV\"}";
+        }
+    }
+
+    private String handleChannelSourcesSet(Map<String, String> params) {
+        try {
+            String msg = "Pengaturan channel diperbarui";
+            boolean followUp = false;
+
+            String pkg = params.get("pkg");
+            if (pkg != null && !pkg.trim().isEmpty() && params.containsKey("enabled")) {
+                String cleanPkg = pkg.trim();
+                String enRaw = params.get("enabled");
+                boolean en = "1".equals(enRaw) || "true".equalsIgnoreCase(enRaw);
+                TvChannels.setPkgEnabled(appCtx, cleanPkg, en);
+                if (en) {
+                    TvChannels.initializePackageChannels(appCtx, cleanPkg);
+                    followUp = true;
+                }
+                msg = appLabelFor(cleanPkg) + (en ? " diaktifkan di Beranda" : " dinonaktifkan dari Beranda");
+            }
+
+            String movePkg = params.get("move");
+            if (movePkg != null && !movePkg.trim().isEmpty()) {
+                String cleanMove = movePkg.trim();
+                String dir = params.get("dir");
+                List<TvChannels.ChannelAppOption> cur = TvChannels.discoverChannelApps(appCtx);
+                int idx = -1;
+                for (int i = 0; i < cur.size(); i++) {
+                    if (cleanMove.equals(cur.get(i).pkg)) { idx = i; break; }
+                }
+                if (idx >= 0) {
+                    int target = "up".equalsIgnoreCase(dir) ? idx - 1 : idx + 1;
+                    if (target >= 0 && target < cur.size()) {
+                        Collections.swap(cur, idx, target);
+                        List<String> nextOrder = new ArrayList<>(cur.size());
+                        for (TvChannels.ChannelAppOption a : cur) nextOrder.add(a.pkg);
+                        TvChannels.savePkgOrder(appCtx, nextOrder);
+                        msg = "Urutan " + cur.get(target).label + " diperbarui";
+                    }
+                }
+            }
+
+            String orderCsv = params.get("order");
+            if (orderCsv != null && !orderCsv.trim().isEmpty()) {
+                List<String> nextOrder = new ArrayList<>();
+                for (String p : orderCsv.split(",")) {
+                    String t = p.trim();
+                    if (!t.isEmpty() && !nextOrder.contains(t)) nextOrder.add(t);
+                }
+                if (!nextOrder.isEmpty()) {
+                    TvChannels.savePkgOrder(appCtx, nextOrder);
+                    msg = "Urutan channel disimpan";
+                }
+            }
+
+            if (params.containsKey("sparkleLimit")) {
+                int v = parseIntSafe(params.get("sparkleLimit"), TvChannels.getSparkleRecentLimit(appCtx));
+                TvChannels.setSparkleRecentLimit(appCtx, v);
+                msg = "Batas kartu Sparkle TV Terbaru: " + TvChannels.getSparkleRecentLimit(appCtx) + " kartu";
+            }
+
+            if (params.containsKey("otherLimit")) {
+                int v = parseIntSafe(params.get("otherLimit"), TvChannels.getOtherChannelLimit(appCtx));
+                TvChannels.setOtherChannelLimit(appCtx, v);
+                msg = "Batas kartu Channel Aplikasi Lain: " + TvChannels.getOtherChannelLimit(appCtx) + " kartu";
+            }
+
+            Activity act = activeRef.get();
+            if (act instanceof MainActivity && !act.isFinishing()) {
+                ((MainActivity) act).refreshChannelsFromRemote(followUp);
+            }
+            return buildChannelSourcesJson(msg);
+        } catch (Throwable e) {
+            return "{\"ok\":false,\"msg\":\"Gagal menyimpan pengaturan channel\"}";
         }
     }
 
@@ -3098,6 +3206,27 @@ input::placeholder{color:var(--muted);opacity:.85}
 .mic-btn.rec{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
 .sheet-note{margin:8px 0 0;font-size:12px;color:var(--muted);min-height:18px}
 .sheet-note.err{color:var(--danger-ink)}
+/* Home Channel Sources Panel */
+.seg-row{display:grid;gap:6px;margin:4px 0 10px}
+.seg-row.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.seg-row.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg-btn{min-height:44px;padding:6px 4px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;justify-content:center;transition:background .1s,border-color .1s,color .1s}
+.seg-btn:hover{background:var(--key-hover)}
+.seg-btn.active-state{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.ch-src-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ch-src-row:last-child{border-bottom:none}
+.ch-src-ic{width:28px;height:28px;border-radius:6px;object-fit:contain;flex-shrink:0;background:var(--bg)}
+.ch-src-meta{min-width:0;flex:1}
+.ch-src-name{display:block;font-size:13.5px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.ch-src-badge{display:inline-block;margin-top:3px;padding:2px 7px;border-radius:var(--r-chip);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.ch-src-badge.on{background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok-border)}
+.ch-src-badge.empty{background:var(--info-bg);color:var(--info-ink);border:1px solid var(--info-border)}
+.ch-src-badge.off{background:var(--key);color:var(--muted);border:1px solid var(--line)}
+.ch-src-ctrls{display:flex;align-items:center;gap:5px;flex-shrink:0}
+.ch-src-tog{min-height:44px;min-width:56px;padding:0 9px;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--muted);font-size:12px;font-weight:700}
+.ch-src-tog.on{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok)}
+.ch-src-mv{min-width:44px;min-height:44px;padding:0;border-radius:var(--r-ctrl);border:1px solid var(--line);background:var(--key);color:var(--ink);font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.ch-src-mv:hover:not(:disabled){background:var(--key-hover);border-color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 14px}
 .chip{min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:12.5px;font-weight:600}
 .chip:hover{border-color:var(--accent);color:var(--accent)}
@@ -3650,6 +3779,31 @@ input::placeholder{color:var(--muted);opacity:.85}
           </div>
         </div>
 
+        <div class="section" id="chSrcSec">
+          <div class="sec-head">
+            <h2>Sumber Channel Beranda</h2>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="sec-meta" id="chSrcMeta">Memuat</span>
+              <button type="button" class="btn" style="min-height:36px;padding:0 10px;font-size:12px" onclick="loadChannelSources(true)">Muat Ulang</button>
+            </div>
+          </div>
+          <p class="sec-desc">Aktif/nonaktif aplikasi channel di Beranda TV, ubah urutan, dan atur jumlah kartu.</p>
+          <p class="subhead" style="margin-top:4px">Sparkle TV Terbaru (kartu di Beranda &amp; Recent)</p>
+          <div class="seg-row c4" id="spLimRow">
+            <button type="button" class="seg-btn" data-sp="20" aria-pressed="false" onclick="setSparkleLimit(20)">20</button>
+            <button type="button" class="seg-btn" data-sp="30" aria-pressed="true" onclick="setSparkleLimit(30)">30</button>
+            <button type="button" class="seg-btn" data-sp="40" aria-pressed="false" onclick="setSparkleLimit(40)">40</button>
+            <button type="button" class="seg-btn" data-sp="50" aria-pressed="false" onclick="setSparkleLimit(50)">50</button>
+          </div>
+          <p class="subhead" style="margin-top:4px">Channel Aplikasi Lain (Netflix, Vidio, Spotify, Nuvio, dll.)</p>
+          <div class="seg-row c3" id="othLimRow">
+            <button type="button" class="seg-btn" data-oth="12" aria-pressed="false" onclick="setOtherLimit(12)">12</button>
+            <button type="button" class="seg-btn" data-oth="20" aria-pressed="true" onclick="setOtherLimit(20)">20</button>
+            <button type="button" class="seg-btn" data-oth="30" aria-pressed="false" onclick="setOtherLimit(30)">30</button>
+          </div>
+          <div class="item-list" id="chSrcList"><div class="state-msg">Memuat daftar sumber channel TV...</div></div>
+        </div>
+
         <div class="section">
           <div class="sec-head">
             <h2>Lokasi TV</h2>
@@ -3945,7 +4099,7 @@ function sw(n){
     if(p)p.classList.toggle('active',i===n);
     if(t){t.classList.toggle('active',i===n);t.setAttribute('aria-selected',i===n?'true':'false');}
   });
-  if(n===2){if(!_appsLoaded)loadApps();loadFiles();}
+  if(n===2){if(!_appsLoaded)loadApps();if(!_chSrcLoaded)loadChannelSources(false);loadFiles();}
   if(n===3){post('/api/mouse/toggle','show=1',true);}
 }
 window.addEventListener('resize',function(){
@@ -4801,6 +4955,93 @@ async function loadApps(){
   try{var r=await fetch('/api/apps');var j=await r.json();_apps=j.apps||[];_appsLoaded=true;_appsErr=false;renderApps();syncBootSelect();}
   catch(e){_appsErr=true;renderApps();}
 }
+var _chSrcLoaded=false,_chSrcBusy=false;
+function syncChLimitButtons(sp,oth){
+  var sr=document.getElementById('spLimRow');
+  if(sr&&typeof sp==='number'){
+    sr.querySelectorAll('[data-sp]').forEach(function(b){
+      var on=Number(b.dataset.sp)===sp;
+      b.classList.toggle('active-state',on);
+      b.setAttribute('aria-pressed',on?'true':'false');
+    });
+  }
+  var or=document.getElementById('othLimRow');
+  if(or&&typeof oth==='number'){
+    or.querySelectorAll('[data-oth]').forEach(function(b){
+      var on=Number(b.dataset.oth)===oth;
+      b.classList.toggle('active-state',on);
+      b.setAttribute('aria-pressed',on?'true':'false');
+    });
+  }
+}
+function renderChannelSources(j){
+  var box=document.getElementById('chSrcList'),meta=document.getElementById('chSrcMeta');
+  if(!box)return;
+  if(!j||j.ok===false){
+    if(meta)meta.textContent='Gagal';
+    box.innerHTML='<div class="state-msg err">Gagal memuat sumber channel TV. Tekan Muat Ulang.</div>';
+    return;
+  }
+  _chSrcLoaded=true;
+  if(meta)meta.textContent=j.summary||'';
+  syncChLimitButtons(j.sparkleLimit,j.otherLimit);
+  var arr=j.apps||[];
+  if(!arr.length){
+    box.innerHTML='<div class="state-msg">Belum ada aplikasi yang mempublikasikan channel di TV ini.</div>';
+    return;
+  }
+  var h='';
+  for(var i=0;i<arr.length;i++){
+    var a=arr[i],ep=esc(a.pkg),en=esc(a.label),on=!!a.enabled,cnt=Number(a.itemCount||0);
+    var bCls=on?(cnt>0?'on':'empty'):'off';
+    var bTxt=on?(cnt>0?('AKTIF · '+cnt):'AKTIF · 0'):'NONAKTIF';
+    h+='<div class="ch-src-row">';
+    h+='<img class="ch-src-ic" width="28" height="28" loading="lazy" src="/api/icon?pkg='+encodeURIComponent(a.pkg)+'" alt="">';
+    h+='<div class="ch-src-meta"><strong class="ch-src-name">'+en+'</strong><span class="ch-src-badge '+bCls+'">'+bTxt+'</span></div>';
+    h+='<div class="ch-src-ctrls">';
+    h+='<button type="button" class="ch-src-tog'+(on?' on':'')+'" aria-pressed="'+(on?'true':'false')+'" data-pkg="'+ep+'" data-en="'+(on?'0':'1')+'" onclick="toggleChSrc(this.dataset.pkg,this.dataset.en==1)">'+(on?'Aktif':'Mati')+'</button>';
+    h+='<button type="button" class="ch-src-mv" aria-label="Naikkan '+en+'"'+(i===0?' disabled':'')+' data-pkg="'+ep+'" onclick="moveChSrc(this.dataset.pkg,\'up\')">&#9650;</button>';
+    h+='<button type="button" class="ch-src-mv" aria-label="Turunkan '+en+'"'+(i===arr.length-1?' disabled':'')+' data-pkg="'+ep+'" onclick="moveChSrc(this.dataset.pkg,\'down\')">&#9660;</button>';
+    h+='</div></div>';
+  }
+  box.innerHTML=h;
+}
+async function loadChannelSources(showFeedback){
+  var box=document.getElementById('chSrcList');
+  if(!_chSrcLoaded&&box)box.innerHTML='<div class="state-msg">Memuat daftar sumber channel TV...</div>';
+  try{
+    var r=await fetch('/api/channel_sources',{cache:'no-store'});
+    var j=await r.json();
+    renderChannelSources(j);
+    if(showFeedback&&j&&j.ok!==false)tip('Daftar sumber channel diperbarui.');
+  }catch(e){
+    renderChannelSources(null);
+    if(showFeedback)tip('Gagal memuat sumber channel TV.',true);
+  }
+}
+async function postChannelSource(body,recheckDelay){
+  if(_chSrcBusy)return;
+  _chSrcBusy=true;
+  try{
+    var r=await fetch('/api/channel_sources/set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body});
+    var j=await r.json();
+    if(j&&j.ok!==false){
+      renderChannelSources(j);
+      if(j.msg)tip(j.msg);
+      if(recheckDelay)setTimeout(function(){loadChannelSources(false);},2400);
+    }else{
+      tip((j&&j.msg)||'Gagal menyimpan pengaturan channel.',true);
+    }
+  }catch(e){
+    tip('Gagal menghubungi TV.',true);
+  }finally{
+    _chSrcBusy=false;
+  }
+}
+function toggleChSrc(pkg,en){postChannelSource('pkg='+encodeURIComponent(pkg)+'&enabled='+(en?'1':'0'),en);}
+function moveChSrc(pkg,dir){postChannelSource('move='+encodeURIComponent(pkg)+'&dir='+encodeURIComponent(dir),false);}
+function setSparkleLimit(v){syncChLimitButtons(v,null);postChannelSource('sparkleLimit='+v,false);}
+function setOtherLimit(v){syncChLimitButtons(null,v);postChannelSource('otherLimit='+v,false);}
 function setToggle(id,label,on){
   var b=document.getElementById(id);if(!b)return;
   b.textContent=label+': '+(on?'Aktif':'Mati');
@@ -4880,6 +5121,9 @@ async function load(force){
     if(spSel&&typeof j.slidePrayerSec==='number')spSel.value=String(j.slidePrayerSec);
     var pmSel=document.getElementById('preMinSel');
     if(pmSel&&typeof j.preReminderMin==='number')pmSel.value=String(j.preReminderMin);
+    if(typeof j.sparkleRecentLimit==='number'||typeof j.otherChannelLimit==='number'){
+      syncChLimitButtons(j.sparkleRecentLimit,j.otherChannelLimit);
+    }
     syncNowPlaying(j);
     syncLiveTvBar(j);
     syncBootSelect();
@@ -4920,6 +5164,7 @@ window.addEventListener('focus',function(){if(!_loadBusy)load(false);});
 if(isWide())sw(3);
 load(true);
 setTimeout(function(){loadApps();},450);
+setTimeout(function(){loadChannelSources(false);},800);
 setInterval(function(){if(!document.hidden)load(false);},5000);
 </script>
 </body>
