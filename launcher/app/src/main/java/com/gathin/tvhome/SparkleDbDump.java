@@ -44,6 +44,59 @@ public final class SparkleDbDump {
                 return;
             }
 
+            if ("find".equals(cmd)) {
+                Map<Integer, SourceMeta> pref = readSourcePrefs();
+                db = SQLiteDatabase.openDatabase(BASE_DB, null,
+                        SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                String rawPatterns = args.length > 1 && args[1] != null ? args[1].trim() : "";
+                List<String> pats = new ArrayList<>();
+                for (String tok : rawPatterns.split("\\|")) {
+                    String t = tok.trim().toLowerCase(Locale.ROOT);
+                    if (t.length() >= 2 && !pats.contains(t)) pats.add(t);
+                }
+                Map<Integer, Integer> srcRank = new HashMap<>();
+                int rank = 0;
+                for (Map.Entry<Integer, SourceMeta> e : pref.entrySet()) {
+                    if (e.getValue().enabled) srcRank.put(e.getKey(), rank++);
+                }
+                JSONArray matches = new JSONArray();
+                if (!pats.isEmpty()) {
+                    StringBuilder w = new StringBuilder("browsable != 0 AND (");
+                    String[] bindArgs = new String[pats.size()];
+                    for (int i = 0; i < pats.size(); i++) {
+                        if (i > 0) w.append(" OR ");
+                        w.append("LOWER(display_name) LIKE ?");
+                        bindArgs[i] = "%" + pats.get(i) + "%";
+                    }
+                    w.append(")");
+                    try (Cursor c = db.rawQuery(
+                            "SELECT _id, display_name, source_id, watched_time FROM channel WHERE " + w
+                                    + " ORDER BY CASE WHEN watched_time > 0 THEN 0 ELSE 1 END, LENGTH(display_name) ASC, _id ASC LIMIT 300",
+                            bindArgs)) {
+                        while (c.moveToNext()) {
+                            long id = c.getLong(0);
+                            String nm = safe(c, 1);
+                            int sid = c.getInt(2);
+                            long watched = c.getLong(3);
+                            SourceMeta sm = pref.get(sid);
+                            if (sm != null && !sm.enabled) continue;
+                            int sRank = srcRank.containsKey(sid) ? srcRank.get(sid) : 99;
+                            String uri = "intent://" + SPARKLE_PKG + ".base/channel/" + id
+                                    + "#Intent;scheme=content;component=" + SPARKLE_PKG + "/.MainActivity;end";
+                            matches.put(new JSONObject()
+                                    .put("id", id)
+                                    .put("name", nm)
+                                    .put("sourceRank", sRank)
+                                    .put("watchedMs", watched)
+                                    .put("uri", uri));
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                out.put("ok", true).put("matches", matches);
+                System.out.println(out.toString());
+                return;
+            }
+
             if ("logos".equals(cmd)) {
                 db = SQLiteDatabase.openDatabase(BASE_DB, null,
                         SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);

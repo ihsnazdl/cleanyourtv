@@ -380,7 +380,7 @@ public class TvGuideActivity extends Activity {
             });
             card.setOnClickListener(v -> {
                 if (s.isLive) {
-                    openSparkleTv();
+                    tuneToLiveChannel(cg.displayName);
                 } else {
                     ShowReminders.addExact(this, s.title, cg.displayName, s.startMs);
                     Toast.makeText(this, L("Pengingat disetel: ", "Reminder set: ") + s.timeLabel + " · " + s.title + " (" + cg.displayName + ")",
@@ -411,6 +411,29 @@ public class TvGuideActivity extends Activity {
                 sv.smoothScrollTo(0, Math.max(0, bottom - vh));
             }
         });
+    }
+
+    private volatile boolean tuningLive;
+
+    private void tuneToLiveChannel(String channelName) {
+        if (tuningLive) return;
+        tuningLive = true;
+        final String target = channelName == null ? "" : channelName.trim();
+        Toast.makeText(this, L("Membuka ", "Tuning to ") + target + "...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            ChannelAutoTuner.TuneResult res = ChannelAutoTuner.tuneLiveChannel(getApplicationContext(), target);
+            runOnUiThread(() -> {
+                tuningLive = false;
+                if (res != null && res.ok) {
+                    if (!res.exactChannel && res.message != null && !res.message.isEmpty()) {
+                        Toast.makeText(this, res.message, Toast.LENGTH_LONG).show();
+                    }
+                    finish();
+                } else {
+                    openSparkleTv();
+                }
+            });
+        }, "tvguide-tune").start();
     }
 
     private void openSparkleTv() {

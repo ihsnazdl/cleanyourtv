@@ -118,6 +118,53 @@ final class ChannelAutoTuner {
     }
 
     /**
+     * Tunes directly to a Live TV channel (used by Jadwal TV / EPG Hub when clicking a LIVE show).
+     * Prioritizes exact Sparkle TV / Live TV channels (including full Sparkle base.db lookup)
+     * BEFORE OTT apps so channels like HBO, RCTI, Kompas TV, Metro TV, CNN Indonesia, BeIN Sports
+     * switch immediately inside Sparkle TV!
+     */
+    static TuneResult tuneLiveChannel(Context ctx, String rawChannel) {
+        if (ctx == null || rawChannel == null || rawChannel.trim().isEmpty()) {
+            return new TuneResult(false, false, "", "Nama channel kosong");
+        }
+        Context appCtx = ctx.getApplicationContext();
+        String query = rawChannel.trim();
+        Log.i(TAG, "tuneLiveChannel target='" + query + "'");
+
+        // 1. Fast local catalog (Recent / preview_program / saved directory / TIF)
+        List<ChannelEntry> catalog = loadChannelCatalog(appCtx);
+        ChannelEntry bestLocal = findBestChannel(catalog, query);
+        int localScore = bestLocal != null ? scoreChannelMatch(query, bestLocal.title) : 0;
+
+        // If local match is exact/alias (>= 96), tune instantaneously (0ms)!
+        if (bestLocal != null && localScore >= 96 && launchChannelEntry(appCtx, bestLocal)) {
+            Log.i(TAG, "Tuned exact local Live TV channel: " + bestLocal.title + " (" + bestLocal.pkg + ")");
+            return new TuneResult(true, true, bestLocal.title, "Pindah ke " + bestLocal.title);
+        }
+
+        // 2. Full Sparkle TV base.db lookup (zero-copy read-only SQLite across all 23,000+ channels,
+        //    prioritizing Home TV / primary enabled source!)
+        ChannelEntry sparkleHit = findChannelInSparkleDb(appCtx, query);
+        if (sparkleHit != null) {
+            int spScore = scoreChannelMatch(query, sparkleHit.title);
+            if (spScore >= localScore && launchChannelEntry(appCtx, sparkleHit)) {
+                rememberSingleSparkleChannel(appCtx, sparkleHit.title, sparkleHit.intentUri);
+                Log.i(TAG, "Tuned exact Sparkle DB channel: " + sparkleHit.title);
+                return new TuneResult(true, true, sparkleHit.title, "Pindah ke " + sparkleHit.title);
+            }
+        }
+
+        // 3. Fallback to weaker local match if available
+        if (bestLocal != null && launchChannelEntry(appCtx, bestLocal)) {
+            Log.i(TAG, "Tuned local Live TV channel: " + bestLocal.title);
+            return new TuneResult(true, true, bestLocal.title, "Pindah ke " + bestLocal.title);
+        }
+
+        // 4. Fallback to general tune (OTT app or active Live TV app + auto-search)
+        return tune(appCtx, query);
+    }
+
+    /**
      * Tunes directly to the requested TV channel or OTT streaming app.
      */
     static TuneResult tune(Context ctx, String rawChannel) {
@@ -141,9 +188,27 @@ final class ChannelAutoTuner {
         // 2. Live TV channel resolution from TvProvider preview_program + persistent Sparkle directory + TIF channels
         List<ChannelEntry> catalog = loadChannelCatalog(appCtx);
         ChannelEntry best = findBestChannel(catalog, query);
-        if (best != null) {
+        int localScore = best != null ? scoreChannelMatch(query, best.title) : 0;
+        if (best != null && localScore >= 96) {
             if (launchChannelEntry(appCtx, best)) {
                 Log.i(TAG, "Tuned exact channel: " + best.title + " (" + best.pkg + ")");
+                return new TuneResult(true, true, best.title, "Pindah otomatis ke " + best.title);
+            }
+        }
+
+        // 2b. Full Sparkle TV base.db lookup (covers channels not currently in top 30 Recent)
+        ChannelEntry sparkleHit = findChannelInSparkleDb(appCtx, query);
+        if (sparkleHit != null && scoreChannelMatch(query, sparkleHit.title) >= localScore) {
+            if (launchChannelEntry(appCtx, sparkleHit)) {
+                rememberSingleSparkleChannel(appCtx, sparkleHit.title, sparkleHit.intentUri);
+                Log.i(TAG, "Tuned exact Sparkle DB channel: " + sparkleHit.title);
+                return new TuneResult(true, true, sparkleHit.title, "Pindah otomatis ke " + sparkleHit.title);
+            }
+        }
+
+        if (best != null) {
+            if (launchChannelEntry(appCtx, best)) {
+                Log.i(TAG, "Tuned channel: " + best.title + " (" + best.pkg + ")");
                 return new TuneResult(true, true, best.title, "Pindah otomatis ke " + best.title);
             }
         }
@@ -319,32 +384,46 @@ final class ChannelAutoTuner {
         return bestScore >= 68 ? best : null;
     }
 
+    private static final String[][] ALIAS_GROUPS = {
+            {"trans7", "transseven", "transtujuh"},
+            {"transtv", "trans"},
+            {"metrotv", "metro"},
+            {"tvone", "tvoneid"},
+            {"inews", "inewstv"},
+            {"kompastv", "kompas"},
+            {"mnctv", "mnc"},
+            {"gtv", "globaltv"},
+            {"rtv", "rajawalitv"},
+            {"btv", "beritasatu"},
+            {"moji", "mojitv", "ochannel"},
+            {"mentaritv", "mentari"},
+            {"net", "nettv", "mdtv"},
+            {"daaitv", "daai"},
+            {"nusantaratv", "ntv", "nusantara"},
+            {"sindonews", "sindonewstv", "mncnews"},
+            {"garudatv", "garuda"},
+            {"jawapostv", "jawapos"},
+            {"sinpotv", "sinpo"},
+            {"elshintatv", "elshinta"},
+            {"idx", "idxchannel"},
+            {"cnnindonesia", "cnnid"},
+            {"cnbcindonesia", "cnbcid"},
+            {"tvri", "tvrinasional"},
+            {"tvrisport", "tvrisports"},
+            {"tv9nu", "tv9nusantara"},
+            {"tv9", "tv9my", "tv9malaysia"},
+            {"hbo", "hboasia"},
+            {"hbosignature", "hbosign"},
+            {"hbofamily", "hbofam"},
+            {"beinsports1", "bein1", "beinsport1", "bein1id"},
+            {"beinsports2", "bein2", "beinsport2", "bein2id"},
+            {"beinsports3", "bein3", "beinsport3", "bein3id"},
+            {"spotv", "spotv1", "spotv1id"},
+            {"spotv2", "spotvtwo", "spotv2id"}
+    };
+
     private static boolean aliasMatches(String qNorm, String tNorm) {
-        String[][] groups = {
-                {"trans7", "transseven", "transtujuh"},
-                {"transtv", "trans"},
-                {"metrotv", "metro"},
-                {"tvone", "tv1"},
-                {"inews", "inewstv"},
-                {"kompastv", "kompas"},
-                {"mnctv", "mnc"},
-                {"gtv", "globaltv"},
-                {"rtv", "rajawalitv"},
-                {"btv", "beritasatu"},
-                {"moji", "mojitv", "ochannel"},
-                {"net", "nettv", "mdtv"},
-                {"daaitv", "daai"},
-                {"cnnindonesia", "cnnid"},
-                {"cnbcindonesia", "cnbcid"},
-                {"tvri", "tvrinasional"},
-                {"tvrisport", "tvrisports"},
-                {"beinsports1", "bein1", "beinsport1"},
-                {"beinsports2", "bein2", "beinsport2"},
-                {"beinsports3", "bein3", "beinsport3"},
-                {"spotv", "spotv1"},
-                {"spotv2", "spotvtwo"}
-        };
-        for (String[] g : groups) {
+        for (String[] g : ALIAS_GROUPS) {
             boolean hasQ = false, hasT = false;
             for (String a : g) {
                 if (a.equals(qNorm)) hasQ = true;
@@ -353,6 +432,86 @@ final class ChannelAutoTuner {
             if (hasQ && hasT) return true;
         }
         return false;
+    }
+
+    private static void rememberSingleSparkleChannel(Context ctx, String title, String uri) {
+        if (ctx == null || title == null || title.trim().isEmpty() || uri == null || uri.trim().isEmpty()) return;
+        try {
+            SharedPreferences prefs = ctx.getSharedPreferences(PREF_CHANNEL_DIR, Context.MODE_PRIVATE);
+            String raw = prefs.getString(KEY_DIR_MAP, "");
+            JSONObject map = (raw != null && !raw.isEmpty()) ? new JSONObject(raw) : new JSONObject();
+            map.put(title.trim(), uri.trim());
+            prefs.edit().putString(KEY_DIR_MAP, map.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private static ChannelEntry findChannelInSparkleDb(Context ctx, String query) {
+        if (ctx == null || query == null || query.trim().isEmpty()) return null;
+        String clean = cleanChannelName(query);
+        String qNorm = normalize(clean);
+        if (qNorm.length() < 2) return null;
+
+        java.util.LinkedHashSet<String> pats = new java.util.LinkedHashSet<>();
+        pats.add(clean);
+        if (!qNorm.equals(clean)) pats.add(qNorm);
+        // Add space-inserted variants for common compound names ("mnctv" -> "mnc", "tvone" -> "tv one", "transtv" -> "trans tv")
+        if ("mnctv".equals(qNorm)) pats.add("mnc tv");
+        if ("tvone".equals(qNorm)) pats.add("tv one");
+        if ("transtv".equals(qNorm)) pats.add("trans tv");
+        if ("trans7".equals(qNorm)) pats.add("trans 7");
+        if ("metrotv".equals(qNorm)) pats.add("metro tv");
+        if ("kompastv".equals(qNorm)) pats.add("kompas tv");
+        if ("daaitv".equals(qNorm)) pats.add("daai tv");
+        if ("mentaritv".equals(qNorm)) pats.add("mentari");
+        if ("sindonews".equals(qNorm) || "sindonewstv".equals(qNorm)) pats.add("sindo");
+        if (qNorm.startsWith("bein")) pats.add("bein");
+        if (qNorm.startsWith("spotv")) pats.add("spo tv");
+        for (String[] g : ALIAS_GROUPS) {
+            boolean inGroup = false;
+            for (String a : g) {
+                if (a.equals(qNorm)) { inGroup = true; break; }
+            }
+            if (inGroup) {
+                for (String a : g) {
+                    if (a.length() >= 3) pats.add(a);
+                }
+            }
+        }
+        StringBuilder patArg = new StringBuilder();
+        int count = 0;
+        for (String p : pats) {
+            if (count >= 8) break;
+            if (count > 0) patArg.append('|');
+            patArg.append(p);
+            count++;
+        }
+        JSONObject resp = invokeSparkleDump(ctx, "find", patArg.toString());
+        JSONArray arr = resp != null ? resp.optJSONArray("matches") : null;
+        if (arr == null || arr.length() == 0) return null;
+
+        ChannelEntry best = null;
+        int bestTotal = 0;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String nm = o.optString("name", "").trim();
+            String uri = o.optString("uri", "").trim();
+            if (nm.isEmpty() || uri.isEmpty()) continue;
+            int matchScore = scoreChannelMatch(query, nm);
+            if (matchScore < 72) continue;
+            int srcRank = o.optInt("sourceRank", 99);
+            long watched = o.optLong("watchedMs", 0L);
+            // Strongly prefer exact/alias match, then user's #1 source (Home TV, srcRank=0), then watched
+            int total = matchScore * 100
+                    + Math.max(0, 30 - srcRank * 6)
+                    + (watched > 0L ? 12 : 0)
+                    - Math.min(20, nm.length() / 3);
+            if (total > bestTotal) {
+                bestTotal = total;
+                best = new ChannelEntry(nm, SPARKLE_PKG, uri, -1L);
+            }
+        }
+        return best;
     }
 
     private static String cleanChannelName(String s) {
