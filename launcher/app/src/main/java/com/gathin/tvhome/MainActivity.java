@@ -4835,6 +4835,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         TextView done = new TextView(this);
         done.setId(View.generateViewId());
 
+        final int[] sparkleLimits = {20, 30, 40, 50};
+        final TextView[] limitBtns = new TextView[sparkleLimits.length];
+        for (int li = 0; li < sparkleLimits.length; li++) {
+            limitBtns[li] = new TextView(this);
+            limitBtns[li].setId(View.generateViewId());
+        }
+        final int[] curLimit = {TvChannels.getSparkleRecentLimit(this)};
+
         if (apps.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText("Belum ada aplikasi yang mempublikasikan channel di TV ini.");
@@ -5061,9 +5069,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     int upCard = i > 0 ? cards[i - 1].getId() : cards[0].getId();
                     int upU = i > 0 ? ups[i - 1].getId() : ups[0].getId();
                     int upD = i > 0 ? downs[i - 1].getId() : downs[0].getId();
-                    int dnCard = i + 1 < n ? cards[i + 1].getId() : done.getId();
-                    int dnU = i + 1 < n ? ups[i + 1].getId() : done.getId();
-                    int dnD = i + 1 < n ? downs[i + 1].getId() : done.getId();
+                    int firstLimitId = limitBtns[0].getId();
+                    int dnCard = i + 1 < n ? cards[i + 1].getId() : firstLimitId;
+                    int dnU = i + 1 < n ? ups[i + 1].getId() : firstLimitId;
+                    int dnD = i + 1 < n ? downs[i + 1].getId() : firstLimitId;
                     cards[i].setNextFocusUpId(upCard);
                     ups[i].setNextFocusUpId(upU);
                     downs[i].setNextFocusUpId(upD);
@@ -5071,7 +5080,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     ups[i].setNextFocusDownId(dnU);
                     downs[i].setNextFocusDownId(dnD);
                 }
-                if (n > 0) done.setNextFocusUpId(cards[n - 1].getId());
+                if (n > 0) {
+                    for (TextView lb : limitBtns) lb.setNextFocusUpId(cards[n - 1].getId());
+                }
 
                 if (restoreFocus[0] >= 0 && restoreFocus[0] < n) {
                     final View target = restoreFocus[1] == 1 ? ups[restoreFocus[0]]
@@ -5091,13 +5102,102 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             svWrap.addView(sv, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             GlassScrollBar.attach(svWrap, sv, 0, false);
-            int maxListH = Math.min(Math.round(310 * density), Math.round((apps.size() * 54 + 16) * density));
+            int maxListH = Math.min(Math.round(255 * density), Math.round((apps.size() * 54 + 16) * density));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, maxListH);
-            slp.bottomMargin = Math.round(4 * density);
+            slp.bottomMargin = Math.round(6 * density);
             box.addView(svWrap, slp);
         }
-        done.setText("Selesai");
+
+        // Sparkle TV Recent Channels card count selector (20 / 30 / 40 / 50; does not affect YouTube/Netflix rows)
+        LinearLayout limitSection = new LinearLayout(this);
+        limitSection.setOrientation(LinearLayout.VERTICAL);
+        limitSection.setPadding(Math.round(12 * density), Math.round(9 * density), Math.round(12 * density), Math.round(9 * density));
+        GradientDrawable limCardBg = new GradientDrawable();
+        limCardBg.setCornerRadius(13 * density);
+        limCardBg.setColor(0x16FFFFFF);
+        limCardBg.setStroke(Math.round(density), 0x28FFFFFF);
+        limitSection.setBackground(limCardBg);
+
+        TextView limTitle = new TextView(this);
+        limTitle.setText(LauncherLocale.pick(this,
+                "Jumlah Kartu Sparkle TV Terbaru (khusus Sparkle TV)",
+                "Sparkle TV Recent Card Limit (Sparkle TV only)"));
+        limTitle.setTextSize(11.5f);
+        limTitle.setTextColor(0xE0FFFFFF);
+        limTitle.setTypeface(gsfMed);
+        limitSection.addView(limTitle);
+
+        LinearLayout limRow = new LinearLayout(this);
+        limRow.setOrientation(LinearLayout.HORIZONTAL);
+        limRow.setGravity(Gravity.CENTER_VERTICAL);
+        Runnable[] syncLimitPills = new Runnable[1];
+        syncLimitPills[0] = () -> {
+            for (int li = 0; li < sparkleLimits.length; li++) {
+                TextView btn = limitBtns[li];
+                boolean sel = sparkleLimits[li] == curLimit[0];
+                boolean foc = btn.isFocused();
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(10 * density);
+                if (foc) {
+                    bg.setColor(0xF5FFFFFF);
+                    bg.setStroke(Math.round(1.5f * density), 0xFF38BDF8);
+                    btn.setTextColor(0xFF0A0D14);
+                } else if (sel) {
+                    bg.setColor(0x3D38BDF8);
+                    bg.setStroke(Math.round(density), 0xFF7DD3FC);
+                    btn.setTextColor(Color.WHITE);
+                } else {
+                    bg.setColor(0x1AFFFFFF);
+                    bg.setStroke(Math.round(density), 0x28FFFFFF);
+                    btn.setTextColor(0xC8FFFFFF);
+                }
+                btn.setBackground(bg);
+            }
+        };
+        for (int li = 0; li < sparkleLimits.length; li++) {
+            final int idxL = li;
+            final int val = sparkleLimits[li];
+            TextView btn = limitBtns[li];
+            btn.setText(val + LauncherLocale.pick(this, " kartu", " cards"));
+            btn.setGravity(Gravity.CENTER);
+            btn.setTextSize(11.5f);
+            btn.setTypeface(gsfBold);
+            btn.setFocusable(true);
+            btn.setClickable(true);
+            btn.setPadding(Math.round(6 * density), Math.round(7 * density), Math.round(6 * density), Math.round(7 * density));
+            btn.setNextFocusLeftId(idxL > 0 ? limitBtns[idxL - 1].getId() : btn.getId());
+            btn.setNextFocusRightId(idxL + 1 < sparkleLimits.length ? limitBtns[idxL + 1].getId() : btn.getId());
+            btn.setNextFocusDownId(done.getId());
+            btn.setOnFocusChangeListener((v, f) -> {
+                syncLimitPills[0].run();
+                v.animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f).setDuration(95).start();
+            });
+            btn.setOnClickListener(v -> {
+                curLimit[0] = val;
+                TvChannels.setSparkleRecentLimit(this, val);
+                syncLimitPills[0].run();
+                if (tvChannels != null) tvChannels.load(this::applyChannels);
+                Toast.makeText(this, LauncherLocale.pick(this,
+                        "Sparkle TV Terbaru: " + val + " kartu",
+                        "Sparkle TV Recent: " + val + " cards"), Toast.LENGTH_SHORT).show();
+            });
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (li > 0) blp.leftMargin = Math.round(6 * density);
+            limRow.addView(btn, blp);
+        }
+        syncLimitPills[0].run();
+        LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lrlp.topMargin = Math.round(7 * density);
+        limitSection.addView(limRow, lrlp);
+        LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lslp.topMargin = Math.round(4 * density);
+        box.addView(limitSection, lslp);
+        done.setNextFocusUpId(limitBtns[0].getId());
+
+        done.setText(LauncherLocale.pick(this, "Selesai", "Done"));
         done.setGravity(Gravity.CENTER);
         done.setTextSize(13.5f);
         done.setTextColor(Color.WHITE);

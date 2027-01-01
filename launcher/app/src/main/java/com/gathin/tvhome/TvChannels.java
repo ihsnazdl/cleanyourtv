@@ -51,13 +51,32 @@ final class TvChannels {
     private static final Uri EPG_PROGRAMS_URI = Uri.parse("content://android.media.tv/program");
     private static final Uri WATCH_NEXT_URI = Uri.parse("content://android.media.tv/watch_next_program");
     private static final int MAX_PROGRAMS_PER_CHANNEL = 12;
-    private static final int MAX_SPARKLE_RECENT = 20;
+    private static final int DEFAULT_SPARKLE_RECENT = 30;
     private static final int MAX_CHANNELS = 24;
     private static final String PREF_SPARKLE_HISTORY = "sparkle_recent_history";
     private static final String KEY_SPARKLE_HISTORY_JSON = "items_v1";
     private static final String PREF_CHANNEL_SOURCES = "channel_sources_prefs";
     private static final String KEY_DISABLED_PKGS = "disabled_channel_pkgs";
     private static final String KEY_ORDER_PKGS = "ordered_channel_pkgs";
+    private static final String KEY_SPARKLE_RECENT_LIMIT = "sparkle_recent_limit";
+
+    static int getSparkleRecentLimit(Context ctx) {
+        if (ctx == null) return DEFAULT_SPARKLE_RECENT;
+        int v = ctx.getApplicationContext()
+                .getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE)
+                .getInt(KEY_SPARKLE_RECENT_LIMIT, DEFAULT_SPARKLE_RECENT);
+        if (v == 20 || v == 30 || v == 40 || v == 50) return v;
+        return DEFAULT_SPARKLE_RECENT;
+    }
+
+    static void setSparkleRecentLimit(Context ctx, int limit) {
+        if (ctx == null) return;
+        int safe = (limit == 20 || limit == 30 || limit == 40 || limit == 50) ? limit : DEFAULT_SPARKLE_RECENT;
+        ctx.getApplicationContext()
+                .getSharedPreferences(PREF_CHANNEL_SOURCES, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_SPARKLE_RECENT_LIMIT, safe).apply();
+        ChannelAutoTuner.clearLiveCache();
+    }
 
     static final class ChannelAppOption {
         final String pkg;
@@ -659,7 +678,7 @@ final class TvChannels {
                 int cmp = Integer.compare(b.weight, a.weight);
                 return cmp != 0 ? cmp : Long.compare(b.id, a.id);
             });
-            int limit = SPARKLE_PKG.equals(pkg) ? MAX_SPARKLE_RECENT : MAX_PROGRAMS_PER_CHANNEL;
+            int limit = SPARKLE_PKG.equals(pkg) ? getSparkleRecentLimit(appContext) : MAX_PROGRAMS_PER_CHANNEL;
             if (SPARKLE_PKG.equals(pkg)) {
                 progs = mergeSparkleHistory(progs, limit);
             } else if (progs.size() > limit) {
@@ -737,6 +756,27 @@ final class TvChannels {
                     ));
                 }
             } catch (Throwable ignored) {
+            }
+        }
+        // Fill any remaining slots up to user's Sparkle Recent limit directly from Sparkle base.db watched history
+        if (merged.size() < limit) {
+            List<ChannelAutoTuner.LiveChannelItem> dbRecent = ChannelAutoTuner.fetchSparkleRecentFromDb(appContext, limit + 10);
+            for (ChannelAutoTuner.LiveChannelItem it : dbRecent) {
+                if (merged.size() >= limit) break;
+                String k = sparkleDedupKey(it.name, it.uri);
+                if (k.isEmpty() || !seen.add(k)) continue;
+                String epg = liveEpg.currentShow(it.name);
+                merged.add(new Program(
+                        it.watchedMs > 0 ? it.watchedMs : 0L,
+                        0,
+                        SPARKLE_PKG,
+                        it.name,
+                        epg,
+                        it.iconUrl,
+                        "",
+                        it.uri,
+                        ""
+                ));
             }
         }
         // Enrich Sparkle Recent Channels with exact logotype URLs from Sparkle base.db

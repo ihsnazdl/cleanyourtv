@@ -44,6 +44,37 @@ public final class SparkleDbDump {
                 return;
             }
 
+            if ("recent".equals(cmd)) {
+                db = SQLiteDatabase.openDatabase(BASE_DB, null,
+                        SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                int lim = Math.max(10, Math.min(60, args.length > 1 ? parseInt(args[1], 30) : 30));
+                JSONArray arr = new JSONArray();
+                try (Cursor c = db.rawQuery(
+                        "SELECT _id, display_name, logotype, watched_time FROM channel "
+                                + "WHERE browsable != 0 AND watched_time > 0 "
+                                + "ORDER BY watched_time DESC LIMIT " + lim, null)) {
+                    while (c.moveToNext()) {
+                        long id = c.getLong(0);
+                        String nm = safe(c, 1);
+                        String logo = safe(c, 2);
+                        long watched = c.getLong(3);
+                        if (nm.isEmpty()) continue;
+                        String uri = "intent://" + SPARKLE_PKG + ".base/channel/" + id
+                                + "#Intent;scheme=content;component=" + SPARKLE_PKG + "/.MainActivity;end";
+                        String icon = (logo.startsWith("http://") || logo.startsWith("https://")) ? logo : "";
+                        arr.put(new JSONObject()
+                                .put("id", id)
+                                .put("name", nm)
+                                .put("iconUrl", icon)
+                                .put("uri", uri)
+                                .put("watchedMs", watched));
+                    }
+                } catch (Throwable ignored) {}
+                out.put("ok", true).put("channels", arr);
+                System.out.println(out.toString());
+                return;
+            }
+
             if ("find".equals(cmd)) {
                 Map<Integer, SourceMeta> pref = readSourcePrefs();
                 db = SQLiteDatabase.openDatabase(BASE_DB, null,

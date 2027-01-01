@@ -963,11 +963,34 @@ final class ChannelAutoTuner {
         return "";
     }
 
+    /** Reads recently watched Sparkle TV channels directly from base.db (zero-copy, ordered by watched_time DESC). */
+    static List<LiveChannelItem> fetchSparkleRecentFromDb(Context ctx, int limit) {
+        List<LiveChannelItem> out = new ArrayList<>();
+        if (ctx == null || limit <= 0) return out;
+        JSONObject resp = invokeSparkleDump(ctx.getApplicationContext(), "recent", String.valueOf(Math.min(60, limit)));
+        JSONArray arr = resp != null ? resp.optJSONArray("channels") : null;
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String name = o.optString("name", "").trim();
+            String uri = o.optString("uri", "").trim();
+            if (name.isEmpty() || uri.isEmpty()) continue;
+            out.add(new LiveChannelItem(
+                    String.valueOf(i + 1),
+                    name, "", "Recent", "recent", "Sparkle TV",
+                    o.optString("iconUrl", ""), false,
+                    SPARKLE_PKG, uri, -1L, o.optLong("watchedMs", 0L)));
+        }
+        return out;
+    }
+
     private static List<LiveChannelItem> loadRecentChannelsFresh(Context ctx, String preferredPkg) {
         List<LiveChannelItem> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         String srcLabel = "";
         ContentResolver cr = ctx.getContentResolver();
+        int maxRecent = TvChannels.getSparkleRecentLimit(ctx);
 
         String prefPkg = preferredPkg == null ? "" : preferredPkg.trim();
         List<String> tryPkgs = new ArrayList<>();
@@ -1007,7 +1030,7 @@ final class ChannelAutoTuner {
                     if (!seen.add(k)) continue;
                     out.add(new LiveChannelItem(String.valueOf(idx++), r.title, r.epg, "Recent",
                             "recent", appLabel(ctx, r.pkg, "Live TV"), "", false, r.pkg, r.intentUri, -1L, r.weight));
-                    if (out.size() >= 30) break;
+                    if (out.size() >= maxRecent) break;
                 }
                 srcLabel = "Recent Channels · " + appLabel(ctx, targetPkg, "Live TV");
                 break;
@@ -1022,7 +1045,7 @@ final class ChannelAutoTuner {
                 if (saved != null && !saved.isEmpty()) {
                     JSONArray arr = new JSONArray(saved);
                     int idx = out.size() + 1;
-                    for (int i = 0; i < arr.length() && out.size() < 30; i++) {
+                    for (int i = 0; i < arr.length() && out.size() < maxRecent; i++) {
                         JSONObject o = arr.optJSONObject(i);
                         if (o == null) continue;
                         String t = o.optString("t", "").trim();
@@ -1039,6 +1062,21 @@ final class ChannelAutoTuner {
                     }
                 }
             } catch (Throwable ignored) {}
+        }
+
+        // Top up from Sparkle base.db watched history if user chose a larger limit (e.g. 30/40/50)
+        if ((prefPkg.isEmpty() || SPARKLE_PKG.equals(prefPkg)) && out.size() < maxRecent) {
+            List<LiveChannelItem> dbRec = fetchSparkleRecentFromDb(ctx, maxRecent + 10);
+            int idx = out.size() + 1;
+            for (LiveChannelItem it : dbRec) {
+                if (out.size() >= maxRecent) break;
+                String k = normalize(it.name);
+                if (k.isEmpty()) k = it.uri;
+                if (!seen.add(k)) continue;
+                out.add(new LiveChannelItem(String.valueOf(idx++), it.name, "", "Recent",
+                        "recent", "Sparkle TV", it.iconUrl, false, SPARKLE_PKG, it.uri, -1L, it.watchedMs));
+            }
+            if (srcLabel.isEmpty() && !out.isEmpty()) srcLabel = "Recent Channels · Sparkle TV";
         }
 
         // 2. Fallback for other TVs/STBs without preview_program rows: TIF channels (prioritizing active Live TV app)
